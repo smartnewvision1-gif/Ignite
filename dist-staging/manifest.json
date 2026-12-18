@@ -1,0 +1,78 @@
+{
+  "stage": "staging",
+  "generatedAt": "2026-12-14T21:24:24.917Z",
+  "portals": [
+    {
+      "target": "www",
+      "stage": "staging",
+      "origin": "https://staging.ignitedrivingacademy.com",
+      "prodOrigin": "https://www.ignitedrivingacademy.com",
+      "noindex": true,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 47865671,
+      "builtAt": "2026-12-14T21:24:18.678Z"
+    },
+    {
+      "target": "book",
+      "stage": "staging",
+      "origin": "https://staging-book.ignitedrivingacademy.com",
+      "prodOrigin": "https://book.ignitedrivingacademy.com",
+      "noindex": true,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 47866020,
+      "builtAt": "2026-12-14T21:24:19.936Z"
+    },
+    {
+      "target": "staff",
+      "stage": "staging",
+      "origin": "https://staging-staff.ignitedrivingacademy.com",
+      "prodOrigin": "https://staff.ignitedrivingacademy.com",
+      "noindex": true,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 47865981,
+      "builtAt": "2026-12-14T21:24:21.254Z"
+    },
+    {
+      "target": "diary",
+      "stage": "staging",
+      "origin": "https://staging-diary.ignitedrivingacademy.com",
+      "prodOrigin": "https://diary.ignitedrivingacademy.com",
+      "noindex": true,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 47865962,
+      "builtAt": "2026-12-14T21:24:22.614Z"
+    },
+    {
+      "target": "operations",
+      "stage": "staging",
+      "origin": "https://staging-operations.ignitedrivingacademy.com",
+      "prodOrigin": "https://operations.ignitedrivingacademy.com",
+      "noindex": true,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 47865960,
+      "builtAt": "2026-12-14T21:24:23.758Z"
+    },
+    {
+      "target": "admin",
+      "stage": "staging",
+      "origin": "https://staging-admin.ignitedrivingacademy.com",
+      "prodOrigin": "https://admin.ignitedrivingacademy.com",
+      "noindex": true,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 47865979,
+      "builtAt": "2026-12-14T21:24:24.917Z"
+    }
+  ]
+}

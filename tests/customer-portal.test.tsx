@@ -1,0 +1,551 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CustomerBookingPortal } from '../src/components/CustomerBookingPortal';
+import { FaqSection } from '../src/components/FaqSection';
+import { PracticalTestGuideSection } from '../src/components/PracticalTestGuideSection';
+import { PublicWebsite } from '../src/components/PublicWebsite';
+import { ReviewsSection } from '../src/components/ReviewsSection';
+import { RoundaboutsGuide } from '../src/components/RoundaboutsGuide';
+import { PassGallerySection } from '../src/components/PassGallerySection';
+import { AdminSecurityCenter } from '../src/components/AdminSecurityCenter';
+import {
+  INITIAL_GOOGLE_REVIEWS,
+  INITIAL_INSTRUCTORS,
+  INITIAL_PASS_POSTS,
+  INITIAL_SECURITY_CHECKLIST,
+  INITIAL_SITE_SETTINGS,
+} from '../src/data/seedData';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('CustomerBookingPortal UI & availability finder', () => {
+  it('loads open Europe/London availability slots and triggers checkout with selected duration', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        date: '2026-12-20',
+        timezone: 'Europe/London',
+        slots: [
+          {
+            instructorId: 'inst-1',
+            instructorName: 'Mohammed Farukh Khan',
+            vehicle: 'BMW 320d M Sport (Manual)',
+            date: '2026-12-20',
+            time: '10:00',
+            durationHours: 2,
+            timezone: 'Europe/London',
+          },
+        ],
+      }),
+    } as Response);
+
+    const onOpenCheckout = vi.fn();
+    render(
+      <CustomerBookingPortal
+        settings={INITIAL_SITE_SETTINGS}
+        onNavigatePublic={vi.fn()}
+        onOpenCheckout={onOpenCheckout}
+        onOpenLegalDoc={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Mohammed Farukh Khan/i)).toBeInTheDocument();
+    });
+    expect(fetchSpy).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Book Slot/i }));
+    expect(onOpenCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        packageId: 'single2',
+        postcode: 'CV1 2GT',
+        transmission: 'Manual',
+      })
+    );
+  });
+
+  it('rejects non-Coventry Warwick CV34 registration postcode client-side before sending', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ slots: [] }),
+    } as Response);
+
+    render(
+      <CustomerBookingPortal
+        settings={INITIAL_SITE_SETTINGS}
+        onNavigatePublic={vi.fn()}
+        onOpenCheckout={vi.fn()}
+        onOpenLegalDoc={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /^Register$/i }));
+
+    const postcodeInput = screen.getByPlaceholderText('CV1 2GT');
+    fireEvent.change(postcodeInput, { target: { value: 'CV34 4AN' } });
+
+    const nameInput = postcodeInput.closest('form')?.querySelector('input[type="text"]');
+    if (nameInput) fireEvent.change(nameInput, { target: { value: 'Warwick Learner' } });
+
+    const emailInput = postcodeInput.closest('form')?.querySelector('input[type="email"]');
+    if (emailInput) fireEvent.change(emailInput, { target: { value: 'warwick@example.com' } });
+
+    const passInput = postcodeInput.closest('form')?.querySelector('input[type="password"]');
+    if (passInput) fireEvent.change(passInput, { target: { value: 'StrongPassword123' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Create Learner Account/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Coventry postcodes only \(CV1–CV6\)/i)).toBeInTheDocument();
+    });
+  });
+
+  it('renders website FAQ section with category filtering and opens learner portal action', () => {
+    const onOpenCustomerPortal = vi.fn();
+    render(
+      <FaqSection
+        settings={INITIAL_SITE_SETTINGS}
+        onOpenCustomerPortal={onOpenCustomerPortal}
+        onOpenLegalDoc={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/Where do Ignite Driving Academy driving lessons start\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Refunds & Notice/i }));
+    expect(screen.getByText(/14-day full refund guarantee/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Open Learners Portal/i }));
+    expect(onOpenCustomerPortal).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves Client/Learner Login into the slim header menu directory and displays full scrollable menu links', () => {
+    const onOpenCustomerPortal = vi.fn();
+    render(
+      <PublicWebsite
+        settings={INITIAL_SITE_SETTINGS}
+        instructors={INITIAL_INSTRUCTORS}
+        reviews={[]}
+        reviewScreenshots={[]}
+        passPosts={[]}
+        promoActive={true}
+        onTogglePromo={vi.fn()}
+        onOpenReviewsAdmin={vi.fn()}
+        onOpenGalleryAdmin={vi.fn()}
+        staffUnlocked={false}
+        onOpenCheckout={vi.fn()}
+        onOpenConcierge={vi.fn()}
+        onApplyOgFromAi={vi.fn()}
+        pushPermission="default"
+        onEnableWebPush={vi.fn()}
+        onOpenCustomerPortal={onOpenCustomerPortal}
+        onOpenLegalDoc={vi.fn()}
+      />
+    );
+
+    const header = document.querySelector('header');
+    expect(header).not.toBeNull();
+    // Slim header uses the uploaded Ignite crest/banner logo image and moves Client/Learner Login into Menu & Learners Hub
+    expect(header?.textContent).not.toContain('Client/Learner Login');
+    const headerImg = header?.querySelector('img');
+    expect(headerImg).not.toBeNull();
+    expect(headerImg?.getAttribute('src')).toBe('/assets/aistudio/image_ac18af03.png');
+
+    // Front-page hero showcase uses the second uploaded banner image
+    const heroImg = screen.getByAltText(/Ignite Driving Academy Coventry fleet/i);
+    expect(heroImg).toHaveAttribute('src', '/assets/aistudio/image_05c1563c.png');
+
+    const menuButton = screen.getByRole('button', { name: /Toggle full navigation menu/i });
+    fireEvent.click(menuButton);
+
+    const menu = screen.getByRole('menu', { name: /Full site navigation menu/i });
+    expect(menu.className).toContain('overflow-y-auto');
+    const menuLoginButton = screen.getByRole('menuitem', { name: /Client\/Learner Login/i });
+    expect(menuLoginButton).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Ask Alisha \(AI Assistant\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Roundabout Aerial Guide/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /How Practical Test Works \(~40 Mins\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Show Me, Tell Me Questions \(21 Q&As\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Examiner's Marking Sheet \(DL25\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /3-Day Payment Policy/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Frequently Asked Questions \(FAQ\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Get the App \(iOS \/ Android\)/i })).toBeInTheDocument();
+
+    const nationalStdLink = screen.getByRole('menuitem', {
+      name: /National Standard for Driver and Rider Training/i,
+    });
+    expect(nationalStdLink).toHaveAttribute(
+      'href',
+      'https://www.gov.uk/government/publications/national-standard-for-driver-and-rider-training'
+    );
+
+    fireEvent.click(menuLoginButton);
+    expect(onOpenCustomerPortal).toHaveBeenCalledTimes(1);
+  });
+
+  it('displays 91 reviews, independence disclaimer, 3-day payment policy, Bayton Road Test Centre map/directions, DL25 examiner sheet, and toggles Automatic selector cleanly', () => {
+    const baseProps = {
+      instructors: INITIAL_INSTRUCTORS,
+      reviews: [],
+      reviewScreenshots: [],
+      passPosts: [],
+      promoActive: true,
+      onTogglePromo: vi.fn(),
+      onOpenReviewsAdmin: vi.fn(),
+      onOpenGalleryAdmin: vi.fn(),
+      staffUnlocked: false,
+      onOpenCheckout: vi.fn(),
+      onOpenConcierge: vi.fn(),
+      onApplyOgFromAi: vi.fn(),
+      pushPermission: 'default' as const,
+      onEnableWebPush: vi.fn(),
+      onOpenCustomerPortal: vi.fn(),
+      onOpenLegalDoc: vi.fn(),
+    };
+
+    const { rerender } = render(<PublicWebsite settings={INITIAL_SITE_SETTINGS} {...baseProps} />);
+
+    // 91 Google reviews + independence disclaimer
+    expect(screen.getAllByText(/91/i).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/not associated or affiliated in any way with Ignite Driving School in London/i).length
+    ).toBeGreaterThan(0);
+
+    // Middle hero highlights: Client Centered Coaching & Skills for Life tabs + animated colourful Learners Hub icons
+    expect(screen.getAllByText(/Client Centered Coaching/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/^Client Coaching$/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Skills for Life/i).length).toBeGreaterThanOrEqual(1);
+    expect(document.querySelector('[data-animated-icon="prices"]')).not.toBeNull();
+    expect(document.querySelector('[data-animated-icon="policy"]')).not.toBeNull();
+    expect(document.querySelector('[data-animated-icon="theory"]')).not.toBeNull();
+    expect(document.querySelector('[data-animated-icon="roundabouts"]')).not.toBeNull();
+
+    // 3-Day Payment Policy
+    expect(
+      screen.getByText(/How our 3-day payment policy confirms your booking/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/3 days \(payment deadline\)/i)).toBeInTheDocument();
+
+    // Bayton Road Test Centre photo, map & navigation link
+    expect(screen.getAllByText(/Bayton Road Industrial Estate, Exhall, CV7 9EJ/i).length).toBeGreaterThan(0);
+    expect(screen.getByTitle(/Coventry DVSA Practical Test Centre Map/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Navigate to Bayton Road \(CV7 9EJ\)/i })
+    ).toHaveAttribute('href', expect.stringContaining('Bayton+Road+Industrial+Estate'));
+
+    // Examiner's Marking Sheet (Form DL25) photo & fault explainer
+    expect(
+      screen.getByRole('heading', { name: /Examiner’s Marking Sheet & How Scoring Works/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByAltText(/UK DVSA Practical Driving Test Examiner Marking Sheet Form DL25/i)
+    ).toBeInTheDocument();
+    const testCentreImg = screen.getByAltText(
+      /Coventry DVSA Practical Test Centre · Bayton Road Industrial Estate, Exhall, CV7 9EJ/i
+    );
+    expect(testCentreImg).toBeInTheDocument();
+    expect(testCentreImg).toHaveAttribute('src', '/assets/coventry-dvsa-test-centre.jpg');
+
+    // Automatic transmission button hidden in Hero console while automaticLessonsEnabled = false
+    const heroForm = document.querySelector('form.hero-booking-console');
+    expect(heroForm).not.toBeNull();
+    expect(heroForm?.textContent).toContain('Manual');
+    expect(heroForm?.textContent).toContain('Intensive');
+    expect(heroForm?.textContent).not.toContain('Automatic');
+
+    // Enabling Automatic updates Hero console immediately
+    rerender(
+      <PublicWebsite
+        settings={{ ...INITIAL_SITE_SETTINGS, automaticLessonsEnabled: true }}
+        {...baseProps}
+      />
+    );
+    expect(heroForm?.textContent).toContain('Automatic');
+  });
+
+  it('renders Practical Driving Test (~40 mins, 1-of-4 manoeuvres, 1-in-3 emergency stop, exact examiner wordings) & all 21 Show Me, Tell Me interactive questions', () => {
+    render(<PracticalTestGuideSection />);
+
+    // Core duration & facts
+    expect(screen.getByText('~40 mins')).toBeInTheDocument();
+    expect(screen.getByText('~20 mins')).toBeInTheDocument();
+    expect(screen.getByText('1 of 4 Picked')).toBeInTheDocument();
+    expect(screen.getByText('1 in 3 Tests')).toBeInTheDocument();
+
+    // Switch to Manoeuvres (1 of 4) & Emergency Stop tab
+    fireEvent.click(screen.getByRole('tab', { name: /Manoeuvres \(1 of 4\) & E-Stop/i }));
+    expect(screen.getByText(/Parallel Park at the Side of the Road/i)).toBeInTheDocument();
+    expect(screen.getByText(/Reverse into a Parking Bay \(and Drive Out\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Drive Forward into a Bay & Reverse Out/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pull Up on the Right, Reverse 2 Car Lengths & Rejoin/i)).toBeInTheDocument();
+    expect(screen.getByText(/How the Controlled Emergency Stop Works/i)).toBeInTheDocument();
+
+    // Switch to Exact Examiner Wordings tab
+    fireEvent.click(screen.getByRole('tab', { name: /Exact Examiner Wordings/i }));
+    expect(screen.getByText(/Exact DVSA Examiner Wordings & What They Mean/i)).toBeInTheDocument();
+
+    // Verify all 21 Show Me / Tell Me questions + interactive filter + self-test quiz mode
+    expect(screen.getByRole('tab', { name: /All Questions \(21\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Tell Me \(14 · Before Driving\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Show Me \(7 · While Driving\)/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Show Me \(7 · While Driving\)/i }));
+    expect(screen.getByText(/wash and clean the front windscreen/i)).toBeInTheDocument();
+    expect(screen.queryByText(/anti-lock braking system \(ABS\)/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Switch to Self-Test Mode/i }));
+    const revealButtons = screen.getAllByRole('button', { name: /Reveal Official Answer & Tip/i });
+    expect(revealButtons.length).toBe(7);
+    fireEvent.click(revealButtons[0]);
+    expect(screen.getByRole('button', { name: /^Hide$/i })).toBeInTheDocument();
+  });
+
+  it('displays exact lesson & block pricing (£34/£52/£65 & £160.00/£310.00/£600.00), removes 10% offer from standard prices, and toggles Promotional Offer via Website Editor', () => {
+    const baseProps = {
+      instructors: INITIAL_INSTRUCTORS,
+      reviews: [],
+      reviewScreenshots: [],
+      passPosts: [],
+      promoActive: false,
+      onTogglePromo: vi.fn(),
+      onOpenReviewsAdmin: vi.fn(),
+      onOpenGalleryAdmin: vi.fn(),
+      staffUnlocked: false,
+      onOpenCheckout: vi.fn(),
+      onOpenConcierge: vi.fn(),
+      onApplyOgFromAi: vi.fn(),
+      pushPermission: 'default' as const,
+      onEnableWebPush: vi.fn(),
+      onOpenCustomerPortal: vi.fn(),
+      onOpenLegalDoc: vi.fn(),
+    };
+
+    const { rerender } = render(<PublicWebsite settings={INITIAL_SITE_SETTINGS} {...baseProps} />);
+
+    expect(screen.getAllByText('£34').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£52').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£65').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£160.00').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£310.00').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£600.00').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Best value per hour/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Save £3\/hr vs single lessons/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Save £4\/hr vs single lessons/i).length).toBeGreaterThanOrEqual(1);
+    // 10% offer is hidden from standard lesson prices while studentDiscountEnabled is false
+    expect(screen.queryByText(/10% off block bookings/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Promotional Offer/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Standard Prices/i })).not.toBeInTheDocument();
+
+    // Turning Promotional Offer ON from Website Editor renders the Promotional Offer card
+    rerender(
+      <PublicWebsite
+        settings={{ ...INITIAL_SITE_SETTINGS, studentDiscountEnabled: true }}
+        {...baseProps}
+      />
+    );
+    expect(screen.getByText(/Promotional Offer/i)).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/10% off block bookings for verified students, paid in full \(ID required\)/i).length
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('displays Client Centered Coaching and Skills for Life tabs plus one-tap staff Review Invite launcher when unlocked', () => {
+    render(
+      <PublicWebsite
+        settings={INITIAL_SITE_SETTINGS}
+        instructors={INITIAL_INSTRUCTORS}
+        reviews={[]}
+        reviewScreenshots={[]}
+        passPosts={[]}
+        promoActive={false}
+        onTogglePromo={vi.fn()}
+        onOpenReviewsAdmin={vi.fn()}
+        onOpenGalleryAdmin={vi.fn()}
+        staffUnlocked={true}
+        onOpenCheckout={vi.fn()}
+        onOpenConcierge={vi.fn()}
+        onApplyOgFromAi={vi.fn()}
+        pushPermission="default"
+        onEnableWebPush={vi.fn()}
+        onOpenCustomerPortal={vi.fn()}
+        onOpenLegalDoc={vi.fn()}
+      />
+    );
+
+    expect(screen.getAllByText(/Client Centered Coaching/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Skills for Life/i).length).toBeGreaterThanOrEqual(1);
+    const sendReviewLink = screen.getByRole('link', { name: /Send Review Invite/i });
+    expect(sendReviewLink).toHaveAttribute('href', expect.stringContaining('wa.me'));
+    expect(screen.getByRole('button', { name: /Copy Invite/i })).toBeInTheDocument();
+  });
+
+  it('renders all 91 verified Ignite Driving Academy testimonials without Lucky Driving School labels and supports batch adding multiple reviews', () => {
+    const { container } = render(
+      <ReviewsSection
+        settings={INITIAL_SITE_SETTINGS}
+        reviews={INITIAL_GOOGLE_REVIEWS}
+        reviewScreenshots={[]}
+        staffUnlocked={true}
+        onOpenReviewsAdmin={vi.fn()}
+        onOpenConcierge={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/Published Learner Reviews \(91\)/i)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/Lucky\s*Driving\s*School/i);
+    expect(screen.getAllByText(/Kasjan Balunda/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Vishwak Senan Ganesan/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Instructor reply · Mohammed Farukh Khan/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('button', { name: /Add Multiple Reviews & Sync Google/i })).toBeInTheDocument();
+
+    cleanup();
+
+    const onAddReviews = vi.fn();
+    render(
+      <AdminSecurityCenter
+        initialTab="reviews"
+        onNavigate={vi.fn()}
+        onLockStaff={vi.fn()}
+        staffToken="test-token"
+        staffPinMode="env"
+        unreadCount={0}
+        onOpenNotifications={vi.fn()}
+        settings={INITIAL_SITE_SETTINGS}
+        onUpdateSettings={vi.fn()}
+        onResetSettings={vi.fn()}
+        instructors={INITIAL_INSTRUCTORS}
+        onUpdateInstructors={vi.fn()}
+        students={[]}
+        lessons={[]}
+        finances={[]}
+        onAddFinance={vi.fn()}
+        checklist={INITIAL_SECURITY_CHECKLIST}
+        onToggleChecklist={vi.fn()}
+        reviews={INITIAL_GOOGLE_REVIEWS}
+        onAddReviews={onAddReviews}
+        onSyncedGoogleProfile={vi.fn()}
+        onDeleteReview={vi.fn()}
+        reviewScreenshots={[]}
+        onAddReviewScreenshots={vi.fn()}
+        onDeleteReviewScreenshot={vi.fn()}
+        passPosts={[]}
+        onAddPassPost={vi.fn()}
+        onMarkPassPlatformShared={vi.fn()}
+        onDeletePassPost={vi.fn()}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(/Batch row 1 learner name/i), {
+      target: { value: 'Amina Patel' },
+    });
+    fireEvent.change(screen.getByLabelText(/Batch row 1 review quote/i), {
+      target: { value: 'Passed first time at Bayton Road!' },
+    });
+    fireEvent.change(screen.getByLabelText(/Batch row 2 learner name/i), {
+      target: { value: 'Oliver Bennett' },
+    });
+    fireEvent.change(screen.getByLabelText(/Batch row 2 review quote/i), {
+      target: { value: 'Patient instruction around Longford Island!' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Publish All Added Reviews/i }));
+    expect(onAddReviews).toHaveBeenCalledTimes(1);
+    expect(onAddReviews.mock.calls[0][0]).toHaveLength(2);
+    expect(onAddReviews.mock.calls[0][0][0].reviewerName).toBe('Amina Patel');
+    expect(onAddReviews.mock.calls[0][0][1].reviewerName).toBe('Oliver Bennett');
+  });
+
+  it('renders Nuneaton Coton Arches roundabout with valid www.google.com map embed, Street Map toggle, and clean Google Maps link', () => {
+    render(<RoundaboutsGuide />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Nuneaton$/i }));
+    expect(screen.getByText(/Nuneaton Roanne Ringway \/ Coton Arches Roundabout/i)).toBeInTheDocument();
+
+    const satFrame = screen.getByTitle(/Live satellite view of Nuneaton Roanne Ringway/i);
+    expect(satFrame).toHaveAttribute('src', expect.stringContaining('https://www.google.com/maps?'));
+    expect(satFrame).toHaveAttribute('src', expect.stringContaining('52.5177'));
+
+    const mapsLink = screen.getByRole('link', { name: /Open in Google Maps/i });
+    expect(mapsLink).toHaveAttribute('href', expect.stringContaining('Coton%20Arches%20Roundabout'));
+    expect(mapsLink).toHaveAttribute('href', expect.stringContaining('CV11%204AQ'));
+
+    fireEvent.click(screen.getByRole('button', { name: /Street Map/i }));
+    const osmFrame = screen.getByTitle(/Interactive road map of Nuneaton Roanne Ringway/i);
+    expect(osmFrame).toHaveAttribute('src', expect.stringContaining('https://www.openstreetmap.org/export/embed.html'));
+  });
+
+  it('renders all 49 attached Passed with Ignite posters (#1 to #45) in ascending sequence even if provided out of order', () => {
+    const outOfOrder = [...INITIAL_PASS_POSTS].reverse();
+    const { container } = render(
+      <PassGallerySection
+        settings={INITIAL_SITE_SETTINGS}
+        posts={outOfOrder}
+        staffUnlocked={false}
+        onOpenGalleryAdmin={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: /All \(49\)/i })).toBeInTheDocument();
+    const imgs = Array.from(container.querySelectorAll('article img'));
+    expect(imgs).toHaveLength(49);
+    const renderedSrcs = imgs.map((img) => img.getAttribute('src'));
+    expect(renderedSrcs.slice(0, 25)).toEqual([
+      '/assets/aistudio/image_222f9365.png', // #1
+      '/assets/aistudio/image_bb42d1fd.png', // #2
+      '/assets/aistudio/image_0e78201b.png', // #3
+      '/assets/aistudio/image_082c2670.png', // #3b
+      '/assets/aistudio/image_988ede90.png', // #4
+      '/assets/aistudio/image_3e79ce38.png', // #4b
+      '/assets/aistudio/image_021b6a81.png', // #5
+      '/assets/aistudio/image_6c5fce2e.png', // #6
+      '/assets/aistudio/image_c15c0918.png', // #7
+      '/assets/aistudio/image_9bed503e.png', // #8
+      '/assets/aistudio/image_1a5a9ef1.png', // #9
+      '/assets/aistudio/image_828c6da2.png', // #10
+      '/assets/aistudio/image_c55ec7e8.png', // #11
+      '/assets/aistudio/image_2c4477d8.png', // #11b
+      '/assets/aistudio/image_d47d475e.png', // #12
+      '/assets/aistudio/image_2a8528ec.png', // #13
+      '/assets/aistudio/image_f2ad04aa.png', // #13b
+      '/assets/aistudio/image_7f8a5755.png', // #14
+      '/assets/aistudio/image_f54210ef.png', // #15
+      '/assets/aistudio/image_9d4dede6.png', // #16
+      '/assets/aistudio/image_246999c1.png', // #17
+      '/assets/aistudio/image_ff265205.png', // #18
+      '/assets/aistudio/image_35931dbd.png', // #19
+      '/assets/aistudio/image_9f518a3d.png', // #20
+      '/assets/aistudio/image_d1e57f08.png', // #21
+    ]);
+    expect(renderedSrcs.slice(25)).toEqual([
+      '/assets/aistudio/image_baf5c0b2.png', // #22
+      '/assets/aistudio/image_119cb46d.png', // #23
+      '/assets/aistudio/image_7f51b5a9.png', // #24
+      '/assets/aistudio/image_bd89dcf8.png', // #25
+      '/assets/aistudio/image_ad23e24e.png', // #26
+      '/assets/aistudio/image_9fc4ec8d.png', // #27
+      '/assets/aistudio/image_076f8ba7.png', // #28
+      '/assets/aistudio/image_e8b58f80.png', // #29
+      '/assets/aistudio/image_68c9d56d.png', // #30
+      '/assets/aistudio/image_03781444.png', // #31
+      '/assets/aistudio/image_8f07e5e2.png', // #32
+      '/assets/aistudio/image_4f5bdf4e.png', // #33
+      '/assets/aistudio/image_9d288c2e.png', // #34
+      '/assets/aistudio/image_b6a376d3.png', // #35
+      '/assets/aistudio/image_671b461a.png', // #36
+      '/assets/aistudio/image_53a0e70b.png', // #37
+      '/assets/aistudio/image_fbf04923.png', // #38
+      '/assets/aistudio/image_11481a97.png', // #39
+      '/assets/aistudio/image_62279a5b.png', // #40
+      '/assets/aistudio/image_923c3797.png', // #41
+      '/assets/aistudio/image_7c8a42a6.png', // #42
+      '/assets/aistudio/image_e4735e61.png', // #43
+      '/assets/aistudio/image_cbccaab7.png', // #44
+      '/assets/aistudio/image_b96d842a.png', // #45
+    ]);
+  });
+});
+

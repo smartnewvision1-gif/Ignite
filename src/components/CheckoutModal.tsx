@@ -1,0 +1,767 @@
+import { useState, useEffect } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Loader2,
+  Lock,
+  Mail,
+  MessageCircle,
+  PhoneCall,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import type { BookingRecord, LegalDocId, LessonPackage, SiteSettings, TransmissionType } from '../types';
+import {
+  ALL_LESSON_PACKAGES,
+  HOT_OFFER_PACKAGES,
+  INTENSIVE_PACKAGES,
+  LESSON_PACKAGES,
+  SINGLE_LESSON_PACKAGES,
+  TEST_DAY_HIRE_PACKAGES,
+} from '../data/seedData';
+import {
+  isCoventryPostcode,
+  isValidEmail,
+  sanitizeEmail,
+  sanitizeInput,
+} from '../lib/sanitize';
+
+interface CheckoutModalProps {
+  open: boolean;
+  onClose: () => void;
+  initialPackageId: LessonPackage['id'];
+  initialPostcode: string;
+  initialTransmission: TransmissionType;
+  initialPromoApplied: boolean;
+  settings: SiteSettings;
+  onCompleteBooking: (booking: BookingRecord) => void;
+  onOpenLegalDoc: (doc: LegalDocId) => void;
+}
+
+type CheckoutStep = 'details' | 'receipt';
+
+export function CheckoutModal({
+  open,
+  onClose,
+  initialPackageId,
+  initialPostcode,
+  initialTransmission,
+  initialPromoApplied,
+  settings,
+  onCompleteBooking,
+  onOpenLegalDoc,
+}: CheckoutModalProps) {
+  const [step, setStep] = useState<CheckoutStep>('details');
+  const [packageId, setPackageId] = useState<LessonPackage['id']>(initialPackageId);
+  const [transmission, setTransmission] = useState<TransmissionType>(initialTransmission);
+  const [postcode, setPostcode] = useState(initialPostcode || 'CV1 2GT');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [lessonDate, setLessonDate] = useState('');
+  const [claimStudentDiscount, setClaimStudentDiscount] = useState(false);
+  const [studentVerificationRef, setStudentVerificationRef] = useState('');
+  const [promoInput, setPromoInput] = useState('');
+  const [confirmIgniteLearner, setConfirmIgniteLearner] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [copiedTerms, setCopiedTerms] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [honeypot, setHoneypot] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [receipt, setReceipt] = useState<BookingRecord | null>(null);
+
+  const availableTransmissions: TransmissionType[] = [
+    ...(settings.manualLessonsEnabled !== false ? (['Manual'] as const) : []),
+    ...(settings.automaticLessonsEnabled ? (['Automatic'] as const) : []),
+    ...(settings.intensiveCoursesEnabled !== false ? (['Intensive'] as const) : []),
+  ];
+  const fallbackTransmission: TransmissionType = availableTransmissions[0] || 'Manual';
+
+  useEffect(() => {
+    if (open) {
+      setStep('details');
+      setPackageId(initialPackageId);
+      setTransmission(
+        availableTransmissions.includes(initialTransmission) ? initialTransmission : fallbackTransmission
+      );
+      setPostcode(initialPostcode || 'CV1 2GT');
+      setClaimStudentDiscount(false);
+      setStudentVerificationRef('');
+      setPromoInput('');
+      setConfirmIgniteLearner(false);
+      setAcceptedTerms(false);
+      setHoneypot('');
+      setError(null);
+      setReceipt(null);
+    }
+  }, [
+    open,
+    initialPackageId,
+    initialPostcode,
+    initialTransmission,
+    initialPromoApplied,
+    settings.promoCode,
+    settings.manualLessonsEnabled,
+    settings.automaticLessonsEnabled,
+    settings.intensiveCoursesEnabled,
+  ]);
+
+  if (!open) return null;
+
+  const selectedPkg = ALL_LESSON_PACKAGES.find((p) => p.id === packageId) || LESSON_PACKAGES[1];
+  const isTestHire = selectedPkg.group === 'test_hire';
+  const promoEligible = Boolean(settings.studentDiscountEnabled && selectedPkg.promoEligible);
+  const cleanEmailTrim = sanitizeEmail(email);
+  const hasStudentVerification =
+    cleanEmailTrim.endsWith('.ac.uk') || studentVerificationRef.trim().length >= 3;
+  const promoApplied =
+    promoEligible &&
+    claimStudentDiscount &&
+    hasStudentVerification &&
+    promoInput.trim().toUpperCase() === settings.promoCode.toUpperCase();
+  const discountAmount = promoApplied
+    ? Number(((selectedPkg.basePrice * settings.discountPct) / 100).toFixed(2))
+    : 0;
+  const totalAmount = Number((selectedPkg.basePrice - discountAmount).toFixed(2));
+  const telHref = `tel:${settings.phoneNumber.replace(/\s+/g, '')}`;
+  const cleanWaDigits = settings.phoneNumber.replace(/\D/g, '');
+  const waTarget = cleanWaDigits.startsWith('0') ? `44${cleanWaDigits.slice(1)}` : cleanWaDigits;
+
+  async function handleSubmitCheckout(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    const cleanName = sanitizeInput(fullName, 80).trim();
+    const cleanEmail = sanitizeEmail(email);
+    const cleanPhone = sanitizeInput(phone, 24).trim();
+    const cleanPostcode = sanitizeInput(postcode, 12).trim().toUpperCase();
+
+    if (cleanName.length < 2) {
+      setError('Enter the learner full name.');
+      return;
+    }
+    if (!isValidEmail(cleanEmail)) {
+      setError('Enter a valid email address for the booking confirmation.');
+      return;
+    }
+    if (cleanPhone.replace(/\D/g, '').length < 9) {
+      setError('Enter a valid UK mobile or landline phone number.');
+      return;
+    }
+    if (!isCoventryPostcode(cleanPostcode)) {
+      setError(
+        'Pick-up is from Coventry postcodes only (CV1–CV6, e.g. CV1 2GT). We can take you to Warwick or Nuneaton for practice and tests, but there is no pick-up from Warwick or Nuneaton.'
+      );
+      return;
+    }
+    if (isTestHire && !confirmIgniteLearner) {
+      setError(
+        'Test day car hire is exclusively for current Ignite Driving Academy learners. Please tick the confirmation box.'
+      );
+      return;
+    }
+    if (!acceptedTerms) {
+      setError('Please accept the Terms & Conditions and Privacy Policy before continuing.');
+      return;
+    }
+
+    if (promoEligible && claimStudentDiscount) {
+      if (!hasStudentVerification) {
+        setError(
+          'Student verification required: enter your UK University/College name and Student ID (or use a .ac.uk email) to claim the 10% student block discount.'
+        );
+        return;
+      }
+      if (promoInput.trim().toUpperCase() !== settings.promoCode.toUpperCase()) {
+        setError(`Enter your verified student code (${settings.promoCode}) or uncheck the student discount option.`);
+        return;
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          packageId: selectedPkg.id,
+          transmission,
+          name: cleanName,
+          email: cleanEmail,
+          phone: cleanPhone,
+          postcode: cleanPostcode,
+          lessonDate: lessonDate.trim() || undefined,
+          promoCode: promoEligible && claimStudentDiscount ? promoInput.trim().toUpperCase() || undefined : undefined,
+          isStudent: Boolean(promoEligible && claimStudentDiscount),
+          studentVerificationRef:
+            promoEligible && claimStudentDiscount ? sanitizeInput(studentVerificationRef, 120).trim() || undefined : undefined,
+          igniteLearnerConfirmed: isTestHire ? confirmIgniteLearner : undefined,
+          website: honeypot || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not create your booking. Please try again.');
+      }
+
+      const record: BookingRecord = {
+        id: data.bookingId,
+        studentName: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        postcode: cleanPostcode,
+        transmission,
+        packageLabel: data.packageLabel,
+        hours: data.hours,
+        lessonDate: lessonDate.trim() || 'TBC',
+        basePrice: data.basePrice,
+        discountAmount: data.discountAmount,
+        totalAmount: data.totalAmount,
+        promoApplied: Boolean(data.promoApplied),
+        status: data.status,
+        paymentMethod: data.paymentMethod,
+        stripeSessionId: data.stripeSessionId,
+        checkoutUrl: data.checkoutUrl || null,
+        stripeHostedReady: Boolean(data.stripeHostedReady),
+        createdAt: new Date(data.createdAt || Date.now()).toLocaleDateString('en-GB'),
+      };
+
+      setReceipt(record);
+      onCompleteBooking(record);
+      setStep('receipt');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to submit booking right now.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 pb-20 bg-slate-900/50 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Secure Lesson Checkout"
+    >
+      <div className="w-full max-w-xl bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden my-auto leading-[1.5]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Lesson &amp; Course Checkout.</h2>
+            <p className="text-[13px] text-slate-600">
+              All lessons start in Coventry (CV1–CV6 pick-up only) · Server-priced · Credit card charges may apply
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close checkout"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-slate-600 hover:text-slate-900 rounded-md"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="p-6">
+          {step === 'details' && (
+            <form onSubmit={handleSubmitCheckout} className="space-y-4">
+              <div className="sr-only" aria-hidden="true">
+                <label htmlFor="checkout-website">Leave empty</label>
+                <input
+                  id="checkout-website"
+                  name="website"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Lesson / course</label>
+                  <select
+                    value={packageId}
+                    onChange={(e) => setPackageId(e.target.value as LessonPackage['id'])}
+                    className="w-full min-h-[44px] px-3 py-2 text-base bg-white border border-slate-300 rounded-lg"
+                  >
+                    <optgroup label="Single Lessons (2 hrs recommended)">
+                      {SINGLE_LESSON_PACKAGES.map((pkg) => (
+                        <option key={pkg.id} value={pkg.id}>
+                          {pkg.name} — £{pkg.basePrice}
+                          {pkg.id === 'single2' ? ' (Recommended)' : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Block Bookings (Best value per hour)">
+                      {LESSON_PACKAGES.map((pkg) => (
+                        <option key={pkg.id} value={pkg.id}>
+                          {pkg.name} Block — £{pkg.basePrice}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Hot Offers">
+                      {HOT_OFFER_PACKAGES.map((pkg) => (
+                        <option key={pkg.id} value={pkg.id}>
+                          {pkg.name} ({pkg.subtitle}) — £{pkg.basePrice}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {settings.intensiveCoursesEnabled !== false && (
+                      <optgroup label="Intensive Courses (Paid in full)">
+                        {INTENSIVE_PACKAGES.map((pkg) => (
+                          <option key={pkg.id} value={pkg.id}>
+                            {pkg.name} — £{pkg.basePrice.toLocaleString('en-GB')}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {settings.showTestDayHire !== false && (
+                      <optgroup label="Test Day Car Hire (Ignite Learners Only)">
+                        {TEST_DAY_HIRE_PACKAGES.map((pkg) => (
+                          <option key={pkg.id} value={pkg.id}>
+                            {pkg.name} — £{pkg.basePrice}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                  <p className="text-[13px] font-medium text-[#9A6304] mt-1">
+                    2hrs booking recommended for faster progress.
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Transmission</label>
+                  <select
+                    value={transmission}
+                    onChange={(e) => setTransmission(e.target.value as TransmissionType)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base bg-white border border-slate-300 rounded-lg"
+                  >
+                    {settings.manualLessonsEnabled !== false && <option value="Manual">Manual</option>}
+                    {settings.automaticLessonsEnabled && (
+                      <option value="Automatic">Automatic (EV / Hybrid)</option>
+                    )}
+                    {settings.intensiveCoursesEnabled !== false && (
+                      <option value="Intensive">Intensive Course</option>
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              {selectedPkg.group === 'single' && selectedPkg.hours < 2 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[#FEF8E8] border border-[#F2C144]/55 text-[13px] text-[#061133]">
+                  <span>
+                    <strong>2hrs booking recommended</strong> — double lessons give you more test-route time and save £3 (£65 vs £68).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPackageId('single2')}
+                    className="min-h-[44px] px-2 text-base font-bold text-[#1B43B8] hover:text-[#0A1B4D] underline underline-offset-2 whitespace-nowrap"
+                  >
+                    Switch to 2 Hours (£65)
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Learner full name</label>
+                  <input
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Jordan Ellis"
+                    className="w-full min-h-[44px] px-3 py-2 text-base border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Email address</label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="jordan@example.co.uk"
+                    className="w-full min-h-[44px] px-3 py-2 text-base border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">UK mobile / phone</label>
+                  <input
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="07700 900123"
+                    className="w-full min-h-[44px] px-3 py-2 text-base border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                    Preferred start date (optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={lessonDate}
+                    onChange={(e) => setLessonDate(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                    Pick-up postcode (Coventry only · CV1–CV6)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={postcode}
+                    onChange={(e) => setPostcode(e.target.value)}
+                    placeholder="e.g. CV1 2GT"
+                    className="w-full min-h-[44px] px-3 py-2 text-base font-mono uppercase border border-slate-300 rounded-lg"
+                  />
+                  <p className="text-[13px] text-slate-600 mt-1">
+                    No pick-up from Warwick or Nuneaton (practice &amp; test from Coventry only).
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                    Block booking policy
+                  </label>
+                  <div className="px-3 py-2.5 text-[13px] bg-[#F7F8FB] border border-slate-200 rounded-lg text-slate-600 leading-[1.5]">
+                    {promoEligible
+                      ? `Best value per hour (Save £3/hr on 10 hrs · Save £4/hr on 20 hrs). Promotional ${settings.discountPct}% verified student offer is enabled below.`
+                      : 'Best value per hour (Save £3/hr on 10 hrs · Save £4/hr on 20 hrs) · Paid in full upfront.'}
+                  </div>
+                </div>
+              </div>
+
+              {promoEligible && (
+                <div className="rounded-xl border border-[#1B43B8]/25 bg-[#F6F8FD] p-3.5 space-y-2.5">
+                  <label className="flex items-start gap-2.5 text-[13px] text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={claimStudentDiscount}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setClaimStudentDiscount(checked);
+                        if (!checked) setPromoInput('');
+                      }}
+                      className="mt-1 h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>
+                      <strong className="text-[#061133]">
+                        {settings.discountPct}% off block bookings for verified students, paid in full (ID required):
+                      </strong>{' '}
+                      I confirm I hold a valid UK Student ID card / NUS card /{' '}
+                      <span className="font-mono">.ac.uk</span> email for verification.
+                    </span>
+                  </label>
+
+                  {claimStudentDiscount && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                      <div>
+                        <label className="block text-[13px] font-semibold text-slate-700 mb-1">
+                          University / College &amp; Student ID No.
+                        </label>
+                        <input
+                          type="text"
+                          value={studentVerificationRef}
+                          onChange={(e) => setStudentVerificationRef(e.target.value)}
+                          placeholder="e.g. Coventry Uni · ID 123456"
+                          className="w-full min-h-[44px] px-3 py-2 text-base bg-white border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-semibold text-slate-700 mb-1">
+                          Verified Student Code
+                        </label>
+                        <input
+                          type="text"
+                          value={promoInput}
+                          onChange={(e) => setPromoInput(e.target.value)}
+                          placeholder="Enter verified student code"
+                          className="w-full min-h-[44px] px-3 py-2 text-base font-mono uppercase bg-white border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-4 py-3 flex items-start gap-2.5 text-[13px] text-slate-600 leading-[1.5]">
+                <Lock className="w-4 h-4 text-[#1B43B8] shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  <strong className="text-slate-900">No card details collected here.</strong> Your exact price is
+                  calculated by the server and saved in our booking database. If online Stripe Checkout is enabled,
+                  you will continue directly on Stripe&apos;s hosted payment page.
+                </span>
+              </div>
+
+              <div className="bg-[#F7F8FB] border border-slate-200 rounded-lg p-4 space-y-1.5 text-base">
+                <div className="flex justify-between text-slate-700">
+                  <span>
+                    {selectedPkg.name} ({selectedPkg.hours}h · {transmission})
+                  </span>
+                  <span className="font-mono tabular-nums">£{selectedPkg.basePrice.toFixed(2)}</span>
+                </div>
+                {promoApplied && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>
+                      Student discount ({settings.promoCode} · {settings.discountPct}%)
+                    </span>
+                    <span className="font-mono tabular-nums">−£{discountAmount.toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between font-semibold text-slate-900 pt-2 border-t border-slate-200">
+                  <span>Total paid in full (no instalments)</span>
+                  <span className="font-mono tabular-nums text-base">
+                    £{totalAmount.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-[13px] text-slate-700 leading-[1.5] space-y-1 mt-2">
+                  <p className="font-bold text-[#040C2B]">How our 3-day payment policy confirms your booking:</p>
+                  <p>
+                    • Submit anytime without immediate payment — your slot stays <strong>provisional</strong> and is
+                    not confirmed until paid.
+                  </p>
+                  <p>
+                    • Automated email reminders fire at <strong>5 days</strong>,{' '}
+                    <strong>3 days (payment deadline)</strong>, and <strong>48 hours prior</strong>.
+                  </p>
+                  <p>
+                    • Confirmed bookings cancelled <strong>24+ hours ahead</strong> receive a{' '}
+                    <strong>full refund or free reschedule</strong>.
+                  </p>
+                  <p>
+                    • <strong>Late cancellation inside 24 hours:</strong> full charge for the entire duration of the lesson, No Refund.
+                  </p>
+                </div>
+                <p className="text-[13px] font-medium text-amber-900 pt-1 leading-[1.5]">
+                  Pick-up strictly in Coventry (CV1–CV6 only). Credit card charges may apply for all payment methods.
+                </p>
+              </div>
+
+              {isTestHire && (
+                <label className="flex items-start gap-2.5 p-3 bg-amber-50 border border-amber-300 rounded-lg text-[13px] text-amber-950 cursor-pointer leading-[1.5]">
+                  <input
+                    type="checkbox"
+                    checked={confirmIgniteLearner}
+                    onChange={(e) => setConfirmIgniteLearner(e.target.checked)}
+                    className="mt-1 h-4 w-4 rounded border-amber-400 text-[#1B43B8] shrink-0"
+                  />
+                  <span>
+                    <span className="inline-flex items-center gap-1 font-bold text-amber-900">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      Ignite Driving Academy learners only:
+                    </span>{' '}
+                    I confirm I am a current active Ignite Driving Academy learner, leaving close to the test
+                    centre (2hrs min), and my instructor has approved my test date, time, and test readiness.
+                  </span>
+                </label>
+              )}
+
+              <label className="flex items-start gap-2.5 text-[13px] text-slate-600 cursor-pointer leading-[1.5]">
+                <input
+                  type="checkbox"
+                  checked={acceptedTerms}
+                  onChange={(e) => setAcceptedTerms(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-slate-300 text-[#1B43B8] shrink-0"
+                />
+                <span>
+                  I agree to the{' '}
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegalDoc('terms')}
+                    className="text-base text-[#1B43B8] font-medium underline hover:text-[#0F276F] inline-flex items-center min-h-[44px]"
+                  >
+                    Terms &amp; Conditions
+                  </button>{' '}
+                  (including Coventry-only pick-up, 14-day unused refund policy, 24hr cancellation / late cancellation inside 24 hours = full charge &amp; No Refund, 15-min no-show
+                  terms, driving entitlement/eyesight/footwear rules &amp; card fees) and{' '}
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegalDoc('privacy')}
+                    className="text-base text-[#1B43B8] font-medium underline hover:text-[#0F276F] inline-flex items-center min-h-[44px]"
+                  >
+                    Privacy Policy
+                  </button>
+                  .
+                </span>
+              </label>
+
+              {error && <p className="text-base text-red-700">{error}</p>}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 py-3 px-4 text-base font-medium text-white bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-60 rounded-lg transition-colors"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    Securing booking on server…
+                  </>
+                ) : (
+                  'Confirm Booking & Continue'
+                )}
+              </button>
+              <p className="text-[13px] text-slate-600 text-center">Free cancellation 24+ hrs before.</p>
+            </form>
+          )}
+
+          {step === 'receipt' && receipt && (
+            <div className="space-y-5 py-2 leading-[1.5]">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <h3 className="text-lg font-semibold text-slate-900">
+                    {receipt.stripeHostedReady
+                      ? 'Provisional booking saved — complete payment on Stripe'
+                      : 'Provisional booking reservation saved'}
+                  </h3>
+                  <p className="text-base text-slate-600 mt-0.5 leading-[1.5]">
+                    {receipt.stripeHostedReady
+                      ? 'Your provisional slot is saved. Pay now on Stripe or complete payment by your 3-day payment deadline to confirm it.'
+                      : 'Your booking slot is currently provisional (not confirmed or guaranteed until paid). Automated reminders fire at 5 days, 3 days (payment deadline), and 48 hours prior.'}
+                  </p>
+                </div>
+              </div>
+
+              {receipt.stripeHostedReady && receipt.checkoutUrl ? (
+                <div className="space-y-1.5">
+                  <a
+                    href={receipt.checkoutUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 py-3 px-4 text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg shadow-xs transition-colors"
+                  >
+                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    Pay £{receipt.totalAmount.toFixed(2)} on Hosted Stripe Checkout
+                    <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                  </a>
+                  <p className="text-[13px] text-slate-600 text-center">Free cancellation 24+ hrs before.</p>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <a
+                      href={`https://wa.me/${waTarget}?text=${encodeURIComponent(
+                        `Hi Ignite Driving Academy, I have booked ${receipt.packageLabel} (${receipt.transmission}) from ${receipt.postcode}. Ref: ${receipt.id}, Total: £${receipt.totalAmount.toFixed(2)}.`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] inline-flex items-center justify-center gap-2 py-2.5 px-4 text-base font-semibold text-white bg-[#1FAF38] hover:bg-[#18912C] rounded-lg"
+                    >
+                      <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                      Confirm on WhatsApp
+                    </a>
+                    <a
+                      href={telHref}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-2 py-2.5 px-4 text-base font-semibold text-[#0F276F] bg-[#EEF2FC] hover:bg-[#E1E8FA] border border-[#1B43B8]/25 rounded-lg"
+                    >
+                      <PhoneCall className="w-4 h-4" aria-hidden="true" />
+                      Call {settings.phoneNumber}
+                    </a>
+                  </div>
+                  <p className="text-[13px] text-slate-600 text-center">Free cancellation 24+ hrs before.</p>
+                </div>
+              )}
+
+              <dl className="divide-y divide-slate-200 border-y border-slate-200 text-base">
+                <div className="py-2.5 flex justify-between">
+                  <dt className="text-slate-600">Reference</dt>
+                  <dd className="font-mono font-medium text-slate-900">{receipt.id}</dd>
+                </div>
+                <div className="py-2.5 flex justify-between">
+                  <dt className="text-slate-600">Learner</dt>
+                  <dd className="text-slate-900 font-medium">{receipt.studentName}</dd>
+                </div>
+                <div className="py-2.5 flex justify-between">
+                  <dt className="text-slate-600">Course</dt>
+                  <dd className="text-slate-900">
+                    {receipt.packageLabel} · {receipt.transmission}
+                  </dd>
+                </div>
+                <div className="py-2.5 flex justify-between">
+                  <dt className="text-slate-600">Pickup postcode</dt>
+                  <dd className="font-mono text-slate-900">{receipt.postcode}</dd>
+                </div>
+                <div className="py-2.5 flex justify-between">
+                  <dt className="text-slate-600">Status</dt>
+                  <dd className="font-mono text-[13px] uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                    {receipt.status}
+                  </dd>
+                </div>
+                <div className="py-2.5 flex justify-between font-semibold">
+                  <dt className="text-slate-900">Server-verified total</dt>
+                  <dd className="font-mono tabular-nums text-slate-900">£{receipt.totalAmount.toFixed(2)}</dd>
+                </div>
+              </dl>
+
+              {(() => {
+                const termsUrl = `${window.location.origin}/?policy=terms`;
+                const emailSubject = `Ignite Driving Academy — Booking ${receipt.id} & Terms & Conditions`;
+                const messageBody = `Hi ${receipt.studentName},\n\nThank you for booking ${receipt.packageLabel} (${receipt.transmission}) with IGNITE DRIVING ACADEMY (Ref: ${receipt.id}).\n\nPlease note: All lessons start in Coventry (CV1–CV6 pick-up only). We can take you to Warwick or Nuneaton for practice and practical tests only — no pick-up from Warwick or Nuneaton.\n\nPlease review our Terms & Conditions (including our 24-hour cancellation policy — late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund):\n${termsUrl}\n\nCredit card charges may apply for all payment methods.\nNeed to rearrange? Call or msg on ${settings.phoneNumber} direct or on WhatsApp.`;
+                return (
+                  <div className="bg-[#EEF2FC]/80 border border-[#1B43B8]/25 rounded-xl p-4 space-y-2.5 text-[13px]">
+                    <p className="font-semibold text-[#0F276F]">
+                      Terms &amp; Conditions link prepared for {receipt.email}
+                    </p>
+                    <p className="text-slate-600 leading-[1.5]">
+                      Includes the 24-hour cancellation policy &amp; 14-day unused refund details. Save or share a copy:
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-0.5">
+                      <a
+                        href={`mailto:${encodeURIComponent(receipt.email)}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(messageBody)}`}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg"
+                      >
+                        <Mail className="w-4 h-4" aria-hidden="true" />
+                        Email Terms Link
+                      </a>
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(messageBody)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-semibold text-white bg-[#1FAF38] hover:bg-[#18912C] rounded-lg"
+                      >
+                        <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                        WhatsApp Link
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(termsUrl);
+                          setCopiedTerms(true);
+                          window.setTimeout(() => setCopiedTerms(false), 2000);
+                        }}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                      >
+                        <Copy className="w-4 h-4" aria-hidden="true" />
+                        {copiedTerms ? 'Link Copied' : 'Copy Link'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full min-h-[44px] py-2.5 text-base font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors"
+              >
+                Done
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

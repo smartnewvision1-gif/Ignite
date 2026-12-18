@@ -1,0 +1,59 @@
+# Ignite Driving Academy — Search Engine & AI Crawler Policy
+User-agent: *
+Allow: /
+Disallow: /api/
+
+# OpenAI Search & Assistant Crawlers
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /api/
+
+User-agent: GPTBot
+Allow: /
+Disallow: /api/
+
+# Google Search & Gemini / AI Overviews
+User-agent: Googlebot
+Allow: /
+Disallow: /api/
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+
+# Perplexity, Anthropic Claude, Apple & Bing Copilot Search Crawlers
+User-agent: PerplexityBot
+Allow: /
+Disallow: /api/
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /api/
+
+User-agent: Claude-Web
+Allow: /
+Disallow: /api/
+
+User-agent: Applebot
+Allow: /
+Disallow: /api/
+
+User-agent: Applebot-Extended
+Allow: /
+Disallow: /api/
+
+User-agent: Bingbot
+Allow: /
+Disallow: /api/
+
+User-agent: DuckAssistBot
+Allow: /
+Disallow: /api/
+
+Sitemap: https://www.ignitedrivingacademy.com/sitemap.xml
+# LLMs Summary: https://www.ignitedrivingacademy.com/llms.txt
+# LLMs Extended: https://www.ignitedrivingacademy.com/llms-full.txt

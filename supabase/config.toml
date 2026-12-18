@@ -1,0 +1,51 @@
+# Supabase Configuration — Ignite Driving Academy (London region: eu-west-2 recommended)
+project_id = "ignite-driving-academy"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage"]
+max_rows = 500
+
+[auth]
+enabled = true
+site_url = "https://www.ignitedrivingacademy.com"
+additional_redirect_urls = [
+  "https://www.ignitedrivingacademy.com",
+  "https://book.ignitedrivingacademy.com",
+  "https://staff.ignitedrivingacademy.com",
+  "https://diary.ignitedrivingacademy.com",
+  "https://operations.ignitedrivingacademy.com",
+  "https://admin.ignitedrivingacademy.com"
+]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+
+[auth.mfa]
+max_enrolled_factors = 5
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[storage]
+enabled = true
+file_size_limit = "10MiB"
+
+[functions.public-cms]
+verify_jwt = false
+
+[functions.create-booking-checkout]
+verify_jwt = false
+
+[functions.stripe-webhook]
+verify_jwt = false
+
+[functions.cms-publish]
+verify_jwt = true
+
+[functions.diary-slots]
+verify_jwt = true
+
+[functions.media-signed-url]
+verify_jwt = true

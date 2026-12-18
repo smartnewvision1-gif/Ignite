@@ -1,0 +1,8 @@
+{
+  "name": "Ignite Driving Academy",
+  "description": "Ignite your independence — DVSA APPROVED manual, automatic, and intensive driving lessons in Coventry, Warwick, and Nuneaton with theory test simulator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

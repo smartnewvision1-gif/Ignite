@@ -1,0 +1,1236 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type express from 'express';
+import { z } from 'zod';
+import * as dbRepo from './db.ts';
+import * as entDb from './enterpriseDb.ts';
+import { buildOtpAuthUri, generateBase32Secret, verifyTotpCode } from './totp.ts';
+import { INITIAL_INSTRUCTORS, INITIAL_SITE_SETTINGS } from '../src/data/seedData.ts';
+import type {
+  FinancialEntry,
+  Instructor,
+  LessonSlot,
+  PaymentReminderRecord,
+  PaymentReminderStage,
+  SiteSettings,
+  Student,
+  UserRole,
+} from '../src/types';
+
+export interface RouteHelpers {
+  isValidStaffSession: (req: express.Request) => boolean;
+  extractBearerToken: (req: express.Request) => string | null;
+  appendAudit: (action: string, actor: string, ref: string) => void;
+  cleanText: (value: unknown, maxLen?: number) => string;
+}
+
+const registerSchema = z.object({
+  email: z.string().trim().email().max(120),
+  password: z.string().min(8).max(128),
+  fullName: z.string().trim().min(2).max(80),
+  phone: z.string().trim().min(7).max(24).optional(),
+  postcode: z.string().trim().max(12).optional(),
+  gdprMarketing: z.boolean().optional(),
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().email().max(120),
+  password: z.string().min(1).max(128),
+});
+
+const createUserSchema = z.object({
+  email: z.string().trim().email().max(120),
+  password: z.string().min(8).max(128),
+  fullName: z.string().trim().min(2).max(80),
+  role: z.enum(['owner', 'admin', 'instructor', 'customer']),
+  instructorId: z.string().trim().max(40).nullable().optional(),
+});
+
+const diarySlotSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  time: z.string().regex(/^\d{2}:\d{2}$/),
+  durationHours: z.number().min(1).max(6),
+  studentId: z.string().trim().min(1).max(60),
+  instructorId: z.string().trim().min(1).max(60),
+  pickupAddress: z.string().trim().min(4).max(160),
+  postcode: z.string().trim().regex(/^CV[1-6]\s*\d[A-Z]{2}$/i, 'Pick-up postcode must be Coventry CV1–CV6'),
+  transmission: z.enum(['Manual', 'Automatic', 'Intensive']),
+  focusTopic: z.string().trim().max(160).optional(),
+});
+
+const refundRequestSchema = z.object({
+  bookingId: z.string().trim().min(3).max(60),
+  requestType: z.enum(['14_day_unused_refund', '24h_notice_cancellation', 'emergency_waiver']),
+  reason: z.string().trim().min(5).max(500),
+});
+
+const instructorCreateSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  adiBadge: z.string().trim().min(3).max(32),
+  grade: z.string().trim().min(2).max(60).default('DVSA Approved ADI (Grade A)'),
+  zones: z.string().trim().min(2).max(120),
+  transmission: z.string().trim().min(2).max(60).default('Manual'),
+  vehicle: z.string().trim().min(2).max(100),
+  vehicleReg: z.string().trim().min(2).max(16),
+  hourlyRate: z.number().min(20).max(120).default(34),
+  passRate: z.number().min(0).max(100).default(88),
+  email: z.string().trim().email().max(120).optional(),
+  phone: z.string().trim().max(24).optional(),
+  franchiseModel: z.enum(['Weekly Flat', 'Percentage Split', 'Independent']).default('Weekly Flat'),
+  franchiseFeeWeekly: z.number().min(0).max(1000).default(125),
+  commissionPct: z.number().min(0).max(100).default(0),
+  weeksBilled: z.number().int().min(0).max(52).default(4),
+  carOwnership: z.enum(['Academy Dual-Control', 'Instructor Owned']).default('Academy Dual-Control'),
+  adiExpiryDate: z.string().trim().max(24).optional(),
+  dbsChecked: z.boolean().default(true),
+});
+
+const instructorPatchSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  adiBadge: z.string().trim().min(3).max(32).optional(),
+  grade: z.string().trim().min(2).max(60).optional(),
+  zones: z.string().trim().min(2).max(120).optional(),
+  transmission: z.string().trim().min(2).max(60).optional(),
+  vehicle: z.string().trim().min(2).max(100).optional(),
+  vehicleReg: z.string().trim().min(2).max(16).optional(),
+  hourlyRate: z.number().min(20).max(120).optional(),
+  hoursThisMonth: z.number().min(0).max(400).optional(),
+  passRate: z.number().min(0).max(100).optional(),
+  rating: z.number().min(1).max(5).optional(),
+  payrollStatus: z.enum(['Pending', 'Approved', 'Paid']).optional(),
+  status: z.enum(['Active', 'Paused', 'Onboarding', 'Suspended']).optional(),
+  email: z.string().trim().email().max(120).optional(),
+  phone: z.string().trim().max(24).optional(),
+  franchiseModel: z.enum(['Weekly Flat', 'Percentage Split', 'Independent']).optional(),
+  franchiseFeeWeekly: z.number().min(0).max(1000).optional(),
+  commissionPct: z.number().min(0).max(100).optional(),
+  weeksBilled: z.number().int().min(0).max(52).optional(),
+  franchisePaidGbp: z.number().min(0).max(20000).optional(),
+  franchiseStatus: z.enum(['Paid', 'Due', 'Exempt (Owner)']).optional(),
+  carOwnership: z.enum(['Academy Dual-Control', 'Instructor Owned']).optional(),
+  adiExpiryDate: z.string().trim().max(24).optional(),
+  dbsChecked: z.boolean().optional(),
+});
+
+const franchisePaymentSchema = z.object({
+  amountGbp: z.number().positive().max(10000),
+  reference: z.string().trim().max(48).optional(),
+  note: z.string().trim().max(200).optional(),
+});
+
+function computeHoursUntilLesson(lessonDate: string, nowMs = Date.now()): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(lessonDate.trim())) return null;
+  // Assume 09:00 local lesson start for calendar-date provisional bookings
+  const lessonMs = Date.parse(`${lessonDate.trim()}T09:00:00Z`);
+  if (!Number.isFinite(lessonMs)) return null;
+  return (lessonMs - nowMs) / 3_600_000;
+}
+
+function getDueReminderStages(hoursUntil: number): PaymentReminderStage[] {
+  const stages: PaymentReminderStage[] = [];
+  if (hoursUntil <= 120) stages.push('5_days');
+  if (hoursUntil <= 72) stages.push('3_days_deadline');
+  if (hoursUntil <= 48) stages.push('48_hours');
+  return stages;
+}
+
+function computeInstructorFinancialSummary(
+  instructors: Instructor[],
+  students: Student[],
+  lessons: LessonSlot[],
+  finances: FinancialEntry[]
+) {
+  return instructors.map((inst) => {
+    const assignedLearners = students.filter((s) => s.instructorId === inst.id);
+    const instructorLessons = lessons.filter((l) => l.instructorId === inst.id);
+    const instructorFinances = finances.filter((f) => f.instructorId === inst.id);
+
+    const tuitionIncomeRows = instructorFinances.filter(
+      (f) => f.type === 'Income' && !f.reference.startsWith('FRN-')
+    );
+    const paidTuitionGbp = tuitionIncomeRows
+      .filter((f) => f.status === 'Paid')
+      .reduce((sum, f) => sum + Number(f.amount || 0), 0);
+    const outstandingTuitionGbp = tuitionIncomeRows
+      .filter((f) => f.status === 'Outstanding')
+      .reduce((sum, f) => sum + Number(f.amount || 0), 0);
+    const estimatedTuitionGbp =
+      paidTuitionGbp + outstandingTuitionGbp > 0
+        ? paidTuitionGbp + outstandingTuitionGbp
+        : inst.hoursThisMonth * inst.hourlyRate;
+
+    const weeksBilled = inst.weeksBilled ?? 4;
+    const weeklyFee = inst.franchiseFeeWeekly ?? 0;
+    const commissionPct = inst.commissionPct ?? 0;
+    const franchiseModel = inst.franchiseModel ?? (inst.id === 'inst-1' ? 'Independent' : 'Weekly Flat');
+
+    const franchiseDueTotal =
+      franchiseModel === 'Independent'
+        ? 0
+        : franchiseModel === 'Percentage Split'
+          ? Number(((estimatedTuitionGbp * commissionPct) / 100).toFixed(2))
+          : Number((weeksBilled * weeklyFee).toFixed(2));
+
+    const franchisePaid = Number((inst.franchisePaidGbp ?? 0).toFixed(2));
+    const franchiseOutstanding = Number(Math.max(0, franchiseDueTotal - franchisePaid).toFixed(2));
+    const netInstructorEarnings = Number(Math.max(0, estimatedTuitionGbp - franchiseDueTotal).toFixed(2));
+
+    return {
+      instructorId: inst.id,
+      name: inst.name,
+      status: inst.status || 'Active',
+      franchiseModel,
+      franchiseStatus:
+        franchiseModel === 'Independent'
+          ? ('Exempt (Owner)' as const)
+          : franchiseOutstanding === 0
+            ? ('Paid' as const)
+            : ('Due' as const),
+      learnersCount: assignedLearners.length,
+      upcomingLessonsCount: instructorLessons.length,
+      hoursThisMonth: inst.hoursThisMonth,
+      hourlyRate: inst.hourlyRate,
+      paidTuitionGbp: Number(paidTuitionGbp.toFixed(2)),
+      outstandingTuitionGbp: Number(outstandingTuitionGbp.toFixed(2)),
+      grossRevenueGbp: Number(estimatedTuitionGbp.toFixed(2)),
+      franchiseDueTotalGbp: franchiseDueTotal,
+      franchisePaidGbp: franchisePaid,
+      franchiseOutstandingGbp: franchiseOutstanding,
+      netInstructorEarningsGbp: netInstructorEarnings,
+    };
+  });
+}
+
+export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelpers) {
+  function resolveSession(req: express.Request) {
+    const token = helpers.extractBearerToken(req);
+    if (!token) return null;
+    const userSess = entDb.getUserSession(token);
+    if (userSess) return { kind: 'user' as const, token, ...userSess };
+    if (helpers.isValidStaffSession(req)) {
+      return {
+        kind: 'pin' as const,
+        token,
+        user: {
+          id: 'owner-pin-session',
+          email: 'mfkhan2019@gmail.com',
+          fullName: 'Mohammed Farukh Khan',
+          role: 'owner' as UserRole,
+          instructorId: null,
+          mfaEnabled: false,
+          mfaVerified: true,
+        },
+        expiresAt: Date.now() + 1800_000,
+      };
+    }
+    return null;
+  }
+
+  function requireAuthenticatedUser(req: express.Request, res: express.Response) {
+    const sess = resolveSession(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return null;
+    }
+    if (sess.user.mfaEnabled && !sess.user.mfaVerified) {
+      res.status(403).json({ error: 'MFA verification code required to access this workspace.' });
+      return null;
+    }
+    return sess;
+  }
+
+  function requireRoles(req: express.Request, res: express.Response, allowed: UserRole[]) {
+    const sess = requireAuthenticatedUser(req, res);
+    if (!sess) return null;
+    if (!allowed.includes(sess.user.role)) {
+      res.status(403).json({ error: 'Insufficient role permissions for this resource.' });
+      return null;
+    }
+    return sess;
+  }
+
+  // --- 1. Authentication, Registration, Bootstrap Owner & TOTP MFA ---
+  app.get('/api/auth/me', (req, res) => {
+    const sess = resolveSession(req);
+    res.json({
+      authenticated: Boolean(sess),
+      user: sess?.user || null,
+      ownerBootstrapRequired: entDb.countOwnerUsers() === 0,
+    });
+  });
+
+  app.post('/api/auth/register', (req, res) => {
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration details.' });
+      return;
+    }
+    if (entDb.getUserByEmail(parsed.data.email)) {
+      res.status(409).json({ error: 'An account with this email address already exists.' });
+      return;
+    }
+    if (parsed.data.postcode && !/^CV[1-6]\s*\d[A-Z]{2}$/i.test(parsed.data.postcode)) {
+      res.status(400).json({ error: 'Pickup postcode must be in Coventry (CV1–CV6).' });
+      return;
+    }
+
+    // Public self-registration strictly grants customer role only (prevents privilege escalation)
+    const user = entDb.createUser({
+      email: parsed.data.email,
+      fullName: helpers.cleanText(parsed.data.fullName, 80),
+      phone: helpers.cleanText(parsed.data.phone || '', 24),
+      postcode: helpers.cleanText(parsed.data.postcode || '', 12).toUpperCase(),
+      password: parsed.data.password,
+      role: 'customer',
+      gdprMarketing: Boolean(parsed.data.gdprMarketing),
+    });
+
+    const session = entDb.createUserSession(user.id, true);
+    helpers.appendAudit('auth.register', 'customer', user.email);
+    res.status(201).json({ token: session.token, user, mfaChallengeRequired: false });
+  });
+
+  // Links an individual email/password + optional MFA Owner account after verifying existing Staff PIN
+  app.post('/api/auth/bootstrap-owner', (req, res) => {
+    if (!helpers.isValidStaffSession(req)) {
+      res.status(401).json({ error: 'Unlock with your Staff PIN first to create your Owner login.' });
+      return;
+    }
+    if (entDb.countOwnerUsers() > 0) {
+      res.status(409).json({ error: 'Owner account already configured.' });
+      return;
+    }
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid owner details.' });
+      return;
+    }
+    if (entDb.getUserByEmail(parsed.data.email)) {
+      res.status(409).json({ error: 'That email is already registered.' });
+      return;
+    }
+    const user = entDb.createUser({
+      email: parsed.data.email,
+      fullName: helpers.cleanText(parsed.data.fullName, 80),
+      phone: helpers.cleanText(parsed.data.phone || '', 24),
+      password: parsed.data.password,
+      role: 'owner',
+    });
+    const session = entDb.createUserSession(user.id, true);
+    helpers.appendAudit('auth.owner_bootstrapped', 'owner', user.email);
+    res.status(201).json({ token: session.token, user });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+    const lock = dbRepo.getLoginFailure(ip);
+    if (lock && lock.lockedUntil > Date.now()) {
+      res.status(429).json({
+        error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.',
+      });
+      return;
+    }
+
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Enter a valid email address and password.' });
+      return;
+    }
+
+    const stored = entDb.getUserByEmail(parsed.data.email);
+    if (!stored || !entDb.verifyPassword(parsed.data.password, stored.passwordSalt, stored.passwordHash)) {
+      const count = (lock?.count || 0) + 1;
+      dbRepo.upsertLoginFailure(ip, count, count >= 5 ? Date.now() + 15 * 60 * 1000 : 0);
+      res.status(401).json({ error: 'Invalid email address or password.' });
+      return;
+    }
+
+    dbRepo.clearLoginFailure(ip);
+    const mfaVerified = !stored.mfaEnabled;
+    const session = entDb.createUserSession(stored.id, mfaVerified);
+    helpers.appendAudit('auth.login', stored.role, stored.email);
+
+    res.json({
+      token: session.token,
+      mfaChallengeRequired: !mfaVerified,
+      user: {
+        id: stored.id,
+        email: stored.email,
+        fullName: stored.fullName,
+        phone: stored.phone,
+        postcode: stored.postcode,
+        role: stored.role,
+        instructorId: stored.instructorId,
+        mfaEnabled: stored.mfaEnabled,
+        mfaVerified,
+      },
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = helpers.extractBearerToken(req);
+    if (token) entDb.deleteUserSession(token);
+    res.json({ loggedOut: true });
+  });
+
+  app.post('/api/auth/mfa/enroll', (req, res) => {
+    const sess = requireAuthenticatedUser(req, res);
+    if (!sess) return;
+    if (sess.kind !== 'user') {
+      res.status(400).json({ error: 'Create or sign in with an individual user account before enrolling TOTP MFA.' });
+      return;
+    }
+    const secret = generateBase32Secret();
+    entDb.saveUserTotpSecret(sess.user.id, secret, false);
+    const otpauthUri = buildOtpAuthUri(sess.user.email, secret);
+    helpers.appendAudit('auth.mfa_enroll_started', sess.user.role, sess.user.email);
+    res.json({ secret, otpauthUri });
+  });
+
+  app.post('/api/auth/mfa/verify', (req, res) => {
+    const sess = resolveSession(req);
+    if (!sess || sess.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in with an individual user account first.' });
+      return;
+    }
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    const stored = entDb.getUserById(sess.user.id);
+    if (!stored || !stored.totpSecret) {
+      res.status(400).json({ error: 'Start MFA enrollment before verifying a code.' });
+      return;
+    }
+    if (!verifyTotpCode(stored.totpSecret, code)) {
+      res.status(401).json({ error: 'Invalid 6-digit authenticator code.' });
+      return;
+    }
+    entDb.saveUserTotpSecret(stored.id, stored.totpSecret, true);
+    entDb.markSessionMfaVerified(sess.token);
+    helpers.appendAudit('auth.mfa_verified', stored.role, stored.email);
+    res.json({
+      verified: true,
+      user: {
+        ...sess.user,
+        mfaEnabled: true,
+        mfaVerified: true,
+      },
+    });
+  });
+
+  // --- 2. Customer / Learners Portal (Scoped Strictly to Own Email) ---
+  app.get('/api/customer/portal', (req, res) => {
+    const sess = requireAuthenticatedUser(req, res);
+    if (!sess) return;
+    const email = sess.user.email.toLowerCase();
+    const bookings = dbRepo.listBookings(200).filter((b) => b.email.toLowerCase() === email);
+    const students = dbRepo.getCollection<Student[]>('students', []);
+    const myStudents = students.filter((s) => s.email.toLowerCase() === email);
+    const myStudentIds = new Set(myStudents.map((s) => s.id));
+    const bookingIds = new Set(bookings.map((b) => b.id));
+    const lessons = dbRepo
+      .getCollection<LessonSlot[]>('lessons', [])
+      .filter((l) => myStudentIds.has(l.studentId));
+    const financialReceipts = dbRepo
+      .getCollection<FinancialEntry[]>('finances', [])
+      .filter(
+        (f) =>
+          f.type === 'Income' &&
+          ((f.studentId && myStudentIds.has(f.studentId)) || bookingIds.has(f.reference))
+      );
+    const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS).map((i) => ({
+      id: i.id,
+      name: i.name,
+      vehicle: i.vehicle,
+      transmission: i.transmission,
+      grade: i.grade,
+    }));
+    const refundRequests = entDb.listRefundRequests(email);
+    const receiptDispatches = entDb.listReceiptDispatches(email);
+
+    const hoursBookedFromProfiles = myStudents.reduce((sum, s) => sum + (s.hoursBooked || 0), 0);
+    const hoursBookedFromBookings = bookings
+      .filter((b) => b.status !== 'cancelled')
+      .reduce((sum, b) => sum + (b.hours || 0), 0);
+    const hoursBooked =
+      hoursBookedFromProfiles > 0
+        ? Math.max(hoursBookedFromProfiles, hoursBookedFromBookings)
+        : hoursBookedFromBookings;
+    const hoursCompleted = myStudents.reduce((sum, s) => sum + (s.hoursCompleted || 0), 0);
+    const hoursRemaining = Number(Math.max(0, hoursBooked - hoursCompleted).toFixed(1));
+    const completedLessons = lessons.filter((l) => l.status === 'Completed');
+    const lessonsTakenCount =
+      completedLessons.length > 0
+        ? completedLessons.length
+        : hoursCompleted > 0
+          ? Math.max(1, Math.round(hoursCompleted / 2))
+          : 0;
+    const paidBookingsTotal = bookings
+      .filter((b) => b.status === 'paid' || b.status === 'confirmed' || b.status === 'completed')
+      .reduce((sum, b) => sum + b.amountPence / 100, 0);
+    const paidProfilesTotal = myStudents.reduce((sum, s) => sum + (s.amountPaid || 0), 0);
+    const totalPaidGbp = Number(Math.max(paidBookingsTotal, paidProfilesTotal).toFixed(2));
+    const cancelledCount = bookings.filter((b) => b.status === 'cancelled').length;
+    const refundedCount = refundRequests.filter((r) => r.status === 'approved_refund').length;
+    const creditApprovedCount = refundRequests.filter((r) => r.status === 'approved_credit').length;
+    const pendingRefundCount = refundRequests.filter((r) => r.status === 'pending_review').length;
+
+    res.json({
+      user: sess.user,
+      bookings,
+      learnerProfiles: myStudents,
+      lessons,
+      financialReceipts,
+      instructors,
+      refundRequests,
+      receiptDispatches,
+      summary: {
+        hoursBooked,
+        hoursCompleted,
+        hoursRemaining,
+        lessonsTakenCount,
+        totalPaidGbp,
+        cancelledCount,
+        refundedCount,
+        creditApprovedCount,
+        pendingRefundCount,
+      },
+    });
+  });
+
+  app.post('/api/customer/receipts/:bookingId/email', async (req, res) => {
+    const sess = requireAuthenticatedUser(req, res);
+    if (!sess) return;
+    const booking = dbRepo.getBookingById(req.params.bookingId);
+    if (!booking) {
+      res.status(404).json({ error: 'Booking receipt reference not found.' });
+      return;
+    }
+    const isAdmin = sess.user.role === 'owner' || sess.user.role === 'admin';
+    if (!isAdmin && booking.email.toLowerCase() !== sess.user.email.toLowerCase()) {
+      res.status(403).json({ error: 'You may only request receipts for your own bookings.' });
+      return;
+    }
+
+    const esc = (s: string) =>
+      s
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const netGbp = (booking.amountPence / 100).toFixed(2);
+    const discountGbp = (booking.discountPence / 100).toFixed(2);
+    const subject = `Ignite Driving Academy Receipt — ${booking.id} (£${netGbp})`;
+    const receiptHtml = `<!doctype html><html lang="en-GB"><body style="font-family:system-ui,sans-serif;background:#f6f7fb;padding:24px;color:#0f172a;"><div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;"><div style="background:#040c2b;color:#ffffff;padding:20px 24px;"><p style="margin:0;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#f2c144;">Official Payment &amp; Booking Receipt</p><h1 style="margin:6px 0 0;font-size:20px;">Ignite Driving Academy · Coventry</h1></div><div style="padding:24px;font-size:14px;line-height:1.6;"><p>Hi <strong>${esc(booking.name)}</strong>,</p><p>Thank you for booking with Ignite Driving Academy (DVSA APPROVED tuition starting in Coventry CV1–CV6).</p><table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;"><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Receipt / Booking ID</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;">${esc(booking.id)}</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Package</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:600;text-align:right;">${esc(booking.packageLabel)} (${esc(booking.transmission)})</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Total Hours</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">${booking.hours} hours</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Pick-Up Postcode</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">${esc(booking.postcode)} (Coventry CV1–CV6)</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Student Discount</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">-£${discountGbp}</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Status</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;text-transform:uppercase;">${esc(booking.status)}</td></tr><tr><td style="padding:10px 0;font-weight:700;">Total Amount</td><td style="padding:10px 0;font-weight:800;font-size:16px;text-align:right;">£${netGbp}</td></tr></table><p style="font-size:12px;color:#475569;"><strong>14-Day Refund Guarantee:</strong> Full refund within 14 days of purchase on unused lessons. <strong>24h Cancellation Notice:</strong> Call or WhatsApp 0786 66 77 66 7 at least 24 hours before your lesson start time.</p></div></div></body></html>`;
+
+    let deliveryMode: 'resend' | 'stored_receipt_copy' = 'stored_receipt_copy';
+    const resendKey = process.env.RESEND_API_KEY?.trim();
+    if (resendKey) {
+      try {
+        const mailRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: process.env.RECEIPT_FROM_EMAIL?.trim() || 'receipts@ignitedrivingacademy.com',
+            to: [booking.email],
+            subject,
+            html: receiptHtml,
+          }),
+        });
+        if (mailRes.ok) {
+          deliveryMode = 'resend';
+        }
+      } catch {
+        // Fallback to stored official digital receipt copy when outbound mail relay is offline
+      }
+    }
+
+    const dispatch = entDb.insertReceiptDispatch({
+      bookingId: booking.id,
+      recipientEmail: booking.email,
+      deliveryMode,
+      subject,
+    });
+    helpers.appendAudit('receipt.email_dispatched', sess.user.role, `${booking.id} (${deliveryMode})`);
+    res.json({
+      dispatched: true,
+      dispatch,
+      receiptHtml,
+    });
+  });
+
+  app.post('/api/customer/refund-requests', (req, res) => {
+    const sess = requireAuthenticatedUser(req, res);
+    if (!sess) return;
+    const parsed = refundRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid request payload.' });
+      return;
+    }
+    const booking = dbRepo.getBookingById(parsed.data.bookingId);
+    if (!booking) {
+      res.status(404).json({ error: 'Booking reference not found.' });
+      return;
+    }
+    const isAdmin = sess.user.role === 'owner' || sess.user.role === 'admin';
+    if (!isAdmin && booking.email.toLowerCase() !== sess.user.email.toLowerCase()) {
+      res.status(403).json({ error: 'You may only submit requests for your own bookings.' });
+      return;
+    }
+    if (parsed.data.requestType === '14_day_unused_refund') {
+      const daysSince = (Date.now() - new Date(booking.createdAt).getTime()) / 86_400_000;
+      if (daysSince > 14) {
+        res.status(400).json({
+          error: '14-day full refund window applies within 14 days of purchase for unused lessons.',
+        });
+        return;
+      }
+    }
+    const record = entDb.insertRefundRequest({
+      bookingId: booking.id,
+      userEmail: booking.email,
+      requestType: parsed.data.requestType,
+      reason: helpers.cleanText(parsed.data.reason, 480),
+    });
+    helpers.appendAudit('refund_request.created', sess.user.role, `${record.id} (${booking.id})`);
+    res.status(201).json({ request: record });
+  });
+
+  app.get('/api/customer/gdpr-export', (req, res) => {
+    const sess = requireAuthenticatedUser(req, res);
+    if (!sess) return;
+    const email = sess.user.email.toLowerCase();
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      controller: 'Ignite Driving Academy (Coventry, UK)',
+      profile: sess.user,
+      bookings: dbRepo.listBookings(200).filter((b) => b.email.toLowerCase() === email),
+      learnerRecords: dbRepo
+        .getCollection<Student[]>('students', [])
+        .filter((s) => s.email.toLowerCase() === email),
+      refundRequests: entDb.listRefundRequests(email),
+    };
+    res.setHeader('Content-Disposition', 'attachment; filename="ignite-gdpr-data-export.json"');
+    res.json(payload);
+  });
+
+  // --- 3. Role-Scoped Staff Workspace & Anti-Double-Booking Diary ---
+  app.get('/api/staff/workspace', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+
+    const full = dbRepo.getFullWorkspaceData();
+    if (sess.user.role === 'instructor' && sess.user.instructorId) {
+      const instId = sess.user.instructorId;
+      const scopedStudents = full.students.filter((s) => s.instructorId === instId);
+      const scopedLessons = full.lessons.filter((l) => l.instructorId === instId);
+      const scopedFinances = full.finances.filter((f) => f.instructorId === instId);
+      const scopedInstructors = full.instructors.filter((i) => i.id === instId);
+      res.json({
+        ...full,
+        roleScope: 'instructor',
+        instructors: scopedInstructors,
+        students: scopedStudents,
+        lessons: scopedLessons,
+        finances: scopedFinances,
+        bookings: [],
+        checklist: [],
+      });
+      return;
+    }
+
+    res.json({ ...full, roleScope: sess.user.role });
+  });
+
+  app.get('/api/diary/availability', (req, res) => {
+    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+      ? req.query.date
+      : new Date().toISOString().slice(0, 10);
+    const durationHours = Math.min(4, Math.max(1, Number(req.query.hours || 2)));
+    const transmissionFilter = typeof req.query.transmission === 'string' ? req.query.transmission : '';
+    const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
+    const candidateTimes = ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00'];
+
+    const slots: Array<{
+      instructorId: string;
+      instructorName: string;
+      vehicle: string;
+      date: string;
+      time: string;
+      durationHours: number;
+      timezone: 'Europe/London';
+    }> = [];
+
+    for (const inst of instructors) {
+      if (
+        transmissionFilter &&
+        transmissionFilter !== 'Intensive' &&
+        !inst.transmission.toLowerCase().includes(transmissionFilter.toLowerCase())
+      ) {
+        continue;
+      }
+      for (const time of candidateTimes) {
+        if (!entDb.findDiaryConflict(inst.id, date, time, durationHours)) {
+          slots.push({
+            instructorId: inst.id,
+            instructorName: inst.name,
+            vehicle: inst.vehicle,
+            date,
+            time,
+            durationHours,
+            timezone: 'Europe/London',
+          });
+        }
+      }
+    }
+
+    res.json({ date, timezone: 'Europe/London', slots });
+  });
+
+  app.post('/api/diary/lessons', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+    const parsed = diarySlotSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid diary lesson details.' });
+      return;
+    }
+
+    const { instructorId, date, time, durationHours, studentId, pickupAddress, postcode, transmission, focusTopic } =
+      parsed.data;
+
+    if (sess.user.role === 'instructor' && sess.user.instructorId && instructorId !== sess.user.instructorId) {
+      res.status(403).json({ error: 'Instructors may only create lessons in their own diary.' });
+      return;
+    }
+
+    const conflict = entDb.findDiaryConflict(instructorId, date, time, durationHours);
+    if (conflict) {
+      res.status(409).json({
+        error: `Slot conflict in Europe/London: instructor is already booked at ${conflict.time} (${conflict.durationHours}h) on ${conflict.date}.`,
+        conflictId: conflict.id,
+      });
+      return;
+    }
+
+    const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+    const newLesson: LessonSlot = {
+      id: `les-${crypto.randomBytes(4).toString('hex')}`,
+      date,
+      time,
+      durationHours,
+      studentId,
+      instructorId,
+      pickupAddress: helpers.cleanText(pickupAddress, 150),
+      postcode: postcode.toUpperCase(),
+      transmission,
+      focusTopic: helpers.cleanText(focusTopic || 'Structured DVSA coaching', 150),
+      mockTestDaysAway: null,
+      status: 'Scheduled',
+      dispatchSent: false,
+    };
+    dbRepo.saveCollection('lessons', [...lessons, newLesson]);
+    helpers.appendAudit('diary.slot_created', sess.user.role, `${newLesson.id} (${date} ${time})`);
+    res.status(201).json({ lesson: newLesson });
+  });
+
+  // --- 4. CMS Draft / Publish / Revision History ---
+  app.get('/api/cms/published', (_req, res) => {
+    const cms = entDb.getCmsState();
+    res.json({
+      published: cms.published,
+      version: cms.publishedVersion,
+      publishedAt: cms.publishedAt,
+    });
+  });
+
+  app.get('/api/cms/draft', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const cms = entDb.getCmsState();
+    const revisions = entDb.listCmsRevisions(20);
+    res.json({ ...cms, revisions });
+  });
+
+  app.put('/api/cms/draft', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const nextDraft = req.body?.draft as SiteSettings | undefined;
+    if (!nextDraft || typeof nextDraft !== 'object') {
+      res.status(400).json({ error: 'Provide a valid CMS settings draft payload.' });
+      return;
+    }
+    entDb.saveCmsDraft(nextDraft);
+    helpers.appendAudit('cms.draft_saved', sess.user.role, 'site_settings');
+    res.json({ ok: true, hasUnpublishedChanges: entDb.getCmsState().hasUnpublishedChanges });
+  });
+
+  app.post('/api/cms/publish', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const note = helpers.cleanText(req.body?.note || 'Published CMS update', 120);
+    const draftOverride = req.body?.draft as SiteSettings | undefined;
+    const result = entDb.publishCmsDraft(sess.user.fullName || sess.user.email, note, draftOverride);
+    helpers.appendAudit('cms.published', sess.user.role, `v${result.version}: ${note}`);
+    res.json({ ok: true, ...result, revisions: entDb.listCmsRevisions(20) });
+  });
+
+  app.post('/api/cms/rollback', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const version = Number(req.body?.version);
+    if (!Number.isInteger(version) || version < 1) {
+      res.status(400).json({ error: 'Specify a valid revision version number.' });
+      return;
+    }
+    const result = entDb.rollbackCmsToVersion(version, sess.user.fullName || sess.user.email);
+    if (!result) {
+      res.status(404).json({ error: `Revision v${version} not found.` });
+      return;
+    }
+    helpers.appendAudit('cms.rollback', sess.user.role, `restored_v${version}_as_v${result.version}`);
+    res.json({ ok: true, ...result, revisions: entDb.listCmsRevisions(20) });
+  });
+
+  // --- 5. Admin RBAC Provisioning, Refund Approvals & Verified Backups ---
+  app.get('/api/admin/users', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    res.json({ users: entDb.listUsers() });
+  });
+
+  app.post('/api/admin/users', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const parsed = createUserSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid account payload.' });
+      return;
+    }
+    if (entDb.getUserByEmail(parsed.data.email)) {
+      res.status(409).json({ error: 'A user with this email already exists.' });
+      return;
+    }
+    const user = entDb.createUser({
+      email: parsed.data.email,
+      fullName: helpers.cleanText(parsed.data.fullName, 80),
+      password: parsed.data.password,
+      role: parsed.data.role,
+      instructorId: parsed.data.instructorId || null,
+    });
+    helpers.appendAudit('admin.user_created', sess.user.role, `${user.email} (${user.role})`);
+    res.status(201).json({ user });
+  });
+
+  app.patch('/api/admin/users/:id/role', (req, res) => {
+    const sess = requireRoles(req, res, ['owner']);
+    if (!sess) return;
+    const role = req.body?.role as UserRole;
+    if (!['owner', 'admin', 'instructor', 'customer'].includes(role)) {
+      res.status(400).json({ error: 'Invalid role.' });
+      return;
+    }
+    const instructorId = typeof req.body?.instructorId === 'string' ? req.body.instructorId : null;
+    entDb.updateUserRole(req.params.id, role, instructorId);
+    helpers.appendAudit('admin.role_updated', sess.user.role, `${req.params.id} -> ${role}`);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/refunds', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    res.json({ requests: entDb.listRefundRequests() });
+  });
+
+  app.patch('/api/admin/refunds/:id', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const status = req.body?.status;
+    if (!['approved_refund', 'approved_credit', 'declined'].includes(status)) {
+      res.status(400).json({ error: 'Invalid refund decision.' });
+      return;
+    }
+    entDb.updateRefundRequestStatus(req.params.id, status);
+    helpers.appendAudit('refund_request.reviewed', sess.user.role, `${req.params.id} -> ${status}`);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/backups', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    res.json({ backups: entDb.listBackupSnapshots() });
+  });
+
+  app.post('/api/admin/backups', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const snapshot = entDb.createVerifiedBackupSnapshot();
+    helpers.appendAudit(
+      'backup.verified_snapshot',
+      sess.user.role,
+      `${snapshot.fileName} (${snapshot.integrityStatus})`
+    );
+    res.status(201).json({ snapshot, backups: entDb.listBackupSnapshots() });
+  });
+
+  // --- 5b. Automated 3-Day Payment Policy Reminders (5d / 3d deadline / 48h prior) ---
+  app.get('/api/admin/payment-reminders', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const bookings = dbRepo.listBookings(200);
+    const provisional = bookings
+      .filter((b) => b.status === 'pending')
+      .map((b) => {
+        const hoursUntil = computeHoursUntilLesson(b.lessonDate);
+        const dueStages = hoursUntil !== null ? getDueReminderStages(hoursUntil) : [];
+        return {
+          bookingId: b.id,
+          name: b.name,
+          email: b.email,
+          lessonDate: b.lessonDate,
+          amountGbp: Number((b.amountPence / 100).toFixed(2)),
+          hoursUntil: hoursUntil !== null ? Math.round(hoursUntil) : null,
+          dueStages,
+          sentStages: (['5_days', '3_days_deadline', '48_hours'] as PaymentReminderStage[]).filter((s) =>
+            entDb.hasPaymentReminderSent(b.id, s)
+          ),
+        };
+      });
+    res.json({
+      policy: {
+        provisionalUntilPaid: true,
+        reminderScheduleHours: [120, 72, 48],
+        paymentDeadlineDaysPrior: 3,
+        freeCancellationHoursPrior: 24,
+      },
+      provisionalBookings: provisional,
+      dispatches: entDb.listPaymentReminders(100),
+    });
+  });
+
+  app.post('/api/admin/payment-reminders/run', async (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+
+    const targetBookingId =
+      typeof req.body?.bookingId === 'string' ? helpers.cleanText(req.body.bookingId, 60) : '';
+    const forceStage =
+      req.body?.forceStage &&
+      ['5_days', '3_days_deadline', '48_hours'].includes(String(req.body.forceStage))
+        ? (String(req.body.forceStage) as PaymentReminderStage)
+        : null;
+
+    const bookings = dbRepo.listBookings(200).filter((b) => b.status === 'pending');
+    const filtered = targetBookingId ? bookings.filter((b) => b.id === targetBookingId) : bookings;
+    const dispatches: PaymentReminderRecord[] = [];
+    const resendKey = process.env.RESEND_API_KEY?.trim();
+
+    const stageLabels: Record<PaymentReminderStage, { title: string; urgency: string }> = {
+      '5_days': {
+        title: '5-Day Provisional Slot Reminder',
+        urgency: 'Your slot is currently provisional and not guaranteed until paid.',
+      },
+      '3_days_deadline': {
+        title: '3-Day Payment Deadline Notice',
+        urgency: 'Today is your 3-day payment deadline to confirm and lock your slot.',
+      },
+      '48_hours': {
+        title: '48-Hour Final Payment Reminder',
+        urgency:
+          'Less than 48 hours remain. Pay now to confirm your lesson (confirmed bookings cancelled 24+ hrs ahead qualify for a full refund or free reschedule).',
+      },
+    };
+
+    for (const booking of filtered) {
+      const hoursUntil = computeHoursUntilLesson(booking.lessonDate);
+      let stagesToSend: PaymentReminderStage[] =
+        hoursUntil !== null ? getDueReminderStages(hoursUntil) : [];
+      if (forceStage && !stagesToSend.includes(forceStage)) {
+        stagesToSend = [forceStage];
+      }
+
+      for (const stage of stagesToSend) {
+        if (entDb.hasPaymentReminderSent(booking.id, stage)) continue;
+        const meta = stageLabels[stage];
+        const totalGbp = (booking.amountPence / 100).toFixed(2);
+        const subject = `${meta.title} — ${booking.id} (£${totalGbp})`;
+        const esc = (s: string) =>
+          s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const html = `<!doctype html><html lang="en-GB"><body style="font-family:system-ui,sans-serif;padding:24px;background:#f8fafc;color:#0f172a;"><div style="max-width:580px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;"><div style="background:#040c2b;color:#fff;padding:18px 22px;"><p style="margin:0;font-size:11px;text-transform:uppercase;color:#f2c144;">Ignite Driving Academy · 3-Day Payment Policy</p><h2 style="margin:6px 0 0;font-size:18px;">${esc(meta.title)}</h2></div><div style="padding:22px;font-size:14px;line-height:1.6;"><p>Hi <strong>${esc(booking.name)}</strong>,</p><p>${esc(meta.urgency)}</p><p><strong>Booking Ref:</strong> ${esc(booking.id)} · <strong>Lesson Date:</strong> ${esc(booking.lessonDate)} · <strong>Amount:</strong> £${totalGbp}</p><p style="font-size:12px;color:#475569;">Reminder cadence: 5 days, 3 days (payment deadline), and 48 hours prior. Confirmed bookings cancelled 24+ hours ahead receive a full refund or free reschedule.</p></div></div></body></html>`;
+
+        let deliveryMode: 'resend' | 'stored_reminder_copy' = 'stored_reminder_copy';
+        if (resendKey) {
+          try {
+            const mailRes = await fetch('https://api.resend.com/emails', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${resendKey}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                from: process.env.RECEIPT_FROM_EMAIL?.trim() || 'bookings@ignitedrivingacademy.com',
+                to: [booking.email],
+                subject,
+                html,
+              }),
+            });
+            if (mailRes.ok) deliveryMode = 'resend';
+          } catch {
+            // Retain verified stored reminder copy when mail relay unavailable
+          }
+        }
+
+        const record = entDb.insertPaymentReminder({
+          bookingId: booking.id,
+          recipientEmail: booking.email,
+          stage,
+          deliveryMode,
+          subject,
+        });
+        dispatches.push(record);
+      }
+    }
+
+    helpers.appendAudit(
+      'payment_reminders.run',
+      sess.user.role,
+      `evaluated_${filtered.length}_sent_${dispatches.length}`
+    );
+
+    res.json({
+      evaluatedCount: filtered.length,
+      sentCount: dispatches.length,
+      dispatches,
+      allDispatches: entDb.listPaymentReminders(100),
+    });
+  });
+
+  // --- 5c. Enterprise Multi-Instructor Fleet, Franchise Fees & Revenue Summary ---
+  app.get('/api/admin/instructors/summary', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
+    const students = dbRepo.getCollection<Student[]>('students', []);
+    const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+    const finances = dbRepo.getCollection<FinancialEntry[]>('finances', []);
+    const summaries = computeInstructorFinancialSummary(instructors, students, lessons, finances);
+    const totals = summaries.reduce(
+      (acc, s) => ({
+        totalInstructors: acc.totalInstructors + 1,
+        activeInstructors: acc.activeInstructors + (s.status === 'Active' ? 1 : 0),
+        grossRevenueGbp: Number((acc.grossRevenueGbp + s.grossRevenueGbp).toFixed(2)),
+        franchiseDueGbp: Number((acc.franchiseDueGbp + s.franchiseDueTotalGbp).toFixed(2)),
+        franchisePaidGbp: Number((acc.franchisePaidGbp + s.franchisePaidGbp).toFixed(2)),
+        franchiseOutstandingGbp: Number(
+          (acc.franchiseOutstandingGbp + s.franchiseOutstandingGbp).toFixed(2)
+        ),
+        monthlyHours: acc.monthlyHours + s.hoursThisMonth,
+      }),
+      {
+        totalInstructors: 0,
+        activeInstructors: 0,
+        grossRevenueGbp: 0,
+        franchiseDueGbp: 0,
+        franchisePaidGbp: 0,
+        franchiseOutstandingGbp: 0,
+        monthlyHours: 0,
+      }
+    );
+    res.json({ instructors, summaries, totals });
+  });
+
+  app.post('/api/admin/instructors', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const parsed = instructorCreateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid instructor details.' });
+      return;
+    }
+    const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
+    const nextInst: Instructor = {
+      id: `inst-${crypto.randomBytes(3).toString('hex')}`,
+      name: helpers.cleanText(parsed.data.name, 80),
+      adiBadge: helpers.cleanText(parsed.data.adiBadge, 32),
+      grade: helpers.cleanText(parsed.data.grade, 60),
+      zones: helpers.cleanText(parsed.data.zones, 120),
+      transmission: helpers.cleanText(parsed.data.transmission, 60),
+      vehicle: helpers.cleanText(parsed.data.vehicle, 100),
+      vehicleReg: helpers.cleanText(parsed.data.vehicleReg.toUpperCase(), 16),
+      hourlyRate: parsed.data.hourlyRate,
+      hoursThisMonth: 0,
+      passRate: parsed.data.passRate,
+      rating: 5.0,
+      payrollStatus: 'Pending',
+      email: parsed.data.email ? helpers.cleanText(parsed.data.email, 120).toLowerCase() : undefined,
+      phone: parsed.data.phone ? helpers.cleanText(parsed.data.phone, 24) : undefined,
+      status: 'Active',
+      franchiseModel: parsed.data.franchiseModel,
+      franchiseFeeWeekly: parsed.data.franchiseFeeWeekly,
+      commissionPct: parsed.data.commissionPct,
+      weeksBilled: parsed.data.weeksBilled,
+      franchisePaidGbp: 0,
+      franchiseStatus: parsed.data.franchiseModel === 'Independent' ? 'Exempt (Owner)' : 'Due',
+      carOwnership: parsed.data.carOwnership,
+      adiExpiryDate: parsed.data.adiExpiryDate || '2028-12-31',
+      dbsChecked: parsed.data.dbsChecked,
+    };
+    const updated = [...instructors, nextInst];
+    dbRepo.saveCollection('instructors', updated);
+    helpers.appendAudit('instructor.created', sess.user.role, `${nextInst.id} · ${nextInst.name}`);
+    res.status(201).json({ instructor: nextInst, instructors: updated });
+  });
+
+  app.patch('/api/admin/instructors/:id', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const parsed = instructorPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid instructor update payload.' });
+      return;
+    }
+    const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
+    const existing = instructors.find((i) => i.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Instructor profile not found.' });
+      return;
+    }
+    const merged: Instructor = { ...existing, ...parsed.data };
+    const updated = instructors.map((i) => (i.id === req.params.id ? merged : i));
+    dbRepo.saveCollection('instructors', updated);
+    helpers.appendAudit('instructor.updated', sess.user.role, `${merged.id} · ${merged.name}`);
+    res.json({ instructor: merged, instructors: updated });
+  });
+
+  app.post('/api/admin/instructors/:id/franchise-payment', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const parsed = franchisePaymentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Enter a valid GBP payment amount.' });
+      return;
+    }
+    const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
+    const existing = instructors.find((i) => i.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Instructor profile not found.' });
+      return;
+    }
+    const nextPaid = Number(((existing.franchisePaidGbp || 0) + parsed.data.amountGbp).toFixed(2));
+    const expectedDue = Number(
+      ((existing.weeksBilled ?? 4) * (existing.franchiseFeeWeekly ?? 0)).toFixed(2)
+    );
+    const nextStatus: Instructor['franchiseStatus'] =
+      existing.franchiseModel === 'Independent'
+        ? 'Exempt (Owner)'
+        : nextPaid >= expectedDue
+          ? 'Paid'
+          : 'Due';
+
+    const updatedInst: Instructor = {
+      ...existing,
+      franchisePaidGbp: nextPaid,
+      franchiseStatus: nextStatus,
+    };
+    const updatedInstructors = instructors.map((i) => (i.id === existing.id ? updatedInst : i));
+    dbRepo.saveCollection('instructors', updatedInstructors);
+
+    const now = new Date();
+    const ref =
+      parsed.data.reference || `FRN-${existing.id.toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    const financeEntry: FinancialEntry = {
+      id: `fin-frn-${crypto.randomBytes(4).toString('hex')}`,
+      date: now.toISOString().slice(0, 10),
+      time: now.toTimeString().slice(0, 5),
+      instructorId: existing.id,
+      instructorName: existing.name,
+      hours: 0,
+      description:
+        helpers.cleanText(
+          parsed.data.note || `ADI Franchise Fee Received — ${existing.name}`,
+          160
+        ),
+      category: 'Lesson Income',
+      type: 'Income',
+      amount: parsed.data.amountGbp,
+      status: 'Paid',
+      reference: ref,
+    };
+    const currentFinances = dbRepo.getCollection<FinancialEntry[]>('finances', []);
+    const updatedFinances = [financeEntry, ...currentFinances];
+    dbRepo.saveCollection('finances', updatedFinances);
+    helpers.appendAudit(
+      'instructor.franchise_paid',
+      sess.user.role,
+      `${existing.name} · £${parsed.data.amountGbp.toFixed(2)} (${ref})`
+    );
+    res.status(201).json({
+      instructor: updatedInst,
+      instructors: updatedInstructors,
+      financeEntry,
+      finances: updatedFinances,
+    });
+  });
+
+  // --- 6. Staging Build Artifact Manifest (read-only metadata inspection) ---
+  app.get('/api/staging/manifest', (_req, res) => {
+    const stagingRoot = path.resolve(process.cwd(), 'dist-staging');
+    const portalIds = ['www', 'book', 'staff', 'diary', 'operations', 'admin'] as const;
+    const manifestPath = path.join(stagingRoot, 'manifest.json');
+    let savedManifest: {
+      generatedAt?: string;
+      portals?: Array<Record<string, unknown>>;
+    } | null = null;
+
+    if (fs.existsSync(manifestPath)) {
+      try {
+        savedManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      } catch {
+        savedManifest = null;
+      }
+    }
+
+    const portals = portalIds.map((target) => {
+      const portalDir = path.join(stagingRoot, target);
+      const htmlPath = path.join(portalDir, 'index.html');
+      const htaccessPath = path.join(portalDir, '.htaccess');
+      const robotsPath = path.join(portalDir, 'robots.txt');
+      const fromSaved = savedManifest?.portals?.find((p) => p.target === target);
+
+      const built = fs.existsSync(htmlPath) && fs.existsSync(htaccessPath);
+      const htmlSnippet = fs.existsSync(htmlPath) ? fs.readFileSync(htmlPath, 'utf8') : '';
+      const hasNoindexMeta = /<meta[^>]+name="robots"[^>]+noindex/i.test(htmlSnippet);
+      const htaccessText = fs.existsSync(htaccessPath) ? fs.readFileSync(htaccessPath, 'utf8') : '';
+      const hasXRobotsTag = /X-Robots-Tag\s+"noindex,\s*nofollow"/i.test(htaccessText);
+
+      return {
+        target,
+        built,
+        reviewPath: `/staging/${target}/`,
+        stagingOrigin:
+          (fromSaved?.origin as string | undefined) ||
+          (target === 'www'
+            ? 'https://staging.ignitedrivingacademy.com'
+            : `https://staging-${target}.ignitedrivingacademy.com`),
+        prodOrigin:
+          (fromSaved?.prodOrigin as string | undefined) || `https://${target}.ignitedrivingacademy.com`,
+        hasIndexHtml: fs.existsSync(htmlPath),
+        hasHtaccess: fs.existsSync(htaccessPath),
+        hasRobotsDisallow: fs.existsSync(robotsPath),
+        noindexVerified: built && hasNoindexMeta && hasXRobotsTag,
+        assetBundles: Number(fromSaved?.assetBundles ?? 0),
+        totalBytes: Number(fromSaved?.totalBytes ?? 0),
+        builtAt: (fromSaved?.builtAt as string | undefined) || null,
+      };
+    });
+
+    res.json({
+      stage: 'staging',
+      allBuilt: portals.every((p) => p.built),
+      generatedAt: savedManifest?.generatedAt || null,
+      portals,
+    });
+  });
+}

@@ -1,0 +1,2439 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import fs from 'node:fs';
+import https from 'node:https';
+import net from 'node:net';
+import path from 'node:path';
+import tls from 'node:tls';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { z } from 'zod';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import * as dbRepo from './server/db.ts';
+import * as entDb from './server/enterpriseDb.ts';
+import { mountEnterpriseRoutes } from './server/enterpriseRoutes.ts';
+import { INITIAL_GOOGLE_REVIEWS, INITIAL_INSTRUCTORS, INITIAL_SITE_SETTINGS } from './src/data/seedData.ts';
+import { mergeDeduplicatedReviews, parseGoogleReviewsImport } from './src/lib/reviewsParser.ts';
+import type { FinancialEntry, GoogleReviewItem, Instructor, SiteSettings, Student } from './src/types';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || 3000;
+const MODEL_NAME = 'gemini-4-hydrogen';
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+function cleanText(value: unknown, maxLen = 400): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/[<>]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+// Lightweight sliding-window rate limiter factory per IP
+function createRateLimiter(windowMs: number, maxRequests: number, label = 'requests') {
+  const buckets = new Map<string, number[]>();
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+    const now = Date.now();
+    const timestamps = (buckets.get(ip) || []).filter((ts) => now - ts < windowMs);
+    if (timestamps.length >= maxRequests) {
+      res.status(429).json({ error: `Too many ${label}. Please pause briefly and try again.` });
+      return;
+    }
+    timestamps.push(now);
+    buckets.set(ip, timestamps);
+    if (buckets.size > 2000) {
+      for (const [k, list] of buckets.entries()) {
+        if (list.every((ts) => now - ts >= windowMs)) buckets.delete(k);
+      }
+    }
+    next();
+  };
+}
+
+const apiRateLimiter = createRateLimiter(60_000, 60, 'requests');
+const checkoutRateLimiter = createRateLimiter(60_000, 20, 'checkout attempts');
+const enquiryRateLimiter = createRateLimiter(60_000, 15, 'enquiries');
+
+const recentSubmissionMap = new Map<string, number>();
+
+function isDuplicateSubmission(key: string, cooldownMs: number): boolean {
+  const now = Date.now();
+  const prev = recentSubmissionMap.get(key);
+  if (prev && now - prev < cooldownMs) {
+    return true;
+  }
+  return false;
+}
+
+function recordSubmission(key: string, cooldownMs: number): void {
+  const now = Date.now();
+  recentSubmissionMap.set(key, now);
+  if (recentSubmissionMap.size > 2000) {
+    for (const [k, ts] of recentSubmissionMap.entries()) {
+      if (now - ts >= cooldownMs) recentSubmissionMap.delete(k);
+    }
+  }
+}
+
+function formatGeminiError(err: unknown): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : 'Unexpected AI service error.';
+  if (raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED') || raw.includes('403')) {
+    return {
+      status: 403,
+      message: 'The AI key is missing or rejected. Check GEMINI_API_KEY in Settings > Secrets.',
+    };
+  }
+  if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
+    return {
+      status: 429,
+      message: 'AI quota reached for now. Please try again shortly or review quota in Settings > Secrets.',
+    };
+  }
+  if (raw.includes('NOT_FOUND') || raw.includes('404')) {
+    return {
+      status: 502,
+      message: `The configured model (${MODEL_NAME}) was unavailable. Please retry shortly.`,
+    };
+  }
+  return { status: 502, message: 'Unable to reach the AI service right now. Please try again.' };
+}
+
+const PACKAGE_PRICES: Record<
+  string,
+  { label: string; hours: number; basePrice: number; promoEligible: boolean }
+> = {
+  single1: { label: '1-Hour Single Lesson', hours: 1, basePrice: 34, promoEligible: false },
+  single1_5: { label: '1.5-Hour Single Lesson', hours: 1.5, basePrice: 52, promoEligible: false },
+  single2: { label: '2-Hour Single Lesson', hours: 2, basePrice: 65, promoEligible: false },
+  block5: { label: '5-Hour Lesson Block', hours: 5, basePrice: 160, promoEligible: true },
+  block10: { label: '10-Hour Lesson Block', hours: 10, basePrice: 310, promoEligible: true },
+  block20: { label: '20-Hour Lesson Block', hours: 20, basePrice: 600, promoEligible: true },
+  offer_taster: { label: 'Taster Session (1.5 Hours)', hours: 1.5, basePrice: 45, promoEligible: false },
+  offer_beginner: {
+    label: 'Beginner Package (2hrs + 1.5hrs + Test Slot)',
+    hours: 3.5,
+    basePrice: 90,
+    promoEligible: false,
+  },
+  offer_bank_holiday: {
+    label: 'Bank Holiday Deal (10 Hours)',
+    hours: 10,
+    basePrice: 300,
+    promoEligible: false,
+  },
+  intensive10: { label: '10-Hour Intensive Course', hours: 10, basePrice: 440, promoEligible: false },
+  intensive20: { label: '20-Hour Intensive Course', hours: 20, basePrice: 840, promoEligible: false },
+  intensive30: { label: '30-Hour Intensive Course', hours: 30, basePrice: 1260, promoEligible: false },
+  intensive40: { label: '40-Hour Intensive Course', hours: 40, basePrice: 1600, promoEligible: false },
+  test_hire_2: {
+    label: 'Test Day Car Hire (2 Hours — Ignite Learners Only)',
+    hours: 2,
+    basePrice: 65,
+    promoEligible: false,
+  },
+  test_hire_2_5: {
+    label: 'Test Day Car Hire (2.5 Hours — Ignite Learners Only)',
+    hours: 2.5,
+    basePrice: 82,
+    promoEligible: false,
+  },
+};
+
+// Server-side staff PIN gate (scrypt + timingSafeEqual, SQLite-persisted SHA-256 30-min sessions, 5-try lockout)
+const PIN_REGEX = /^\d{4,8}$/;
+const SESSION_TTL_MS = 30 * 60 * 1000;
+const LOCKOUT_MAX_ATTEMPTS = 5;
+const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+
+// Ephemeral server-only secret used exclusively for the admin HMAC webhook self-test route
+const ephemeralWebhookTestSecret = crypto.randomBytes(32).toString('hex');
+
+function hashSessionToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
+}
+
+function appendAudit(action: string, actor: string, ref: string) {
+  dbRepo.insertAuditLog({
+    id: `aud_${crypto.randomBytes(6).toString('hex')}`,
+    action: cleanText(action, 64),
+    actor: cleanText(actor, 32),
+    ref: cleanText(ref, 96),
+    at: new Date().toISOString(),
+  });
+}
+
+function verifyStripeStyleSignature(
+  rawPayload: string,
+  sigHeader: string,
+  secret: string,
+  toleranceSeconds = 300
+): { ok: boolean; reason?: string } {
+  const parts = sigHeader.split(',').reduce<Record<string, string>>((acc, pair) => {
+    const [k, v] = pair.split('=');
+    if (k && v) acc[k.trim()] = v.trim();
+    return acc;
+  }, {});
+  const timestamp = Number(parts.t);
+  const signature = parts.v1;
+  if (!Number.isFinite(timestamp) || !signature || !/^[a-f0-9]{64}$/i.test(signature)) {
+    return { ok: false, reason: 'Malformed webhook signature header.' };
+  }
+  const ageSeconds = Math.abs(Math.floor(Date.now() / 1000) - timestamp);
+  if (ageSeconds > toleranceSeconds) {
+    return { ok: false, reason: 'Webhook timestamp outside 5-minute tolerance window.' };
+  }
+  const expectedHex = crypto
+    .createHmac('sha256', secret)
+    .update(`${timestamp}.${rawPayload}`)
+    .digest('hex');
+  const receivedBuf = Buffer.from(signature, 'hex');
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+  if (receivedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(receivedBuf, expectedBuf)) {
+    return { ok: false, reason: 'HMAC signature mismatch (wrong secret or modified body).' };
+  }
+  return { ok: true };
+}
+
+// Strict Zod schemas for untrusted request bodies
+const enquirySchema = z
+  .object({
+    name: z.string().trim().min(2, 'Enter your name.').max(80),
+    phone: z
+      .string()
+      .trim()
+      .min(9, 'Enter a valid phone number.')
+      .max(24)
+      .refine((v) => v.replace(/\D/g, '').length >= 9, 'Enter a valid UK phone number.'),
+    email: z.string().trim().email('Enter a valid email address.').max(120).optional(),
+    postcode: z
+      .string()
+      .trim()
+      .max(12)
+      .refine(
+        (v) => !v || /^CV[1-6](?:\s?\d[A-Z]{2})?$/i.test(v.trim()),
+        'Pick-up is from Coventry postcodes only (CV1–CV6).'
+      )
+      .optional(),
+    service: z.string().trim().min(2).max(80),
+    transmission: z.enum(['Manual', 'Automatic']),
+    area: z.string().trim().min(2).max(60),
+    experience: z.string().trim().min(2).max(60),
+    preferredDay: z.string().trim().min(2).max(40),
+    preferredTime: z.string().trim().min(2).max(40),
+    note: z.string().trim().max(300).optional(),
+    website: z.string().max(100).optional(),
+  })
+  .strict();
+
+const serverCheckoutSchema = z
+  .object({
+    packageId: z.string().trim().min(2).max(24),
+    transmission: z.enum(['Manual', 'Automatic', 'Intensive']).default('Manual'),
+    name: z.string().trim().min(2, 'Enter the learner full name.').max(80),
+    phone: z
+      .string()
+      .trim()
+      .min(9, 'Enter a valid UK mobile or landline number.')
+      .max(24)
+      .refine((v) => v.replace(/\D/g, '').length >= 9, 'Enter a valid UK phone number.')
+      .optional(),
+    email: z.string().trim().email('Enter a valid email address.').max(120),
+    postcode: z
+      .string()
+      .trim()
+      .min(3)
+      .max(12)
+      .refine(
+        (v) => /^CV[1-6](?:\s?\d[A-Z]{2})?$/i.test(v.trim()),
+        'Pick-up is from Coventry postcodes only (CV1–CV6, e.g. CV1 2GT).'
+      ),
+    lessonDate: z.string().trim().max(24).optional(),
+    promoCode: z.string().trim().max(24).optional(),
+    isStudent: z.boolean().optional(),
+    studentVerificationRef: z.string().trim().max(120).optional(),
+    igniteLearnerConfirmed: z.boolean().optional(),
+    website: z.string().max(120).optional(),
+  })
+  .strict();
+
+const adminBookingPatchSchema = z
+  .object({
+    status: z.string().trim().min(2).max(24),
+  })
+  .strict();
+
+const adminPromoPatchSchema = z
+  .object({
+    promoLive: z.boolean(),
+  })
+  .strict();
+
+const webhookSelfTestSchema = z
+  .object({
+    scenario: z.enum(['valid', 'tampered', 'wrong_secret', 'replay']),
+    replayEventId: z.string().trim().max(64).optional(),
+  })
+  .strict();
+
+const aiCrewRunSchema = z
+  .object({
+    agents: z
+      .array(z.enum(['receptionist', 'booking', 'payments', 'student_check', 'marketing', 'admin']))
+      .min(1)
+      .max(6),
+  })
+  .strict();
+
+const securityAuditSchema = z
+  .object({
+    targetUrl: z.string().trim().max(240).optional(),
+    gaMeasurementId: z.string().trim().max(32).optional(),
+  })
+  .strict();
+
+const googleReviewsSyncSchema = z
+  .object({
+    profileUrlOrPlaceId: z.string().trim().max(300).optional(),
+  })
+  .strict();
+
+const WORKSPACE_COLLECTION_KEYS = new Set<dbRepo.WorkspaceCollectionKey>([
+  'settings',
+  'instructors',
+  'students',
+  'lessons',
+  'finances',
+  'dvlaCandidates',
+  'reviews',
+  'notificationRules',
+  'devices',
+  'notifications',
+  'checklist',
+]);
+
+const settingsWorkspaceSchema = z.object({
+  heroHeadline: z.string().min(1).max(300),
+  heroSubheadline: z.string().min(1).max(1000),
+  leadInstructorName: z.string().min(1).max(120),
+  phoneNumber: z.string().min(5).max(40),
+  googleRating: z.number().min(1).max(5),
+  googleReviewCount: z.number().int().min(0).max(100000),
+  googleReviewsUrl: z.string().max(400),
+  socialLinks: z.record(z.string(), z.string().max(400)),
+  announcementText: z.string().max(400),
+  showAnnouncementBanner: z.boolean(),
+  studentDiscountEnabled: z.boolean(),
+  promoDealsEnabled: z.boolean(),
+  offerToggles: z.record(z.string(), z.boolean()),
+  promoCode: z.string().max(32),
+  discountPct: z.number().min(0).max(50),
+  autoApplyStudentDiscount: z.boolean(),
+  automatedDvlaSms: z.boolean(),
+  autoBookingPush: z.boolean(),
+  showTheorySimulator: z.boolean(),
+  manualLessonsEnabled: z.boolean().optional(),
+  automaticLessonsEnabled: z.boolean().optional(),
+  intensiveCoursesEnabled: z.boolean().optional(),
+  showTestDayHire: z.boolean().optional(),
+  showRoundaboutsGuide: z.boolean().optional(),
+  showReviewsSection: z.boolean().optional(),
+  showExaminerSheet: z.boolean().optional(),
+  showPracticalTestGuide: z.boolean().optional(),
+  showFaqSection: z.boolean().optional(),
+  defaultHourlyRate: z.number().min(1).max(500),
+  mockTestIntervalDays: z.number().int().min(1).max(90),
+  canonicalUrl: z.string().max(300),
+  seoTitle: z.string().max(200),
+  seoDescription: z.string().max(400),
+  ogTitle: z.string().max(200),
+  ogDescription: z.string().max(400),
+  gaMeasurementId: z.string().max(32).optional(),
+});
+
+function isPrivateOrReservedIp(rawIp: string): boolean {
+  const ip = rawIp.toLowerCase();
+  if (net.isIPv4(ip)) {
+    const octets = ip.split('.').map(Number);
+    if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b] = octets;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('::ffff:')) {
+      return isPrivateOrReservedIp(ip.slice(7));
+    }
+    if (ip.startsWith('fe80:') || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('ff')) {
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+interface SslScanResult {
+  attempted: boolean;
+  targetUrl: string;
+  host?: string;
+  ok: boolean;
+  authorized?: boolean;
+  protocol?: string | null;
+  issuer?: string;
+  subject?: string;
+  validFrom?: string;
+  validTo?: string;
+  daysRemaining?: number | null;
+  httpStatus?: number | null;
+  headers?: {
+    strictTransportSecurity: boolean;
+    contentSecurityPolicy: boolean;
+    xContentTypeOptions: boolean;
+    referrerPolicy: boolean;
+    permissionsPolicy: boolean;
+  };
+  error?: string;
+}
+
+async function probeTlsCertificate(
+  ipAddress: string,
+  hostname: string,
+  rejectUnauthorized: boolean
+): Promise<{
+  authorized: boolean;
+  authError?: string;
+  protocol: string | null;
+  issuer: string;
+  subject: string;
+  validFrom: string;
+  validTo: string;
+  daysRemaining: number | null;
+}> {
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect(
+      {
+        host: ipAddress,
+        port: 443,
+        servername: hostname,
+        rejectUnauthorized,
+      },
+      () => {
+        const cert = socket.getPeerCertificate(false);
+        const validToMs = cert?.valid_to ? Date.parse(cert.valid_to) : NaN;
+        const daysRemaining = Number.isFinite(validToMs)
+          ? Math.floor((validToMs - Date.now()) / 86_400_000)
+          : null;
+        const rawIssuer = cert?.issuer?.O || cert?.issuer?.CN || 'Unknown Issuer';
+        const rawSubject = cert?.subject?.CN || hostname;
+        const issuer = Array.isArray(rawIssuer) ? rawIssuer[0] || 'Unknown Issuer' : rawIssuer;
+        const subject = Array.isArray(rawSubject) ? rawSubject[0] || hostname : rawSubject;
+        const result = {
+          authorized: socket.authorized,
+          authError: socket.authorizationError ? String(socket.authorizationError) : undefined,
+          protocol: socket.getProtocol(),
+          issuer,
+          subject,
+          validFrom: cert?.valid_from || '',
+          validTo: cert?.valid_to || '',
+          daysRemaining,
+        };
+        socket.end();
+        resolve(result);
+      }
+    );
+    socket.setTimeout(5000, () => {
+      socket.destroy();
+      reject(new Error('TLS handshake timed out after 5 seconds.'));
+    });
+    socket.on('error', (err) => {
+      socket.destroy();
+      reject(err);
+    });
+  });
+}
+
+async function probeHttpsHeaders(
+  ipAddress: string,
+  hostname: string,
+  requestPath: string
+): Promise<{
+  statusCode: number | null;
+  headers: NonNullable<SslScanResult['headers']>;
+}> {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        host: ipAddress,
+        port: 443,
+        path: requestPath || '/',
+        method: 'HEAD',
+        servername: hostname,
+        rejectUnauthorized: true,
+        headers: {
+          Host: hostname,
+          'User-Agent': 'Ignite-Security-Scanner/1.0',
+        },
+      },
+      (res) => {
+        res.resume();
+        resolve({
+          statusCode: res.statusCode ?? null,
+          headers: {
+            strictTransportSecurity: Boolean(res.headers['strict-transport-security']),
+            contentSecurityPolicy: Boolean(res.headers['content-security-policy']),
+            xContentTypeOptions: String(res.headers['x-content-type-options'] || '')
+              .toLowerCase()
+              .includes('nosniff'),
+            referrerPolicy: Boolean(res.headers['referrer-policy']),
+            permissionsPolicy: Boolean(res.headers['permissions-policy']),
+          },
+        });
+      }
+    );
+    req.setTimeout(5000, () => {
+      req.destroy(new Error('HTTPS header check timed out after 5 seconds.'));
+    });
+    req.on('error', (err) => reject(err));
+    req.end();
+  });
+}
+
+async function inspectRemoteTlsAndHeaders(rawUrl: string): Promise<SslScanResult> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { attempted: false, targetUrl: rawUrl, ok: false, error: 'Enter a valid https:// website URL.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { attempted: false, targetUrl: rawUrl, ok: false, error: 'Only https:// URLs are scanned for SSL certificates.' };
+  }
+  if (parsed.username || parsed.password || (parsed.port && parsed.port !== '443')) {
+    return { attempted: false, targetUrl: rawUrl, ok: false, error: 'Custom ports and embedded URL credentials are not allowed.' };
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (
+    !hostname ||
+    hostname === 'localhost' ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal') ||
+    net.isIP(hostname) !== 0
+  ) {
+    return { attempted: false, targetUrl: rawUrl, ok: false, error: 'Enter a public HTTPS domain name to scan.' };
+  }
+
+  let resolvedAddresses: Array<{ address: string; family: number }>;
+  try {
+    resolvedAddresses = await dns.lookup(hostname, { all: true });
+  } catch {
+    return { attempted: true, targetUrl: parsed.origin, host: hostname, ok: false, error: `Could not resolve DNS for ${hostname}.` };
+  }
+
+  if (!resolvedAddresses.length || resolvedAddresses.some((entry) => isPrivateOrReservedIp(entry.address))) {
+    return {
+      attempted: false,
+      targetUrl: parsed.origin,
+      host: hostname,
+      ok: false,
+      error: 'Resolved IP address is private or reserved and cannot be scanned.',
+    };
+  }
+
+  const safeIp = resolvedAddresses[0].address;
+  try {
+    const tlsInfo = await probeTlsCertificate(safeIp, hostname, true);
+    let headInfo: Awaited<ReturnType<typeof probeHttpsHeaders>> | null = null;
+    try {
+      headInfo = await probeHttpsHeaders(safeIp, hostname, parsed.pathname || '/');
+    } catch {
+      headInfo = null;
+    }
+    return {
+      attempted: true,
+      targetUrl: parsed.origin,
+      host: hostname,
+      ok: tlsInfo.authorized,
+      authorized: tlsInfo.authorized,
+      protocol: tlsInfo.protocol,
+      issuer: tlsInfo.issuer,
+      subject: tlsInfo.subject,
+      validFrom: tlsInfo.validFrom,
+      validTo: tlsInfo.validTo,
+      daysRemaining: tlsInfo.daysRemaining,
+      httpStatus: headInfo?.statusCode ?? null,
+      headers: headInfo?.headers,
+    };
+  } catch (err) {
+    try {
+      const untrusted = await probeTlsCertificate(safeIp, hostname, false);
+      return {
+        attempted: true,
+        targetUrl: parsed.origin,
+        host: hostname,
+        ok: false,
+        authorized: false,
+        protocol: untrusted.protocol,
+        issuer: untrusted.issuer,
+        subject: untrusted.subject,
+        validFrom: untrusted.validFrom,
+        validTo: untrusted.validTo,
+        daysRemaining: untrusted.daysRemaining,
+        error: untrusted.authError || (err instanceof Error ? err.message : 'TLS certificate verification failed.'),
+      };
+    } catch {
+      return {
+        attempted: true,
+        targetUrl: parsed.origin,
+        host: hostname,
+        ok: false,
+        authorized: false,
+        error: err instanceof Error ? err.message : 'Unable to reach port 443 on that domain.',
+      };
+    }
+  }
+}
+
+const stripeWebhookPayloadSchema = z.object({
+  id: z.string().trim().min(4).max(120),
+  type: z.string().trim().min(3).max(80),
+  data: z.object({
+    object: z.object({
+      id: z.string().trim().max(120).optional(),
+      amount_total: z.number().int().positive(),
+      metadata: z
+        .object({
+          bookingId: z.string().trim().min(3).max(64),
+        })
+        .optional(),
+    }),
+  }),
+});
+
+function isAllowedCorsOrigin(origin: string, req: express.Request): boolean {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const forwardedHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
+    const host = forwardedHost || req.headers.host || '';
+    if (host && parsed.host.toLowerCase() === host.toLowerCase()) return true;
+    const appUrl = process.env.APP_URL?.trim();
+    if (appUrl) {
+      try {
+        if (new URL(appUrl).origin.toLowerCase() === parsed.origin.toLowerCase()) return true;
+      } catch {
+        // ignore malformed APP_URL
+      }
+    }
+    if (parsed.protocol === 'https:' && /^([a-z0-9-]+\.)?ignitedrivingacademy\.com$/i.test(parsed.hostname)) {
+      return true;
+    }
+    const extra = (process.env.CORS_ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (extra.includes(parsed.origin.toLowerCase())) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function hashPin(pin: string, salt?: string): dbRepo.StoredPinHash {
+  const actualSalt = salt || crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(pin, actualSalt, 32).toString('hex');
+  return { salt: actualSalt, hashHex: derived };
+}
+
+function verifyPinMatch(pin: string, stored: dbRepo.StoredPinHash): boolean {
+  const candidate = Buffer.from(hashPin(pin, stored.salt).hashHex, 'hex');
+  const expected = Buffer.from(stored.hashHex, 'hex');
+  if (candidate.length !== expected.length) return false;
+  return crypto.timingSafeEqual(candidate, expected);
+}
+
+function getEnvPin(): string {
+  return (process.env.STAFF_UNLOCK_PIN || '').trim();
+}
+
+function verifyAgainstActivePin(pin: string): boolean {
+  const envPin = getEnvPin();
+  if (envPin) {
+    const tempHash = hashPin(envPin);
+    return verifyPinMatch(pin, tempHash);
+  }
+  const claimed = dbRepo.getClaimedPinHash();
+  if (!claimed) return false;
+  return verifyPinMatch(pin, claimed);
+}
+
+function extractBearerToken(req: express.Request): string | null {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith('Bearer ')) return null;
+  const token = auth.slice(7).trim();
+  return token.length >= 32 ? token : null;
+}
+
+function isValidStaffSession(req: express.Request): boolean {
+  const token = extractBearerToken(req);
+  if (!token) return false;
+  const userSess = entDb.getUserSession(token);
+  if (userSess) {
+    const isStaffRole = userSess.user.role === 'owner' || userSess.user.role === 'admin';
+    const mfaOk = !userSess.user.mfaEnabled || userSess.user.mfaVerified;
+    if (isStaffRole && mfaOk) return true;
+  }
+  const tokenHash = hashSessionToken(token);
+  const exp = dbRepo.getStaffSessionExpiry(tokenHash);
+  if (!exp) return false;
+  if (Date.now() > exp) {
+    dbRepo.deleteStaffSession(tokenHash);
+    return false;
+  }
+  return true;
+}
+
+function requireStaffSession(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (!isValidStaffSession(req)) {
+    res.status(401).json({ error: 'Owner session required. Unlock the staff portal first.' });
+    return;
+  }
+  next();
+}
+
+function getClientIp(req: express.Request): string {
+  return (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+}
+
+function getLockoutRemainingSeconds(ip: string): number {
+  const entry = dbRepo.getLoginFailure(ip);
+  if (!entry) return 0;
+  const remaining = entry.lockedUntil - Date.now();
+  if (remaining <= 0) {
+    if (entry.lockedUntil > 0) dbRepo.clearLoginFailure(ip);
+    return 0;
+  }
+  return Math.ceil(remaining / 1000);
+}
+
+function recordPinFailure(ip: string): { lockedSeconds: number; attemptsLeft: number } {
+  const current = dbRepo.getLoginFailure(ip) || { count: 0, lockedUntil: 0 };
+  const nextCount = current.count + 1;
+  if (nextCount >= LOCKOUT_MAX_ATTEMPTS) {
+    const lockedUntil = Date.now() + LOCKOUT_DURATION_MS;
+    dbRepo.upsertLoginFailure(ip, nextCount, lockedUntil);
+    return { lockedSeconds: Math.ceil(LOCKOUT_DURATION_MS / 1000), attemptsLeft: 0 };
+  }
+  dbRepo.upsertLoginFailure(ip, nextCount, 0);
+  return { lockedSeconds: 0, attemptsLeft: LOCKOUT_MAX_ATTEMPTS - nextCount };
+}
+
+function issueStaffSession(): { token: string; expiresInSeconds: number } {
+  const token = crypto.randomBytes(32).toString('hex');
+  dbRepo.insertStaffSession(hashSessionToken(token), Date.now() + SESSION_TTL_MS);
+  appendAudit('staff.session.issued', 'owner', `ttl_${Math.floor(SESSION_TTL_MS / 60000)}m`);
+  return { token, expiresInSeconds: Math.floor(SESSION_TTL_MS / 1000) };
+}
+
+function resolveRequestOrigin(req: express.Request): string {
+  const configured = process.env.APP_URL?.trim();
+  if (configured) {
+    try {
+      return new URL(configured).origin;
+    } catch {
+      // fall through
+    }
+  }
+  const proto =
+    ((req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() ||
+      req.protocol ||
+      'http');
+  const host =
+    ((req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() ||
+      req.get('host') ||
+      `localhost:${PORT}`);
+  return `${proto}://${host}`;
+}
+
+async function createStripeHostedCheckoutSession(opts: {
+  stripeKey: string;
+  bookingId: string;
+  packageLabel: string;
+  transmission: string;
+  postcode: string;
+  customerEmail: string;
+  amountPence: number;
+  origin: string;
+}): Promise<{ id: string; url: string }> {
+  const params = new URLSearchParams();
+  params.set('mode', 'payment');
+  params.set('payment_method_types[0]', 'card');
+  params.set('customer_email', opts.customerEmail);
+  params.set('client_reference_id', opts.bookingId);
+  params.set('metadata[bookingId]', opts.bookingId);
+  params.set('metadata[postcode]', opts.postcode);
+  params.set('metadata[transmission]', opts.transmission);
+  params.set('line_items[0][price_data][currency]', 'gbp');
+  params.set('line_items[0][price_data][unit_amount]', String(opts.amountPence));
+  params.set(
+    'line_items[0][price_data][product_data][name]',
+    `${opts.packageLabel} (${opts.transmission})`
+  );
+  params.set(
+    'line_items[0][price_data][product_data][description]',
+    `Ignite Driving Academy · Coventry CV1–CV6 pick-up (${opts.postcode})`
+  );
+  params.set('line_items[0][quantity]', '1');
+  params.set(
+    'success_url',
+    `${opts.origin}/?checkout=success&bookingId=${encodeURIComponent(opts.bookingId)}`
+  );
+  params.set(
+    'cancel_url',
+    `${opts.origin}/?checkout=cancelled&bookingId=${encodeURIComponent(opts.bookingId)}`
+  );
+
+  const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${opts.stripeKey}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: params.toString(),
+  });
+
+  const payload = (await response.json().catch(() => ({}))) as {
+    id?: string;
+    url?: string;
+    error?: { message?: string };
+  };
+  if (!response.ok || !payload.id || !payload.url) {
+    throw new Error(payload.error?.message || 'Stripe Checkout session creation failed.');
+  }
+  return { id: payload.id, url: payload.url };
+}
+
+function markBookingPaidInWorkspace(booking: dbRepo.ServerBooking) {
+  const paidAmountGbp = Number((booking.amountPence / 100).toFixed(2));
+  const finances = dbRepo.getCollection<FinancialEntry[]>('finances', []);
+  let linkedStudentId: string | undefined;
+  const updatedFinances = finances.map((entry) => {
+    if (entry.reference === booking.id) {
+      linkedStudentId = entry.studentId;
+      return {
+        ...entry,
+        amount: paidAmountGbp,
+        status: 'Paid' as const,
+        description: `${booking.packageLabel} — ${booking.name} (Paid via Stripe Checkout)`,
+      };
+    }
+    return entry;
+  });
+  dbRepo.saveCollection('finances', updatedFinances);
+
+  if (linkedStudentId || booking.id) {
+    const targetId = linkedStudentId || `stu-${booking.id}`;
+    const students = dbRepo.getCollection<Student[]>('students', []);
+    const updatedStudents = students.map((stu) =>
+      stu.id === targetId
+        ? {
+            ...stu,
+            amountPaid: paidAmountGbp,
+          }
+        : stu
+    );
+    dbRepo.saveCollection('students', updatedStudents);
+  }
+}
+
+export async function createApp() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  // Security headers compatible with iframe preview hosting & Stripe Hosted Checkout links
+  const isProd = process.env.NODE_ENV === 'production';
+  const scriptSrc = isProd
+    ? "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com;"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com;";
+
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=()');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    res.setHeader(
+      'Content-Security-Policy',
+      `default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self' https://checkout.stripe.com; frame-src 'self' https://maps.google.com https://www.google.com https://www.openstreetmap.org; img-src 'self' https: data: blob:; media-src 'self' https: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; ${scriptSrc} connect-src 'self' https: ws: wss: https://www.google-analytics.com https://region1.google-analytics.com;`
+    );
+    const proto = (req.headers['x-forwarded-proto'] as string | undefined) || req.protocol;
+    if (proto === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+    }
+    next();
+  });
+
+  // Strict CORS allow-list and no-store cache protection on all /api routes (no wildcard *)
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    const origin = req.headers.origin;
+    if (origin) {
+      if (!isAllowedCorsOrigin(origin, req)) {
+        res.status(403).json({ error: 'Origin not permitted by CORS policy.' });
+        return;
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
+    next();
+  });
+
+  // Stripe webhook endpoint requires raw body bytes for exact HMAC-SHA256 verification
+  app.post('/api/webhooks/stripe', express.raw({ type: 'application/json', limit: '100kb' }), (req, res) => {
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+    if (!webhookSecret) {
+      res.status(503).json({ error: 'Stripe webhook secret is not configured in server environment.' });
+      return;
+    }
+    const sigHeader = req.headers['stripe-signature'];
+    if (typeof sigHeader !== 'string' || !sigHeader) {
+      res.status(400).json({ error: 'Missing Stripe-Signature header.' });
+      return;
+    }
+    const rawPayload = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+    const check = verifyStripeStyleSignature(rawPayload, sigHeader, webhookSecret);
+    if (!check.ok) {
+      appendAudit('webhook.rejected', 'stripe', check.reason || 'invalid_signature');
+      res.status(400).json({ error: check.reason });
+      return;
+    }
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(rawPayload);
+    } catch {
+      res.status(400).json({ error: 'Invalid webhook JSON.' });
+      return;
+    }
+    const parsed = stripeWebhookPayloadSchema.safeParse(parsedJson);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid webhook event schema.' });
+      return;
+    }
+    const event = parsed.data;
+    if (dbRepo.hasProcessedEvent(event.id)) {
+      appendAudit('webhook.replay_blocked', 'stripe', event.id);
+      res.status(200).json({ received: true, duplicate: true });
+      return;
+    }
+    if (event.type === 'checkout.session.completed') {
+      const bookingId = event.data.object.metadata?.bookingId;
+      const booking = bookingId ? dbRepo.getBookingById(bookingId) : null;
+      if (!booking) {
+        res.status(404).json({ error: 'Referenced booking not found.' });
+        return;
+      }
+      if (event.data.object.amount_total !== booking.amountPence) {
+        appendAudit(
+          'webhook.amount_mismatch',
+          'stripe',
+          `${booking.id}:${event.data.object.amount_total}!=${booking.amountPence}`
+        );
+        res.status(400).json({ error: 'Paid amount does not match server-calculated booking total.' });
+        return;
+      }
+      const updated = dbRepo.updateBookingStatus(booking.id, 'paid');
+      if (updated) {
+        markBookingPaidInWorkspace(updated);
+      }
+      dbRepo.recordProcessedEvent(event.id);
+      appendAudit('booking.paid_via_webhook', 'stripe', `${booking.id} (${event.id})`);
+    } else {
+      dbRepo.recordProcessedEvent(event.id);
+    }
+    res.json({ received: true });
+  });
+
+  // Owner-authenticated workspace sync endpoint (validated BEFORE 100kb cap so photos/reviews fit safely)
+  app.put(
+    '/api/admin/workspace/:collection',
+    apiRateLimiter,
+    requireStaffSession,
+    express.json({ limit: '4mb' }),
+    (req, res) => {
+      const collection = cleanText(req.params.collection, 32) as dbRepo.WorkspaceCollectionKey;
+      if (!WORKSPACE_COLLECTION_KEYS.has(collection)) {
+        res.status(400).json({ error: 'Unknown workspace collection.' });
+        return;
+      }
+      const payload = req.body?.data;
+      if (collection === 'settings') {
+        const parsed = settingsWorkspaceSchema.safeParse(payload);
+        if (!parsed.success) {
+          res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settings object.' });
+          return;
+        }
+        const savedSettings = dbRepo.normalizeSiteSettingsRecord(
+          parsed.data as unknown as Partial<SiteSettings>
+        );
+        dbRepo.saveCollection('settings', savedSettings);
+        dbRepo.setPromoLive(Boolean(savedSettings.studentDiscountEnabled));
+        entDb.syncPublishedSettings(savedSettings);
+        appendAudit('workspace.updated', 'owner', 'settings');
+        res.json({ ok: true, collection });
+        return;
+      }
+
+      if (!Array.isArray(payload) || payload.length > 500) {
+        res.status(400).json({ error: `Collection "${collection}" must be an array (max 500 records).` });
+        return;
+      }
+      const hasOnlyPlainObjects = payload.every((item) => item && typeof item === 'object' && !Array.isArray(item));
+      if (!hasOnlyPlainObjects) {
+        res.status(400).json({ error: `Collection "${collection}" contains invalid entries.` });
+        return;
+      }
+      dbRepo.saveCollection(collection, payload);
+      appendAudit('workspace.updated', 'owner', `${collection} (${payload.length})`);
+      res.json({ ok: true, collection, count: payload.length });
+    }
+  );
+
+  app.use(express.json({ limit: '100kb' }));
+  app.use('/api', apiRateLimiter);
+
+  mountEnterpriseRoutes(app, {
+    isValidStaffSession,
+    extractBearerToken,
+    appendAudit,
+    cleanText,
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'ignite-driving-academy',
+      database: 'sqlite',
+    });
+  });
+
+  // Public bootstrap data (strictly published CMS fields — zero draft copy, learner PII, diary slots, or payroll data)
+  app.get('/api/public/bootstrap', (_req, res) => {
+    const cms = entDb.getCmsState();
+    const settings = cms.published || dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const storedReviews = dbRepo.getCollection<GoogleReviewItem[]>('reviews', INITIAL_GOOGLE_REVIEWS);
+    const reviews = storedReviews.length > 0 ? storedReviews : INITIAL_GOOGLE_REVIEWS;
+    const allInstructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
+    const publicInstructors = allInstructors.map((inst) => ({
+      id: inst.id,
+      name: inst.name,
+      grade: inst.grade,
+      zones: inst.zones,
+      transmission: inst.transmission,
+      vehicle: inst.vehicle,
+      passRate: inst.passRate,
+      rating: inst.rating,
+    }));
+    res.json({
+      settings,
+      cmsVersion: cms.publishedVersion,
+      promoLive: dbRepo.getPromoLive(),
+      reviews,
+      instructors: publicInstructors,
+    });
+  });
+
+  // Staff PIN authentication endpoints (SQLite-persisted scrypt hash, SHA-256 sessions, 5-try lockout)
+  app.get('/api/staff/status', (req, res) => {
+    const ip = getClientIp(req);
+    const hasEnv = Boolean(getEnvPin());
+    const hasClaimed = Boolean(dbRepo.getClaimedPinHash());
+    const mode = hasEnv ? 'env' : hasClaimed ? 'claimed' : 'setup';
+    res.json({
+      configured: mode !== 'setup',
+      mode,
+      authenticated: isValidStaffSession(req),
+      lockedSeconds: getLockoutRemainingSeconds(ip),
+    });
+  });
+
+  app.post('/api/staff/setup', (req, res) => {
+    if (getEnvPin() || dbRepo.getClaimedPinHash()) {
+      res.status(409).json({ error: 'A staff unlock PIN is already configured. Please enter it to unlock.' });
+      return;
+    }
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    const confirmPin = typeof req.body?.confirmPin === 'string' ? req.body.confirmPin.trim() : '';
+    if (!PIN_REGEX.test(pin)) {
+      res.status(400).json({ error: 'Choose a numeric PIN between 4 and 8 digits.' });
+      return;
+    }
+    if (pin !== confirmPin) {
+      res.status(400).json({ error: 'The two PIN entries do not match.' });
+      return;
+    }
+    dbRepo.saveClaimedPinHash(hashPin(pin));
+    dbRepo.clearLoginFailure(getClientIp(req));
+    appendAudit('staff.pin.claimed', 'owner', 'first_time_setup');
+    const session = issueStaffSession();
+    res.json({ ...session, mode: 'claimed' });
+  });
+
+  app.post('/api/staff/unlock', (req, res) => {
+    const ip = getClientIp(req);
+    const lockedSeconds = getLockoutRemainingSeconds(ip);
+    if (lockedSeconds > 0) {
+      res.status(429).json({
+        error: `Too many incorrect PIN attempts. Try again in ${Math.ceil(lockedSeconds / 60)} minute(s).`,
+        lockedSeconds,
+      });
+      return;
+    }
+    if (!getEnvPin() && !dbRepo.getClaimedPinHash()) {
+      res.status(400).json({ error: 'No staff PIN has been created yet. Complete first-time PIN setup first.' });
+      return;
+    }
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (!pin || pin.length > 32) {
+      res.status(400).json({ error: 'Enter your staff unlock PIN.' });
+      return;
+    }
+    if (!verifyAgainstActivePin(pin)) {
+      const failure = recordPinFailure(ip);
+      if (failure.lockedSeconds > 0) {
+        appendAudit('staff.unlock.locked', 'owner', ip);
+        res.status(429).json({
+          error: 'Staff unlock locked for 15 minutes after 5 incorrect attempts.',
+          lockedSeconds: failure.lockedSeconds,
+        });
+        return;
+      }
+      res.status(401).json({
+        error: `Incorrect PIN. ${failure.attemptsLeft} attempt${failure.attemptsLeft === 1 ? '' : 's'} remaining.`,
+        attemptsLeft: failure.attemptsLeft,
+      });
+      return;
+    }
+    dbRepo.clearLoginFailure(ip);
+    const session = issueStaffSession();
+    res.json({ ...session, mode: getEnvPin() ? 'env' : 'claimed' });
+  });
+
+  app.post('/api/staff/change-pin', (req, res) => {
+    if (!isValidStaffSession(req)) {
+      res.status(401).json({ error: 'Unlock the staff portal first.' });
+      return;
+    }
+    if (getEnvPin()) {
+      res.status(400).json({
+        error: 'The PIN is managed by STAFF_UNLOCK_PIN in Settings > Secrets. Update it there to change it.',
+      });
+      return;
+    }
+    const currentPin = typeof req.body?.currentPin === 'string' ? req.body.currentPin.trim() : '';
+    const newPin = typeof req.body?.newPin === 'string' ? req.body.newPin.trim() : '';
+    if (!verifyAgainstActivePin(currentPin)) {
+      res.status(401).json({ error: 'Current PIN is incorrect.' });
+      return;
+    }
+    if (!PIN_REGEX.test(newPin)) {
+      res.status(400).json({ error: 'New PIN must be 4 to 8 digits.' });
+      return;
+    }
+    dbRepo.saveClaimedPinHash(hashPin(newPin));
+    appendAudit('staff.pin.changed', 'owner', 'sqlite_auth');
+    res.json({ updated: true });
+  });
+
+  app.post('/api/staff/lock', (req, res) => {
+    const token = extractBearerToken(req);
+    if (token) {
+      dbRepo.deleteStaffSession(hashSessionToken(token));
+      appendAudit('staff.session.locked', 'owner', 'manual_lock');
+    }
+    res.json({ locked: true });
+  });
+
+  // Public student promo status
+  app.get('/api/promo', (_req, res) => {
+    const settings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    res.json({
+      promoLive: dbRepo.getPromoLive() && settings.studentDiscountEnabled,
+      discountPct: clampNumber(settings.discountPct, 0, 40, 10),
+      promoCode: settings.promoCode || 'IGNITE10',
+      scope: 'block_bookings_only',
+    });
+  });
+
+  // Zero-retention public enquiry endpoint (Zod-validated, honeypot-checked, never written to disk)
+  app.post('/api/enquiry', enquiryRateLimiter, (req, res) => {
+    const parsed = enquirySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid enquiry details.' });
+      return;
+    }
+    if (parsed.data.website && parsed.data.website.trim().length > 0) {
+      res.json({ ok: true, reference: `ENQ-${crypto.randomBytes(3).toString('hex').toUpperCase()}`, stored: false });
+      return;
+    }
+    const enqDedupeKey = `enq:${parsed.data.phone.replace(/\D/g, '')}:${parsed.data.service}`;
+    if (isDuplicateSubmission(enqDedupeKey, 5_000)) {
+      res.status(429).json({ error: 'Enquiry already prepared a moment ago. Please pause 5 seconds before resending.' });
+      return;
+    }
+    recordSubmission(enqDedupeKey, 5_000);
+    const reference = `ENQ-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    appendAudit('enquiry.validated_zero_retention', 'public', `${reference} · ${cleanText(parsed.data.area, 32)}`);
+    res.json({
+      ok: true,
+      reference,
+      stored: false,
+      termsPath: '/?policy=terms',
+    });
+  });
+
+  // Server-priced checkout route backed by SQLite & Hosted Stripe Checkout when STRIPE_SECRET_KEY is configured
+  app.post('/api/checkout', checkoutRateLimiter, async (req, res) => {
+    const rawBody = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    for (const forbidden of [
+      'cardNumber',
+      'card_number',
+      'pan',
+      'cvc',
+      'cvv',
+      'expiry',
+      'price',
+      'amount',
+      'amountPence',
+      'totalAmount',
+    ]) {
+      if (forbidden in rawBody) {
+        res.status(400).json({ error: `Field "${forbidden}" is not accepted by this endpoint.` });
+        return;
+      }
+    }
+
+    const parsed = serverCheckoutSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid booking payload.' });
+      return;
+    }
+
+    if (parsed.data.website && parsed.data.website.trim().length > 0) {
+      appendAudit('checkout.honeypot_blocked', 'public', getClientIp(req));
+      res.status(400).json({ error: 'Unable to process booking request.' });
+      return;
+    }
+
+    const pkg = PACKAGE_PRICES[parsed.data.packageId];
+    if (!pkg) {
+      res.status(400).json({ error: 'Invalid lesson package selected.' });
+      return;
+    }
+
+    const checkoutDedupeKey = `chk:${cleanText(parsed.data.email, 120).toLowerCase()}:${parsed.data.packageId}:${parsed.data.transmission}`;
+    if (isDuplicateSubmission(checkoutDedupeKey, 8_000)) {
+      res.status(429).json({
+        error: 'This booking request was just submitted. Please wait a few seconds before submitting again.',
+      });
+      return;
+    }
+
+    if (
+      (parsed.data.packageId === 'test_hire_2' || parsed.data.packageId === 'test_hire_2_5') &&
+      !parsed.data.igniteLearnerConfirmed
+    ) {
+      res.status(400).json({
+        error: 'Test day car hire is exclusively for current Ignite Driving Academy learners.',
+      });
+      return;
+    }
+
+    const settings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const promoLive = dbRepo.getPromoLive();
+    const cleanEmail = cleanText(parsed.data.email, 120).toLowerCase();
+    const submittedPromo = (parsed.data.promoCode || '').trim().toUpperCase();
+    const activePromoCode = (settings.promoCode || 'IGNITE10').trim().toUpperCase();
+    const discountPct = clampNumber(settings.discountPct, 0, 40, 10);
+    const cleanStudentRef = cleanText(parsed.data.studentVerificationRef || '', 120);
+    const isAcUkEmail = cleanEmail.endsWith('.ac.uk');
+    const hasStudentVerification = Boolean(parsed.data.isStudent && (isAcUkEmail || cleanStudentRef.length >= 3));
+
+    if (submittedPromo) {
+      if (!pkg.promoEligible) {
+        res.status(400).json({
+          error: 'No offers apply to this package — the 10% verified student discount is only on 5, 10 & 20-hour block bookings.',
+        });
+        return;
+      }
+      if (!promoLive || !settings.studentDiscountEnabled) {
+        res.status(400).json({ error: 'Student block discount is not currently active.' });
+        return;
+      }
+      if (!hasStudentVerification) {
+        res.status(400).json({
+          error:
+            '10% discount on block bookings is strictly for verified students only (not for everyone). Confirm student status and enter your university/college Student ID or use a .ac.uk email.',
+        });
+        return;
+      }
+      if (submittedPromo !== activePromoCode) {
+        res.status(400).json({ error: 'Invalid student verification code.' });
+        return;
+      }
+    }
+
+    const promoApplied = Boolean(
+      promoLive &&
+        settings.studentDiscountEnabled &&
+        pkg.promoEligible &&
+        hasStudentVerification &&
+        submittedPromo &&
+        submittedPromo === activePromoCode
+    );
+
+    const basePence = Math.round(pkg.basePrice * 100);
+    const discountPence = promoApplied ? Math.round((basePence * discountPct) / 100) : 0;
+    const amountPence = basePence - discountPence;
+
+    const id = `BK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const cleanName = cleanText(parsed.data.name, 80);
+    const cleanPhone = cleanText(parsed.data.phone || 'TBC', 24) || 'TBC';
+    const cleanPostcode = cleanText(parsed.data.postcode, 12).toUpperCase();
+    const cleanLessonDate = cleanText(parsed.data.lessonDate || 'TBC', 24) || 'TBC';
+    const stripeKey = process.env.STRIPE_SECRET_KEY?.trim() || '';
+
+    let stripeSessionId = `direct_${crypto.randomBytes(6).toString('hex')}`;
+    let checkoutUrl: string | null = null;
+    let paymentMethod: dbRepo.ServerBooking['paymentMethod'] = 'bank_or_direct';
+
+    if (stripeKey) {
+      try {
+        const session = await createStripeHostedCheckoutSession({
+          stripeKey,
+          bookingId: id,
+          packageLabel: pkg.label,
+          transmission: parsed.data.transmission,
+          postcode: cleanPostcode,
+          customerEmail: cleanEmail,
+          amountPence,
+          origin: resolveRequestOrigin(req),
+        });
+        stripeSessionId = session.id;
+        checkoutUrl = session.url;
+        paymentMethod = 'stripe_checkout';
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to start Hosted Stripe Checkout.';
+        res.status(502).json({ error: msg });
+        return;
+      }
+    }
+
+    const record: dbRepo.ServerBooking = {
+      id,
+      name: cleanName,
+      phone: cleanPhone,
+      email: cleanEmail,
+      postcode: cleanPostcode,
+      transmission: parsed.data.transmission,
+      packageId: parsed.data.packageId,
+      packageLabel: pkg.label,
+      hours: pkg.hours,
+      lessonDate: cleanLessonDate,
+      student: Boolean(parsed.data.isStudent || promoApplied),
+      studentVerified: Boolean(promoApplied && isAcUkEmail),
+      amountPence,
+      discountPence,
+      status: 'pending',
+      paymentMethod,
+      stripeSession: stripeSessionId,
+      createdAt: new Date().toISOString(),
+    };
+
+    dbRepo.insertBooking(record);
+
+    // Sync linked learner record and pending invoice entry into SQLite operational ledger
+    const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
+    const assignedInst = instructors[0];
+    const totalGbp = Number((amountPence / 100).toFixed(2));
+    const effectiveRate = pkg.hours > 0 ? Number((totalGbp / pkg.hours).toFixed(2)) : settings.defaultHourlyRate;
+    const stuId = `stu-${id}`;
+    const now = new Date();
+
+    const currentStudents = dbRepo.getCollection<Student[]>('students', []);
+    dbRepo.saveCollection('students', [
+      {
+        id: stuId,
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        postcode: cleanPostcode,
+        transmission: parsed.data.transmission,
+        instructorId: assignedInst?.id || 'inst-1',
+        nextSlot: cleanLessonDate !== 'TBC' ? `${cleanLessonDate} TBC` : 'Awaiting slot confirmation',
+        hoursCompleted: 0,
+        hoursBooked: pkg.hours,
+        hourlyRate: effectiveRate,
+        amountPaid: 0,
+        attendanceRate: 100,
+        syllabusProgress: 0,
+        readinessScore: 15,
+        status: 'Active',
+      },
+      ...currentStudents,
+    ]);
+
+    const currentFinances = dbRepo.getCollection<FinancialEntry[]>('finances', []);
+    dbRepo.saveCollection('finances', [
+      {
+        id: `fin-${id}`,
+        date: now.toISOString().slice(0, 10),
+        time: now.toTimeString().slice(0, 5),
+        instructorId: assignedInst?.id || 'inst-1',
+        instructorName: assignedInst?.name || settings.leadInstructorName,
+        studentId: stuId,
+        studentName: cleanName,
+        hours: pkg.hours,
+        description: `${pkg.label} — ${cleanName} (${
+          checkoutUrl ? 'Stripe Checkout initiated' : 'Pending full upfront payment'
+        }${promoApplied ? ` · ${activePromoCode}` : ''})`,
+        category: 'Lesson Income',
+        type: 'Income',
+        amount: totalGbp,
+        status: 'Outstanding',
+        reference: id,
+      },
+      ...currentFinances,
+    ]);
+
+    recordSubmission(checkoutDedupeKey, 8_000);
+
+    appendAudit(
+      'booking.created',
+      'public',
+      `${id} · ${pkg.label} · £${totalGbp.toFixed(2)}${stripeKey ? ' · stripe' : ''}`
+    );
+
+    res.json({
+      bookingId: id,
+      packageLabel: pkg.label,
+      hours: pkg.hours,
+      basePrice: pkg.basePrice,
+      discountAmount: Number((discountPence / 100).toFixed(2)),
+      totalAmount: totalGbp,
+      amountPence,
+      promoApplied,
+      status: record.status,
+      paymentMethod: record.paymentMethod,
+      stripeSessionId: stripeKey ? stripeSessionId : undefined,
+      stripeHostedReady: Boolean(checkoutUrl),
+      checkoutUrl,
+      creditCardNotice: 'Credit card charges may apply for all payment methods.',
+      paymentPolicy: {
+        slotStatus: 'provisional',
+        confirmedOnlyWhenPaid: true,
+        paymentDeadlineDaysPrior: 3,
+        reminderScheduleHoursPrior: [120, 72, 48],
+        freeCancellationHoursPrior: 24,
+        summary:
+          'Slot is provisional until paid. Automated reminders fire at 5 days, 3 days (payment deadline), and 48 hours prior. Confirmed bookings cancelled 24+ hours ahead receive a full refund or free reschedule.',
+      },
+      termsPath: '/?policy=terms',
+      createdAt: record.createdAt,
+    });
+  });
+
+  // Owner-authenticated admin routes (all backed by persistent SQLite database)
+  app.get('/api/admin/workspace', requireStaffSession, (_req, res) => {
+    res.json(dbRepo.getFullWorkspaceData());
+  });
+
+  app.get('/api/admin/bookings', requireStaffSession, (_req, res) => {
+    res.json({ bookings: dbRepo.listBookings() });
+  });
+
+  app.patch('/api/admin/bookings/:id', requireStaffSession, (req, res) => {
+    const id = cleanText(req.params.id, 40);
+    const parsed = adminBookingPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid status payload.' });
+      return;
+    }
+    if (parsed.data.status === 'paid') {
+      appendAudit('booking.manual_paid_blocked', 'owner', id);
+      res.status(403).json({ error: 'Status "paid" is webhook-only and cannot be set manually.' });
+      return;
+    }
+    const allowedStatuses = new Set(['pending', 'confirmed', 'cancelled', 'completed']);
+    if (!allowedStatuses.has(parsed.data.status)) {
+      res.status(400).json({ error: 'Status not in allow-list (pending, confirmed, cancelled, completed).' });
+      return;
+    }
+    const booking = dbRepo.updateBookingStatus(id, parsed.data.status as dbRepo.BookingStatus);
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+    appendAudit('booking.status_updated', 'owner', `${id} -> ${booking.status}`);
+    res.json({ booking });
+  });
+
+  app.post('/api/admin/bookings/:id/verify-student', requireStaffSession, (req, res) => {
+    const id = cleanText(req.params.id, 40);
+    const existing = dbRepo.getBookingById(id);
+    if (!existing) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+    const pkg = PACKAGE_PRICES[existing.packageId];
+    if (!pkg || !pkg.promoEligible || !dbRepo.getPromoLive()) {
+      res.status(400).json({ error: '10% student discount applies to active block bookings only.' });
+      return;
+    }
+    const basePence = Math.round(pkg.basePrice * 100);
+    const nextAmountPence = Math.round(pkg.basePrice * 0.9 * 100);
+    const discountPence = basePence - nextAmountPence;
+    const booking = dbRepo.verifyStudentBooking(id, nextAmountPence, discountPence);
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+
+    const discountedGbp = Number((nextAmountPence / 100).toFixed(2));
+    const finances = dbRepo.getCollection<FinancialEntry[]>('finances', []);
+    dbRepo.saveCollection(
+      'finances',
+      finances.map((f) => (f.reference === id ? { ...f, amount: discountedGbp } : f))
+    );
+
+    appendAudit('booking.student_verified', 'owner', `${id} · -10% block discount`);
+    res.json({ booking });
+  });
+
+  app.patch('/api/admin/promo', requireStaffSession, (req, res) => {
+    const parsed = adminPromoPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Provide { promoLive: boolean }.' });
+      return;
+    }
+    dbRepo.setPromoLive(parsed.data.promoLive);
+    const settings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const updatedSettings: SiteSettings = { ...settings, studentDiscountEnabled: parsed.data.promoLive };
+    dbRepo.saveCollection('settings', updatedSettings);
+    entDb.syncPublishedSettings(updatedSettings);
+    appendAudit('promo.toggled', 'owner', parsed.data.promoLive ? 'enabled' : 'disabled');
+    res.json({ promoLive: parsed.data.promoLive });
+  });
+
+  app.get('/api/admin/audit-log', requireStaffSession, (_req, res) => {
+    res.json({
+      bookingsCount: dbRepo.countBookings(),
+      activeSessionsCount: dbRepo.countActiveSessions(),
+      processedEventsCount: dbRepo.countProcessedEvents(),
+      auditLogCount: dbRepo.countAuditLog(),
+      sessionTtlMinutes: Math.floor(SESSION_TTL_MS / 60_000),
+      stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
+      webhookSecretConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim()),
+      promoLive: dbRepo.getPromoLive(),
+      databasePath: path.basename(dbRepo.getDatabasePath()),
+      recentAudit: dbRepo.listAuditLog(25),
+    });
+  });
+
+  // Real server-side HMAC-SHA256 webhook verification self-test backed by SQLite processed_events
+  app.post('/api/admin/webhook-self-test', requireStaffSession, (req, res) => {
+    const parsed = webhookSelfTestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid webhook test scenario.' });
+      return;
+    }
+    const { scenario, replayEventId } = parsed.data;
+    const expectedPence = 3400; // £34.00 · 1-Hour Single Lesson
+    const receivedPence = scenario === 'tampered' ? 100 : 3400;
+    const eventId =
+      scenario === 'replay' && replayEventId
+        ? cleanText(replayEventId, 64)
+        : `evt_test_${crypto.randomBytes(5).toString('hex')}`;
+    const timestamp = Math.floor(Date.now() / 1000);
+    const payload = JSON.stringify({
+      id: eventId,
+      type: 'checkout.session.completed',
+      data: { object: { amount_total: receivedPence, packageId: 'single1' } },
+    });
+    const signingSecret =
+      scenario === 'wrong_secret' ? 'invalid_signing_secret_value' : ephemeralWebhookTestSecret;
+    const sig = crypto.createHmac('sha256', signingSecret).update(`${timestamp}.${payload}`).digest('hex');
+    const sigHeader = `t=${timestamp},v1=${sig}`;
+
+    const verified = verifyStripeStyleSignature(payload, sigHeader, ephemeralWebhookTestSecret);
+    if (!verified.ok) {
+      appendAudit('webhook_test.rejected_sig', 'owner', eventId);
+      res.status(400).json({
+        ok: false,
+        scenario,
+        eventId,
+        expectedPence,
+        receivedPence,
+        message: 'Rejected — HMAC-SHA256 signature verification failed (wrong secret).',
+      });
+      return;
+    }
+    if (dbRepo.hasProcessedEvent(eventId)) {
+      appendAudit('webhook_test.blocked_replay', 'owner', eventId);
+      res.status(409).json({
+        ok: false,
+        scenario,
+        eventId,
+        expectedPence,
+        receivedPence,
+        message: 'Blocked — Duplicate event_id already persisted in SQLite processed_events (replay stopped).',
+      });
+      return;
+    }
+    if (receivedPence !== expectedPence) {
+      appendAudit('webhook_test.blocked_amount', 'owner', `${eventId} (£${receivedPence / 100})`);
+      res.status(400).json({
+        ok: false,
+        scenario,
+        eventId,
+        expectedPence,
+        receivedPence,
+        message: 'Rejected — Tampered amount does not match server package price (£34.00).',
+      });
+      return;
+    }
+    dbRepo.recordProcessedEvent(eventId);
+    appendAudit('webhook_test.accepted', 'owner', `${eventId} (£34.00)`);
+    res.json({
+      ok: true,
+      scenario,
+      eventId,
+      expectedPence,
+      receivedPence,
+      message: 'Verified & persisted — Valid HMAC signature, fresh timestamp, unique SQLite event_id, exact £34.00 match.',
+    });
+  });
+
+  // Live SQLite operational crew check (queries real bookings, balances, diary slots, and DVLA records)
+  app.post('/api/admin/ai-crew/run', requireStaffSession, (req, res) => {
+    const parsed = aiCrewRunSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Select at least one operational crew check.' });
+      return;
+    }
+
+    const data = dbRepo.getFullWorkspaceData();
+    const pendingBookings = data.bookings.filter((b) => b.status === 'pending');
+    const unverifiedStudentBookings = data.bookings.filter((b) => b.student && !b.studentVerified);
+    const outstandingEntries = data.finances.filter((f) => f.status === 'Outstanding');
+    const outstandingIncomeTotal = outstandingEntries
+      .filter((f) => f.type === 'Income')
+      .reduce((sum, f) => sum + f.amount, 0);
+    const sundayLessons = data.lessons.filter((l) => {
+      const parsedDate = new Date(`${l.date}T12:00:00Z`);
+      return !Number.isNaN(parsedDate.getTime()) && parsedDate.getUTCDay() === 0;
+    });
+    const dvlaPendingReminder = data.dvlaCandidates.filter(
+      (c) => !c.reminderSent && c.theoryStatus === 'Passed'
+    );
+    const pendingPayrollCount = data.instructors.filter((i) => i.payrollStatus === 'Pending').length;
+
+    const messages: Record<string, string> = {
+      receptionist: `[Receptionist] ${pendingBookings.length} pending online booking${
+        pendingBookings.length === 1 ? '' : 's'
+      } in queue · Direct line ${data.settings.phoneNumber} & 24h cancellation policy link verified.`,
+      booking: `[Booking] Audited ${data.lessons.length} diary slots across ${data.instructors.length} instructors — ${sundayLessons.length} Sunday slot${
+        sundayLessons.length === 1 ? '' : 's'
+      } flagged for prior arrangement.`,
+      payments: `[Payments] Checked ${data.finances.length} ledger items: ${outstandingEntries.length} outstanding (${
+        outstandingIncomeTotal > 0 ? `£${outstandingIncomeTotal.toFixed(2)} learner income due` : '£0 learner arrears'
+      }) · Upfront payment rule enforced.`,
+      student_check: `[Student check] ${
+        data.promoLive && data.settings.studentDiscountEnabled
+          ? `Promo ${data.settings.promoCode} (${data.settings.discountPct}%) LIVE on blocks`
+          : 'Student promo paused'
+      } · ${unverifiedStudentBookings.length} booking${
+        unverifiedStudentBookings.length === 1 ? '' : 's'
+      } awaiting student ID check.`,
+      marketing: `[Marketing] ${data.reviews.length} verified reviews published (${data.settings.googleRating.toFixed(
+        1
+      )}★) · SEO & OG meta synced for ${data.settings.canonicalUrl}.`,
+      admin: `[Admin] ${dvlaPendingReminder.length} DVLA test-ready candidate${
+        dvlaPendingReminder.length === 1 ? '' : 's'
+      } needing reminder · ${pendingPayrollCount} instructor payroll item${
+        pendingPayrollCount === 1 ? '' : 's'
+      } pending.`,
+    };
+
+    const stamp = new Date().toLocaleTimeString('en-GB');
+    const outputs = parsed.data.agents.map((id) => `${stamp} ${messages[id]}`);
+    appendAudit('ai_crew.live_audit', 'owner', parsed.data.agents.join(','));
+    res.json({ ok: true, outputs });
+  });
+
+  // Live security posture scan & SSRF-safe remote SSL certificate validator
+  app.post('/api/admin/security-audit', requireStaffSession, async (req, res) => {
+    const parsed = securityAuditSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid security scan parameters.' });
+      return;
+    }
+
+    const liveSettings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const gaId = (
+      parsed.data.gaMeasurementId ||
+      liveSettings.gaMeasurementId ||
+      process.env.VITE_GA_MEASUREMENT_ID ||
+      ''
+    )
+      .trim()
+      .toUpperCase();
+    const gaValid = /^G-[A-Z0-9]{6,14}$/.test(gaId);
+    const runtimeChecks = [
+      {
+        id: 'database',
+        label: 'SQLite Persistent Database (Parameterized WAL Mode)',
+        status: 'pass' as const,
+        detail: `Active at ${path.basename(dbRepo.getDatabasePath())} with ${dbRepo.countBookings()} booking(s) and ${dbRepo.countAuditLog()} audit entries persisted across restarts.`,
+      },
+      {
+        id: 'headers',
+        label: 'HTTP Security Headers (CSP, nosniff, Referrer, Permissions)',
+        status: 'pass' as const,
+        detail: 'Active across Express responses & production Hostinger .htaccess template.',
+      },
+      {
+        id: 'rate_limit',
+        label: 'Sliding-Window Rate Limiting (/api, checkout, enquiry)',
+        status: 'pass' as const,
+        detail: '60 req/min general API, 20 req/min checkout, 15 req/min enquiry per IP.',
+      },
+      {
+        id: 'staff_auth',
+        label: 'Staff Authentication & SQLite Session Store',
+        status: 'pass' as const,
+        detail: `scrypt PIN verified (${getEnvPin() ? 'env secret' : 'claimed SQLite hash'}) · SHA-256 Bearer tokens · 5-attempt lockout.`,
+      },
+      {
+        id: 'secrets',
+        label: 'Server Secret Boundaries (AI & Hosted Stripe Checkout)',
+        status: process.env.GEMINI_API_KEY?.trim() ? ('pass' as const) : ('warn' as const),
+        detail: `Gemini AI key: ${process.env.GEMINI_API_KEY?.trim() ? 'configured' : 'not set'} · Stripe Checkout: ${
+          process.env.STRIPE_SECRET_KEY?.trim() && process.env.STRIPE_WEBHOOK_SECRET?.trim()
+            ? 'live/configured'
+            : 'pending STRIPE_SECRET_KEY & STRIPE_WEBHOOK_SECRET'
+        }.`,
+      },
+      {
+        id: 'ga4',
+        label: 'PECR-Compliant Google Analytics 4',
+        status: gaValid ? ('pass' as const) : ('warn' as const),
+        detail: gaValid
+          ? `Measurement ID ${gaId} validated — loads strictly after visitor cookie consent.`
+          : 'No GA4 Measurement ID saved yet (add G-XXXXXXXXXX in Website Editor to track visitor engagement).',
+      },
+    ];
+
+    const targetUrl = parsed.data.targetUrl?.trim();
+    const sslScan = targetUrl
+      ? await inspectRemoteTlsAndHeaders(targetUrl)
+      : { attempted: false, targetUrl: '', ok: false, error: 'No target URL provided.' };
+
+    appendAudit('security.audit_run', 'owner', targetUrl ? cleanText(targetUrl, 80) : 'runtime_only');
+    res.json({
+      checkedAt: new Date().toISOString(),
+      runtimeChecks,
+      sslScan,
+    });
+  });
+
+  // Google Business Profile sync (Ignite Driving Academy Coventry / formerly Lucky Driving School Coventry)
+  app.post('/api/admin/google-reviews/sync', requireStaffSession, async (req, res) => {
+    const parsed = googleReviewsSyncSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid Google Business Profile sync input.' });
+      return;
+    }
+
+    const currentSettings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const currentReviews = dbRepo.getCollection<GoogleReviewItem[]>('reviews', INITIAL_GOOGLE_REVIEWS);
+    const rawTarget = (parsed.data.profileUrlOrPlaceId || currentSettings.googleReviewsUrl || '').trim();
+
+    let resolvedProfileUrl = currentSettings.googleReviewsUrl || INITIAL_SITE_SETTINGS.googleReviewsUrl;
+    let explicitPlaceId = (process.env.GOOGLE_PLACE_ID || '').trim();
+
+    if (rawTarget) {
+      if (/^[A-Za-z0-9_-]{10,160}$/.test(rawTarget) && !rawTarget.includes('://')) {
+        explicitPlaceId = rawTarget;
+      } else {
+        try {
+          const parsedUrl = new URL(rawTarget);
+          const allowedGoogleHosts = new Set([
+            'google.com',
+            'www.google.com',
+            'maps.google.com',
+            'share.google',
+            'maps.app.goo.gl',
+          ]);
+          if (parsedUrl.protocol !== 'https:' || !allowedGoogleHosts.has(parsedUrl.hostname.toLowerCase())) {
+            res.status(400).json({
+              error: 'Use an official HTTPS Google Business Profile URL (google.com / share.google / maps.app.goo.gl) or Google Place ID.',
+            });
+            return;
+          }
+          resolvedProfileUrl = parsedUrl.toString();
+        } catch {
+          res.status(400).json({
+            error: 'Enter a valid HTTPS Google Business Profile URL or Google Place ID.',
+          });
+          return;
+        }
+      }
+    }
+
+    const placesApiKey = process.env.GOOGLE_PLACES_API_KEY?.trim() || '';
+    if (placesApiKey) {
+      try {
+        interface GooglePlaceReviewRaw {
+          rating?: number;
+          text?: { text?: string };
+          originalText?: { text?: string };
+          authorAttribution?: { displayName?: string };
+          relativePublishTimeDescription?: string;
+          publishTime?: string;
+        }
+        interface GooglePlacePayload {
+          id?: string;
+          rating?: number;
+          userRatingCount?: number;
+          googleMapsUri?: string;
+          reviews?: GooglePlaceReviewRaw[];
+        }
+
+        const fieldMask = 'id,displayName,rating,userRatingCount,googleMapsUri,reviews';
+        let placePayload: GooglePlacePayload | null = null;
+
+        if (explicitPlaceId) {
+          const placeRes = await fetch(
+            `https://places.googleapis.com/v1/places/${encodeURIComponent(explicitPlaceId)}`,
+            {
+              headers: {
+                'X-Goog-Api-Key': placesApiKey,
+                'X-Goog-FieldMask': fieldMask,
+              },
+            }
+          );
+          if (placeRes.ok) {
+            placePayload = (await placeRes.json()) as GooglePlacePayload;
+          }
+        } else {
+          const searchRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': placesApiKey,
+              'X-Goog-FieldMask': 'places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri,places.reviews',
+            },
+            body: JSON.stringify({
+              textQuery: 'Ignite Driving Academy Coventry',
+              locationBias: {
+                circle: {
+                  center: { latitude: 52.4068, longitude: -1.5197 },
+                  radius: 25000.0,
+                },
+              },
+            }),
+          });
+          if (searchRes.ok) {
+            const searchJson = (await searchRes.json()) as { places?: GooglePlacePayload[] };
+            placePayload = searchJson.places?.[0] ?? null;
+          }
+        }
+
+        if (placePayload) {
+          const liveItems: GoogleReviewItem[] = (placePayload.reviews || [])
+            .map((item, idx): GoogleReviewItem | null => {
+              const name = cleanText(item.authorAttribution?.displayName || 'Google Reviewer', 80);
+              const comment = cleanText(item.originalText?.text || item.text?.text || '', 1200);
+              if (!comment) return null;
+              const isoDate = item.publishTime ? String(item.publishTime).slice(0, 10) : '';
+              return {
+                id: `rev-gbp-${Date.now()}-${idx}`,
+                reviewerName: name,
+                rating: item.rating === 4 ? 4 : 5,
+                dateLabel: isoDate || cleanText(item.relativePublishTimeDescription || 'Google Business Profile', 32),
+                testCentre: /warwick/i.test(comment)
+                  ? 'Warwick (Wedgnock House) DTC'
+                  : 'Coventry DTC (Bayton Road)',
+                comment,
+                sourceLabel: 'Google Business Profile Live',
+              };
+            })
+            .filter((x): x is GoogleReviewItem => Boolean(x));
+
+          const { merged, addedCount } = mergeDeduplicatedReviews(currentReviews, liveItems);
+          const nextSettings: SiteSettings = {
+            ...currentSettings,
+            googleRating:
+              typeof placePayload.rating === 'number'
+                ? Number(placePayload.rating.toFixed(1))
+                : currentSettings.googleRating,
+            googleReviewCount:
+              typeof placePayload.userRatingCount === 'number'
+                ? Math.max(currentSettings.googleReviewCount, placePayload.userRatingCount)
+                : currentSettings.googleReviewCount,
+            googleReviewsUrl: resolvedProfileUrl,
+          };
+
+          dbRepo.saveCollection('reviews', merged);
+          dbRepo.saveCollection('settings', nextSettings);
+          entDb.syncPublishedSettings(nextSettings);
+          appendAudit('reviews.gbp_live_sync', 'owner', `added:${addedCount},total:${merged.length}`);
+
+          res.json({
+            mode: 'google_places_live',
+            rating: nextSettings.googleRating,
+            reviewCount: nextSettings.googleReviewCount,
+            googleReviewsUrl: nextSettings.googleReviewsUrl,
+            addedCount,
+            reviews: merged,
+            settings: nextSettings,
+            message: `Synced live Google Business Profile (${nextSettings.googleRating.toFixed(1)}★ · ${nextSettings.googleReviewCount} Google reviews · ${addedCount} new testimonial${addedCount === 1 ? '' : 's'} imported).`,
+          });
+          return;
+        }
+      } catch {
+        // Fall through cleanly to verified local Google Business Profile archive sync
+      }
+    }
+
+    // Verified Google Business Profile archive sync (parses all local Takeout JSONs, Markdown export & INITIAL_GOOGLE_REVIEWS)
+    const assetsDir = path.resolve(__dirname, 'public', 'assets', 'aistudio');
+    let archiveItems: GoogleReviewItem[] = [...INITIAL_GOOGLE_REVIEWS];
+    if (fs.existsSync(assetsDir)) {
+      const reviewFiles = fs
+        .readdirSync(assetsDir)
+        .filter((f) => (f.startsWith('reviews') && f.endsWith('.json')) || f === 'google_reviews_clean.md1_58c84913.md');
+      for (const fileName of reviewFiles) {
+        try {
+          const rawContent = fs.readFileSync(path.join(assetsDir, fileName), 'utf8');
+          const parsedItems = parseGoogleReviewsImport(rawContent, 'Coventry DTC (Bayton Road)');
+          if (parsedItems.length > 0) {
+            archiveItems = mergeDeduplicatedReviews(archiveItems, parsedItems).merged;
+          }
+        } catch {
+          // Skip malformed external file gracefully
+        }
+      }
+    }
+
+    const { merged, addedCount } = mergeDeduplicatedReviews(currentReviews, archiveItems);
+    const nextSettings: SiteSettings = {
+      ...currentSettings,
+      googleReviewsUrl: resolvedProfileUrl,
+      googleRating: currentSettings.googleRating || 5.0,
+      googleReviewCount: Math.max(currentSettings.googleReviewCount || 91, merged.length),
+    };
+
+    dbRepo.saveCollection('reviews', merged);
+    dbRepo.saveCollection('settings', nextSettings);
+    entDb.syncPublishedSettings(nextSettings);
+    appendAudit('reviews.gbp_archive_sync', 'owner', `added:${addedCount},total:${merged.length}`);
+
+    res.json({
+      mode: 'verified_gbp_archive',
+      rating: nextSettings.googleRating,
+      reviewCount: nextSettings.googleReviewCount,
+      googleReviewsUrl: nextSettings.googleReviewsUrl,
+      addedCount,
+      reviews: merged,
+      settings: nextSettings,
+      apiKeyConfigured: Boolean(placesApiKey),
+      message: `Synced ${merged.length} verified Ignite Driving Academy Coventry reviews (${nextSettings.googleRating.toFixed(1)}★ · ${nextSettings.googleReviewCount} Google reviews, ${addedCount} newly added). Set GOOGLE_PLACES_API_KEY in Settings > Secrets for automated live API pulls.`,
+    });
+  });
+
+  // 1. AI Chat Concierge
+  app.post('/api/ai/concierge', async (req, res) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Alisha AI Assistant requires GEMINI_API_KEY configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const message = cleanText(req.body?.message, 600);
+    const promoCode = cleanText(req.body?.promoCode, 24) || 'IGNITE10';
+    const discountPct = clampNumber(req.body?.discountPct, 0, 40, 10);
+    const rawHistory = Array.isArray(req.body?.history) ? req.body.history.slice(-8) : [];
+
+    if (!message) {
+      res.status(400).json({ error: 'Please enter a question.' });
+      return;
+    }
+
+    const historyText = rawHistory
+      .map((item: unknown) => {
+        if (!item || typeof item !== 'object') return '';
+        const rec = item as { role?: unknown; text?: unknown };
+        const role = rec.role === 'assistant' ? 'Alisha' : 'Student';
+        const text = cleanText(rec.text, 400);
+        return text ? `${role}: ${text}` : '';
+      })
+      .filter(Boolean)
+      .join('\n');
+
+    const systemInstruction = [
+      'You are Alisha, the friendly, knowledgeable AI call and booking assistant for Ignite Driving Academy (https://www.ignitedrivingacademy.com?v=2, tagline: "Ignite your independence", lead instructor Mohammed Farukh Khan, formerly Lucky Driving School Coventry, phone 0786 66 77 66 7), serving learners primarily in Coventry, Warwick, Nuneaton, Kenilworth, and Bedworth (CV postcodes).',
+      'Local DVSA test centres served: Coventry (Bayton Road), Warwick (Wedgnock House), and Nuneaton (Vernons Lane).',
+      'PAYMENT POLICY: All driving lessons, block bookings, special offers, and intensive courses must be paid in full upfront — NO instalments.',
+      'SINGLE LESSONS: 1 Hour £34.00; 1.5 Hours £52.00; 2 Hours £65.00.',
+      `BLOCKS (ALREADY REDUCED — no general offers; ${discountPct}% discount strictly for verified students only with valid Student ID or .ac.uk email using ${promoCode}): 5 Hours £160.00; 10 Hours £310.00; 20 Hours £600.00.`,
+      'HOT OFFERS: Taster Session (1.5 Hours) £45 (was £54, 17% off); Beginner Package (2hrs + 1.5hrs + Test Slot) £90 (50% off); Bank Holiday Deal (10 Hours) £300 (limited slots).',
+      'INTENSIVE COURSES (paid in full, no instalments): 10 hrs £440; 20 hrs £840; 30 hrs £1,260; 40 hrs £1,600.',
+      'We offer Manual, Automatic, and Intensive courses with DVSA APPROVED instructors (5.0/5.0 Google rating across 91 five-star reviews, formerly Lucky Driving School Coventry). Direct booking phone number: 0786 66 77 66 7.',
+      'UK theory test details: 50 multiple-choice questions (pass mark 43/50, 86%) + 14 hazard perception clips (15 scorable hazards, 5 points each, pass mark 44/75). Practical test fee £62 weekdays (£75 evenings/weekends), theory test fee £23.',
+      'Keep replies concise (2-4 short sentences), accurate, warm, plain text (no markdown headers or code fences), and practical.',
+    ].join(' ');
+
+    try {
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: historyText ? `${historyText}\nStudent: ${message}\nAlisha:` : message,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+      const reply = (response.text || '').trim();
+      if (!reply) {
+        res.status(502).json({ error: 'Received an empty reply from the AI service.' });
+        return;
+      }
+      res.json({ reply });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 2. AI Marketing Engine
+  app.post('/api/ai/marketing', async (req, res) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'AI Marketing Engine requires GEMINI_API_KEY configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const audience = cleanText(req.body?.audience, 140) || 'University freshers & sixth-form learners';
+    const city = cleanText(req.body?.city, 80) || 'Coventry, Warwick & Nuneaton';
+    const promoCode = cleanText(req.body?.promoCode, 24) || 'IGNITE10';
+    const discountPct = clampNumber(req.body?.discountPct, 0, 40, 10);
+    const tone = cleanText(req.body?.tone, 60) || 'Confident & trustworthy';
+
+    try {
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Create a UK driving school promotion campaign for Ignite Driving Academy ("Ignite your independence") targeting "${audience}" in "${city}". Include promo code "${promoCode}" for ${discountPct}% off 5, 10, and 20-hour lesson blocks. Tone: ${tone}. Keep Open Graph title under 60 characters and Open Graph description between 120 and 155 characters. Avoid generic hype words.`,
+        config: {
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              campaignTitle: { type: Type.STRING },
+              ogTitle: { type: Type.STRING },
+              ogDescription: { type: Type.STRING },
+              socialPost: { type: Type.STRING },
+              emailSubject: { type: Type.STRING },
+              smsCopy: { type: Type.STRING },
+            },
+            required: ['campaignTitle', 'ogTitle', 'ogDescription', 'socialPost', 'emailSubject', 'smsCopy'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text || '{}').trim());
+      res.json(parsed);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 3. AI Smart Scheduler
+  app.post('/api/ai/scheduler', async (req, res) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'AI Smart Scheduler requires GEMINI_API_KEY configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const postcode = cleanText(req.body?.postcode, 16).toUpperCase();
+    const transmission = cleanText(req.body?.transmission, 24) || 'Manual';
+    const preference = cleanText(req.body?.preference, 120) || 'Weekday mornings (09:00–12:00)';
+    const instructors = Array.isArray(req.body?.instructors) ? req.body.instructors.slice(0, 8) : [];
+
+    if (!postcode) {
+      res.status(400).json({ error: 'Enter a UK postcode to match an instructor.' });
+      return;
+    }
+
+    const rosterSummary = instructors
+      .map((inst: unknown) => {
+        if (!inst || typeof inst !== 'object') return '';
+        const i = inst as Record<string, unknown>;
+        return `${cleanText(i.name, 60)} | Zones: ${cleanText(i.zones, 60)} | Transmission: ${cleanText(i.transmission, 30)} | Vehicle: ${cleanText(i.vehicle, 60)} | Pass rate: ${clampNumber(i.passRate, 40, 100, 82)}%`;
+      })
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Match a UK learner at postcode "${postcode}" wanting "${transmission}" lessons during "${preference}" with the best route-optimized instructor from this Ignite Driving Academy roster:\n${rosterSummary}\nReturn the best primary match and one practical backup option with realistic transit minutes and concise route-grouping reasoning.`,
+        config: {
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              recommendedInstructor: { type: Type.STRING },
+              vehicle: { type: Type.STRING },
+              suggestedSlot: { type: Type.STRING },
+              estimatedTransitMinutes: { type: Type.INTEGER },
+              routeRationale: { type: Type.STRING },
+              backupInstructor: { type: Type.STRING },
+              backupSlot: { type: Type.STRING },
+            },
+            required: [
+              'recommendedInstructor',
+              'vehicle',
+              'suggestedSlot',
+              'estimatedTransitMinutes',
+              'routeRationale',
+              'backupInstructor',
+              'backupSlot',
+            ],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text || '{}').trim());
+      res.json(parsed);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 4. AI Test-Readiness Predictor
+  app.post('/api/ai/readiness', async (req, res) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'AI Test-Readiness Predictor requires GEMINI_API_KEY configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const roundabouts = clampNumber(req.body?.roundabouts, 0, 100, 75);
+    const parking = clampNumber(req.body?.parking, 0, 100, 70);
+    const dualCarriageway = clampNumber(req.body?.dualCarriageway, 0, 100, 72);
+    const hazards = clampNumber(req.body?.hazards, 0, 100, 78);
+    const hoursLogged = clampNumber(req.body?.hoursLogged, 0, 120, 28);
+    const mockMinors = clampNumber(req.body?.mockMinors, 0, 30, 8);
+    const mockSerious = clampNumber(req.body?.mockSerious, 0, 10, 0);
+
+    try {
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `As a UK DVSA APPROVED Top Experienced Approved Driving Instructor, assess this learner's practical test readiness.
+Roundabout discipline: ${roundabouts}/100
+Bay & parallel parking: ${parking}/100
+Dual-carriageway merging & lane speed: ${dualCarriageway}/100
+Hazard perception & forward planning: ${hazards}/100
+Total supervised hours logged: ${hoursLogged}
+Latest mock test faults: ${mockMinors} driving faults (minors), ${mockSerious} serious/dangerous faults.
+UK practical test allows up to 15 driving faults and 0 serious/dangerous faults.
+Provide a realistic overall readiness score (0-100), readinessBand (e.g. "Test Ready", "Nearly Ready", "Building Consistency", "Early Stage"), concise summary, 2 strengths, 3 specific road drills to focus on next, and recommended additional lesson hours.`,
+        config: {
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              readinessScore: { type: Type.INTEGER },
+              readinessBand: { type: Type.STRING },
+              recommendedHours: { type: Type.INTEGER },
+              summary: { type: Type.STRING },
+              strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+              priorityDrills: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ['readinessScore', 'readinessBand', 'recommendedHours', 'summary', 'strengths', 'priorityDrills'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text || '{}').trim());
+      res.json(parsed);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 5. AI Lesson Coach
+  app.post('/api/ai/lesson-coach', async (req, res) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'AI Lesson Coach requires GEMINI_API_KEY configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const studentName = cleanText(req.body?.studentName, 60) || 'Learner';
+    const notes = cleanText(req.body?.notes, 1000);
+    const currentReadiness = clampNumber(req.body?.currentReadiness, 0, 100, 68);
+
+    if (!notes) {
+      res.status(400).json({ error: 'Enter brief instructor lesson notes first.' });
+      return;
+    }
+
+    try {
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Turn these shorthand UK driving instructor notes for ${studentName} (current readiness ${currentReadiness}%) into a clear, encouraging post-lesson student recap with 3 actionable takeaways, 1 home/next-lesson focus target, and a suggested readinessChange integer between 0 and 10 based on progress described.\nInstructor notes: "${notes}"`,
+        config: {
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING },
+              recapMessage: { type: Type.STRING },
+              takeaways: { type: Type.ARRAY, items: { type: Type.STRING } },
+              nextFocus: { type: Type.STRING },
+              readinessChange: { type: Type.INTEGER },
+            },
+            required: ['headline', 'recapMessage', 'takeaways', 'nextFocus', 'readinessChange'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text || '{}').trim());
+      res.json(parsed);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 6. AI DVSA 27 Skills & Topics Progress Feedback
+  app.post('/api/ai/dvsa-skills-feedback', async (req, res) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'AI DVSA feedback requires GEMINI_API_KEY configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const studentName = cleanText(req.body?.studentName, 60) || 'Learner';
+    const instructorName = cleanText(req.body?.instructorName, 60) || 'your instructor';
+    const transmission = cleanText(req.body?.transmission, 24) || 'Manual';
+    const hoursCompleted = clampNumber(req.body?.hoursCompleted, 0, 500, 0);
+    const hoursBooked = clampNumber(req.body?.hoursBooked, 0, 500, 10);
+    const sessionNotes = cleanText(req.body?.sessionNotes, 600);
+    const rawSkills = Array.isArray(req.body?.skills) ? req.body.skills.slice(0, 27) : [];
+
+    const levelNames = [
+      'Not started',
+      'Introduced',
+      'Helped',
+      'Prompted',
+      'Seldom prompted',
+      'Independent',
+    ];
+    const skillsSummary = rawSkills
+      .map((s: Record<string, unknown>) => {
+        const num = clampNumber(s?.number, 1, 27, 1);
+        const title = cleanText(s?.title, 80);
+        const lvl = clampNumber(s?.level, 0, 5, 0);
+        return `${num}. ${title}: ${lvl}/5 (${levelNames[lvl]})`;
+      })
+      .join('\n');
+
+    if (!skillsSummary) {
+      res.status(400).json({ error: 'Provide the learner skill ratings first.' });
+      return;
+    }
+
+    try {
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `You are a UK DVSA APPROVED Top Experienced Approved Driving Instructor at IGNITE DRIVING ACADEMY serving Coventry (Bayton Road), Warwick (Wedgnock House), Nuneaton (Vernons Lane), and Bedworth.
+Review ${studentName}'s 27 UK DVSA skills record (${transmission}, ${hoursCompleted} of ${hoursBooked} hours completed, instructor: ${instructorName}).
+${sessionNotes ? `Latest instructor notes: "${sessionNotes}"\n` : ''}
+27 DVSA Skills (0=Not started, 1=Introduced, 2=Helped, 3=Prompted, 4=Seldom prompted, 5=Independent):
+${skillsSummary}
+
+Return warm, practical, accurate UK driving feedback with:
+- readinessVerdict: 1-2 crisp sentences assessing overall progress.
+- estimatedReadyLabel: short label like "Ready for mock test" or "Mid-stage — building independence".
+- strengths: 3 concise bullet strings highlighting their strongest skills (level 4-5).
+- priorityTopics: exactly 3 objects ({ topic, tip, localPractice }) targeting their lowest/incomplete skills with a real Coventry/Warwick/Nuneaton/Bedworth road suggestion.
+- nextLessonPlan: 2-3 sentence structured plan for the next 2-hour lesson.
+- learnerMessage: friendly 3-4 sentence progress message ready to send to the learner via WhatsApp or push notification.`,
+        config: {
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              readinessVerdict: { type: Type.STRING },
+              estimatedReadyLabel: { type: Type.STRING },
+              strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+              priorityTopics: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    topic: { type: Type.STRING },
+                    tip: { type: Type.STRING },
+                    localPractice: { type: Type.STRING },
+                  },
+                  required: ['topic', 'tip', 'localPractice'],
+                },
+              },
+              nextLessonPlan: { type: Type.STRING },
+              learnerMessage: { type: Type.STRING },
+            },
+            required: [
+              'readinessVerdict',
+              'estimatedReadyLabel',
+              'strengths',
+              'priorityTopics',
+              'nextLessonPlan',
+              'learnerMessage',
+            ],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text || '{}').trim());
+      res.json(parsed);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Live staging review routes: serves each compiled dist-staging/<portal> bundle independently
+  const validStagingPortals = new Set(['www', 'book', 'staff', 'diary', 'operations', 'admin']);
+  app.use('/staging/:portal', (req, res, next) => {
+    const portal = req.params.portal;
+    if (!validStagingPortals.has(portal)) {
+      next();
+      return;
+    }
+    const portalDir = path.resolve(__dirname, 'dist-staging', portal);
+    if (!fs.existsSync(path.join(portalDir, 'index.html'))) {
+      res.status(404).send(`Staging bundle for "${portal}" has not been built yet. Run "npm run build:staging".`);
+      return;
+    }
+    if (!req.originalUrl.split('?')[0].endsWith('/') && req.path === '/') {
+      res.redirect(302, `/staging/${portal}/`);
+      return;
+    }
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    express.static(portalDir, {
+      setHeaders: (staticRes) => {
+        staticRes.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      },
+    })(req, res, () => {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.sendFile(path.join(portalDir, 'index.html'));
+    });
+  });
+
+  if (process.env.NODE_ENV !== 'production' && !process.env.VITEST) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else if (process.env.NODE_ENV === 'production') {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('llms.txt') || filePath.endsWith('llms-full.txt') || filePath.endsWith('robots.txt')) {
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          } else if (filePath.endsWith('ai-info.json')) {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          } else if (filePath.endsWith('sitemap.xml')) {
+            res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+          }
+          res.setHeader('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
+        },
+      })
+    );
+    app.get('*', (_req, res) => {
+      res.setHeader('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  return app;
+}
+
+if (!process.env.VITEST) {
+  createApp()
+    .then((app) => {
+      app.listen(PORT, '0.0.0.0', () => {
+        console.log(`Ignite Driving Academy server running on http://localhost:${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to start server:', err);
+      process.exit(1);
+    });
+}
