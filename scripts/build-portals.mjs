@@ -78,7 +78,7 @@ function buildHtaccess(noindex, portalTarget) {
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(self), payment=()"${robotsHeader}
-  Header always set Content-Security-Policy "default-src 'self'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; script-src 'self' https://www.googletagmanager.com; connect-src 'self' ${apiOrigin} ${supabaseOrigin} https://www.ignitedrivingacademy.com https://www.google-analytics.com https://region1.google-analytics.com;"
+  Header always set Content-Security-Policy "default-src 'self'; frame-src 'self' https://maps.google.com https://www.google.com https://www.openstreetmap.org; img-src 'self' https: data: blob:; media-src 'self' https: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; script-src 'self' https://www.googletagmanager.com; connect-src 'self' ${apiOrigin} ${supabaseOrigin} https://www.ignitedrivingacademy.com https://www.google-analytics.com https://region1.google-analytics.com;"
 </IfModule>
 
 <IfModule mod_deflate.c>

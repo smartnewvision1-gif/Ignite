@@ -778,5 +778,25 @@ describe('Express central backend enterprise integration suite', () => {
     expect(syncData.reviews.length).toBe(91);
     expect(syncData.addedCount).toBe(0);
   });
+
+  it('serves SEO-safe HTTP 503 Coming Soon page on public routes when MAINTENANCE_MODE=true while keeping /api/health open', async () => {
+    const prev = process.env.MAINTENANCE_MODE;
+    process.env.MAINTENANCE_MODE = 'true';
+    try {
+      const publicRes = await fetch(`${baseUrl}/`);
+      expect(publicRes.status).toBe(503);
+      expect(publicRes.headers.get('retry-after')).toBe('86400');
+      expect(publicRes.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      const html = await publicRes.text();
+      expect(html).toContain('Coming Soon');
+      expect(html).toContain('Ignite Driving Academy');
+
+      const healthRes = await fetch(`${baseUrl}/api/health`);
+      expect(healthRes.status).toBe(200);
+    } finally {
+      if (prev === undefined) delete process.env.MAINTENANCE_MODE;
+      else process.env.MAINTENANCE_MODE = prev;
+    }
+  });
 });
 

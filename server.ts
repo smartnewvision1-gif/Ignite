@@ -363,6 +363,8 @@ const settingsWorkspaceSchema = z.object({
   showExaminerSheet: z.boolean().optional(),
   showPracticalTestGuide: z.boolean().optional(),
   showFaqSection: z.boolean().optional(),
+  maintenanceMode: z.boolean().optional(),
+  maintenanceMessage: z.string().max(400).optional(),
   defaultHourlyRate: z.number().min(1).max(500),
   mockTestIntervalDays: z.number().int().min(1).max(90),
   canonicalUrl: z.string().max(300),
@@ -899,6 +901,100 @@ export async function createApp() {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
     }
     next();
+  });
+
+  // Optional SEO-safe Maintenance / Coming Soon gate (set MAINTENANCE_MODE=true in Hostinger env vars + Restart)
+  const escapeHtml = (input: string) =>
+    input
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const isMaintenanceEnvEnabled = () => {
+    const flag = (process.env.MAINTENANCE_MODE || '').trim().toLowerCase();
+    return flag === 'true' || flag === '1' || flag === 'yes' || flag === 'on';
+  };
+
+  app.use((req, res, next) => {
+    if (!isMaintenanceEnvEnabled()) {
+      next();
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next();
+      return;
+    }
+    const reqPath = (req.path || '/').toLowerCase();
+    if (
+      reqPath.startsWith('/api/') ||
+      reqPath.startsWith('/assets/') ||
+      reqPath.startsWith('/src/') ||
+      reqPath.startsWith('/@') ||
+      reqPath.startsWith('/node_modules/') ||
+      reqPath.startsWith('/staging') ||
+      reqPath === '/access/ignite-owner-7m4x9k' ||
+      reqPath === '/access/ignite-staff-3p8w2q' ||
+      /\.(png|jpg|jpeg|webp|gif|svg|ico|css|js|mjs|map|woff|woff2|ttf|json|txt|xml)$/i.test(reqPath)
+    ) {
+      next();
+      return;
+    }
+    const currentSettings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const phone = currentSettings.phoneNumber || '0786 66 77 66 7';
+    const phoneDigits = phone.replace(/\s+/g, '');
+    const waDigits = phoneDigits.startsWith('0')
+      ? `44${phoneDigits.slice(1)}`
+      : phoneDigits.replace(/^\+/, '');
+    const customMsg =
+      process.env.MAINTENANCE_MESSAGE?.trim() ||
+      currentSettings.maintenanceMessage?.trim() ||
+      "We're currently updating our website and booking subdomains to bring you an even smoother experience. Driving lessons in Coventry, Warwick, Nuneaton & Bedworth continue as normal.";
+
+    res.status(503);
+    res.setHeader('Retry-After', '86400');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Coming Soon — Ignite Driving Academy Coventry</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:radial-gradient(circle at top right,rgba(242,193,68,.18),transparent 48%),radial-gradient(circle at bottom left,rgba(27,67,184,.35),transparent 52%),#061133;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+    .card{width:100%;max-width:640px;background:rgba(10,27,77,.86);border:1px solid rgba(242,193,68,.35);border-radius:24px;padding:36px 28px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+    .logo{height:58px;width:auto;border-radius:12px;background:rgba(255,255,255,.96);padding:6px 12px;margin-bottom:20px}
+    .badge{display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(242,193,68,.16);border:1px solid rgba(242,193,68,.42);color:#fae392;font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin-bottom:16px}
+    h1{margin:0 0 12px;font-size:clamp(28px,5vw,38px);line-height:1.15;font-weight:800}
+    p{margin:0 auto 24px;max-width:520px;color:#dbe4f3;font-size:16px;line-height:1.6}
+    .actions{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+    a.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:12px 22px;border-radius:12px;font-weight:700;font-size:15px;text-decoration:none}
+    .call{background:#f2c144;color:#061133}
+    .wa{background:#059669;color:#fff}
+    .foot{margin-top:24px;padding-top:16px;border-top:1px solid rgba(255,255,255,.12);font-size:13px;color:#cbd5e1}
+    .copy{margin-top:18px;font-size:12px;color:#94a3b8}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img class="logo" src="/assets/aistudio/image_ac18af03.png" alt="Ignite Driving Academy" />
+    <div><span class="badge">Coming Soon &middot; Updating Website</span></div>
+    <h1>We'll be back online shortly.</h1>
+    <p>${escapeHtml(customMsg)}</p>
+    <div class="actions">
+      <a class="btn call" href="tel:${escapeHtml(phoneDigits)}">Call ${escapeHtml(phone)}</a>
+      <a class="btn wa" href="https://wa.me/${escapeHtml(waDigits)}" target="_blank" rel="noopener noreferrer">WhatsApp Us</a>
+    </div>
+    <div class="foot">DVSA Approved Driving Instructor (ADI) &middot; Coventry CV1&ndash;CV6 &middot; Warwick &middot; Nuneaton</div>
+  </main>
+  <div class="copy">&copy; ${new Date().getFullYear()} Ignite Driving Academy &middot; Coventry</div>
+</body>
+</html>`);
   });
 
   // Strict CORS allow-list and no-store cache protection on all /api routes (no wildcard *)

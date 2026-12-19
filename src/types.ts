@@ -266,6 +266,8 @@ export interface SiteSettings {
   showExaminerSheet: boolean;
   showPracticalTestGuide?: boolean;
   showFaqSection: boolean;
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string;
   defaultHourlyRate: number;
   mockTestIntervalDays: number;
   canonicalUrl: string;

@@ -886,6 +886,13 @@ export function AdminSecurityCenter({
                         onToggle: () =>
                           onUpdateSettings({ showFaqSection: settings.showFaqSection === false }),
                       },
+                      {
+                        label: 'Maintenance / Coming Soon Mode (Pause Public Site)',
+                        hint: 'Shows a branded "Coming Soon" page to public visitors while you update subdomains & content. You can still preview & edit while unlocked.',
+                        checked: settings.maintenanceMode === true,
+                        onToggle: () =>
+                          onUpdateSettings({ maintenanceMode: settings.maintenanceMode !== true }),
+                      },
                     ].map((row) => (
                       <div
                         key={row.label}

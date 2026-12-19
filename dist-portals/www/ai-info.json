@@ -9,7 +9,7 @@
     "displayPhone": "0786 66 77 66 7",
     "leadInstructor": {
       "name": "Mohammed Farukh Khan",
-      "credential": "DVSA APPROVED Top Experienced Approved Driving Instructor"
+      "credential": "DVSA Approved Driving Instructor (ADI)"
     },
     "rating": {
       "value": 5.0,
@@ -34,25 +34,40 @@
         "note": "Start in Coventry; practice and driving test trips only."
       }
     ],
-    "localTestCentre": "Coventry DTC (Bayton Road)"
+    "localTestCentre": "Coventry DTC (Bayton Road, CV7 9EJ)",
+    "coventryTwoHourRecommendedAreas": [
+      "Binley",
+      "Earlsdon",
+      "Coventry City Centre",
+      "Chapelfields",
+      "Stoke Aldermoor",
+      "Allesley",
+      "Bedworth",
+      "Warwick University",
+      "Tile Hill",
+      "Eastern Green",
+      "Walsgrave",
+      "Willenhall"
+    ]
   },
   "teachingMethod": {
-    "pillars": ["Client-Centered Coaching", "Structured Lessons"],
+    "pillars": ["Client Centered Coaching", "Skills for Life", "Structured Lessons"],
     "syllabus": "UK DVSA 27-Skill Ready to Pass? Framework",
-    "transmissions": ["Manual", "Automatic"],
+    "transmissions": ["Manual", "Intensive"],
     "recommendedBookingDurationHours": 2
   },
   "pricingGBP": {
     "paymentPolicy": "All lessons, blocks, offers, and intensive courses must be paid in full upfront — no instalments. Credit card charges may apply.",
     "singleLessons": [
       { "name": "1-Hour Single Lesson", "hours": 1, "price": 34 },
-      { "name": "1.5-Hour Single Lesson", "hours": 1.5, "price": 51, "was": 54 },
+      { "name": "1.5-Hour Single Lesson", "hours": 1.5, "price": 52 },
       { "name": "2-Hour Single Lesson (Recommended)", "hours": 2, "price": 65, "was": 68 }
     ],
+    "blockBookingsPolicy": "Best value per hour — Save £3/hr vs single lessons (10 hrs) and Save £4/hr vs single lessons (20 hrs). Promotional 10% student offer is optional and controlled via the Website Editor.",
     "blockBookings": [
-      { "name": "5-Hour Block", "hours": 5, "price": 160, "was": 180, "studentCode10PctOff": 144 },
-      { "name": "10-Hour Block", "hours": 10, "price": 310, "was": 340, "studentCode10PctOff": 279 },
-      { "name": "20-Hour Block", "hours": 20, "price": 600, "was": 680, "studentCode10PctOff": 540 }
+      { "name": "5-Hour Block", "hours": 5, "price": 160 },
+      { "name": "10-Hour Block", "hours": 10, "price": 310, "saving": "Save £3/hr vs single lessons" },
+      { "name": "20-Hour Block", "hours": 20, "price": 600, "saving": "Save £4/hr vs single lessons" }
     ],
     "hotOffers": [
       { "name": "Taster Session (1.5 Hours)", "hours": 1.5, "price": 45, "was": 54 },
@@ -74,8 +89,8 @@
     "refundWindowDays": 14,
     "refundSummary": "Full refund within 14 days of purchase on unused driving lessons or eligible packages, subject to terms and statutory consumer rights. Ignite Driving Academy is the contracting supplier responsible for advance payments and refunds.",
     "cancellationNoticeHours": 24,
-    "notice24PlusHours": "No cancellation fee; choose refund or lesson credit.",
-    "under24HoursOrNoShow": "Charge up to full lesson fee reflecting justified loss (factoring replacement bookings or cost savings). Absent 15 minutes from pickup counts as a missed lesson. Genuine emergencies may be waived.",
+    "notice24PlusHours": "Free cancellation 24+ hrs before — full refund or free reschedule.",
+    "under24HoursOrNoShow": "Late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund. Absent 15 minutes from pickup counts as a missed lesson. Genuine emergencies may be waived.",
     "fitnessAndEligibility": "Instructors may refuse or end a lesson if learner fails driving entitlement, eyesight (20m number plate), safe footwear, or fitness-to-drive standards."
   },
   "resources": {

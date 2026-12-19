@@ -58,6 +58,7 @@ import { CustomerBookingPortal } from './components/CustomerBookingPortal';
 import { InstructorStaffPortal } from './components/InstructorStaffPortal';
 import { StagingReviewPortal } from './components/StagingReviewPortal';
 import { PortalErrorBoundary } from './components/PortalErrorBoundary';
+import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { CheckoutModal } from './components/CheckoutModal';
 import { AiConciergeDrawer } from './components/AiConciergeDrawer';
 import { NotificationCenter } from './components/NotificationCenter';
@@ -151,6 +152,8 @@ function normalizeSettings(raw: Partial<SiteSettings> | undefined): SiteSettings
     showExaminerSheet: raw?.showExaminerSheet ?? INITIAL_SITE_SETTINGS.showExaminerSheet,
     showPracticalTestGuide: raw?.showPracticalTestGuide ?? INITIAL_SITE_SETTINGS.showPracticalTestGuide,
     showFaqSection: raw?.showFaqSection ?? INITIAL_SITE_SETTINGS.showFaqSection,
+    maintenanceMode: raw?.maintenanceMode ?? INITIAL_SITE_SETTINGS.maintenanceMode,
+    maintenanceMessage: raw?.maintenanceMessage ?? INITIAL_SITE_SETTINGS.maintenanceMessage,
     googleReviewsUrl: upgradeGoogleUrl(raw?.googleReviewsUrl),
     heroSubheadline: upgradeCopy(raw?.heroSubheadline, INITIAL_SITE_SETTINGS.heroSubheadline),
     seoDescription: upgradeCopy(raw?.seoDescription, INITIAL_SITE_SETTINGS.seoDescription),
@@ -1093,8 +1096,25 @@ export default function App() {
         </div>
       )}
 
-      {effectiveView === 'public' && (
-        <PublicWebsite
+      {effectiveView === 'public' && settings.maintenanceMode === true && !staffUnlocked ? (
+        <MaintenanceScreen settings={settings} />
+      ) : effectiveView === 'public' && (
+        <>
+          {settings.maintenanceMode === true && staffUnlocked && (
+            <div className="bg-[#F2C144] text-[#061133] px-4 py-2.5 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-center gap-3 border-b border-[#d4a52b]">
+              <span>
+                Coming Soon / Maintenance Mode is <strong>ON</strong> — public visitors see the Coming Soon screen.
+              </span>
+              <button
+                type="button"
+                onClick={() => handleUpdateSettings({ maintenanceMode: false })}
+                className="px-3 py-1 rounded-lg bg-[#061133] text-white hover:bg-[#102568] transition-colors"
+              >
+                Go Live Now
+              </button>
+            </div>
+          )}
+          <PublicWebsite
           settings={settings}
           instructors={instructors}
           reviews={reviews}
@@ -1138,6 +1158,7 @@ export default function App() {
           }}
           onOpenCustomerPortal={() => navigateTo('book')}
         />
+        </>
       )}
 
       {effectiveView === 'book' && (

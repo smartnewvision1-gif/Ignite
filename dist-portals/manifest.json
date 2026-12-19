@@ -1,0 +1,78 @@
+{
+  "stage": "production",
+  "generatedAt": "2026-12-18T23:13:46.870Z",
+  "portals": [
+    {
+      "target": "www",
+      "stage": "production",
+      "origin": "https://www.ignitedrivingacademy.com",
+      "prodOrigin": "https://www.ignitedrivingacademy.com",
+      "noindex": false,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 131469328,
+      "builtAt": "2026-12-18T23:13:39.564Z"
+    },
+    {
+      "target": "book",
+      "stage": "production",
+      "origin": "https://book.ignitedrivingacademy.com",
+      "prodOrigin": "https://book.ignitedrivingacademy.com",
+      "noindex": false,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 131450307,
+      "builtAt": "2026-12-18T23:13:41.009Z"
+    },
+    {
+      "target": "staff",
+      "stage": "production",
+      "origin": "https://staff.ignitedrivingacademy.com",
+      "prodOrigin": "https://staff.ignitedrivingacademy.com",
+      "noindex": true,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 131449273,
+      "builtAt": "2026-12-18T23:13:42.431Z"
+    },
+    {
+      "target": "diary",
+      "stage": "production",
+      "origin": "https://diary.ignitedrivingacademy.com",
+      "prodOrigin": "https://diary.ignitedrivingacademy.com",
+      "noindex": true,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 131449254,
+      "builtAt": "2026-12-18T23:13:43.987Z"
+    },
+    {
+      "target": "operations",
+      "stage": "production",
+      "origin": "https://operations.ignitedrivingacademy.com",
+      "prodOrigin": "https://operations.ignitedrivingacademy.com",
+      "noindex": true,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 131449252,
+      "builtAt": "2026-12-18T23:13:45.381Z"
+    },
+    {
+      "target": "admin",
+      "stage": "production",
+      "origin": "https://admin.ignitedrivingacademy.com",
+      "prodOrigin": "https://admin.ignitedrivingacademy.com",
+      "noindex": true,
+      "hasHtaccess": true,
+      "hasIndexHtml": true,
+      "assetBundles": 6,
+      "totalBytes": 131449271,
+      "builtAt": "2026-12-18T23:13:46.870Z"
+    }
+  ]
+}

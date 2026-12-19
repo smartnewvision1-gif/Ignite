@@ -336,6 +336,9 @@ export const INITIAL_SITE_SETTINGS: SiteSettings = {
   showExaminerSheet: true,
   showPracticalTestGuide: true,
   showFaqSection: true,
+  maintenanceMode: false,
+  maintenanceMessage:
+    "We're currently updating our website and booking subdomains to bring you an even smoother experience. Driving lessons in Coventry, Warwick, Nuneaton & Bedworth continue as normal.",
   defaultHourlyRate: 34,
   mockTestIntervalDays: 14,
   canonicalUrl: 'https://www.ignitedrivingacademy.com',
