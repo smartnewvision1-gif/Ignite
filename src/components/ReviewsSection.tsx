@@ -137,7 +137,7 @@ export function ReviewsSection({
               {settings.googleReviewCount} verified 5-star Google reviews for Ignite Driving Academy Coventry.
             </p>
             <p className="text-[13px] text-[#CBD5E1] leading-[1.5]">
-              Independent Coventry business — not associated or affiliated with Ignite Driving School in London or East Sussex.
+              Independent Coventry driving academy.
             </p>
           </div>
 
@@ -273,8 +273,7 @@ export function ReviewsSection({
                   Ignite Driving Academy · {settings.googleReviewCount} Verified Google Reviews
                 </p>
                 <p className="text-[13px] text-[#475569] mt-1.5 leading-[1.5]">
-                  <strong>Independent Business Notice:</strong> Completely independent Coventry academy —{' '}
-                  not associated or affiliated in any way with Ignite Driving School in London or East Sussex.
+                  <strong>Independent Local Academy:</strong> Based exclusively in Coventry (CV1–CV6 pick-up).
                 </p>
               </div>
 

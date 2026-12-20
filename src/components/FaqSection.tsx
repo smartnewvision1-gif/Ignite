@@ -89,8 +89,8 @@ export function FaqSection({
     {
       id: 'faq-instructor',
       category: 'Pick-Up & Lessons',
-      question: 'Who runs Ignite Driving Academy and is it connected to other UK schools?',
-      answer: `Ignite Driving Academy is led independently in Coventry by DVSA Approved Driving Instructor (ADI) ${settings.leadInstructorName} (previously trading as Lucky Driving School Coventry) with ${settings.googleRating.toFixed(1)}★ across ${settings.googleReviewCount} Google reviews. We are completely independent and not associated or affiliated in any way with Ignite Driving School in London or East Sussex. Current focus: ${
+      question: 'Who runs Ignite Driving Academy in Coventry?',
+      answer: `Ignite Driving Academy is led independently in Coventry by DVSA Approved Driving Instructor (ADI) ${settings.leadInstructorName} (previously trading as Lucky Driving School Coventry) with ${settings.googleRating.toFixed(1)}★ across ${settings.googleReviewCount} Google reviews. Current focus: ${
         [
           settings.manualLessonsEnabled ? 'Manual driving lessons' : null,
           settings.intensiveCoursesEnabled ? 'Intensive courses' : null,

@@ -1632,7 +1632,7 @@ export function PublicWebsite({
               IGNITE <span className="gold-text-gradient">DRIVING ACADEMY</span>
             </p>
             <p className="text-base text-slate-300 leading-[1.5]">
-              {settings.leadInstructorName} · Independent Coventry driving academy (previously trading as Lucky Driving School Coventry). Completely independent — not associated or affiliated in any way with Ignite Driving School in London or East Sussex.
+              {settings.leadInstructorName} · Independent Coventry driving academy (previously trading as Lucky Driving School Coventry).
             </p>
             <p className="text-base text-[#FAE392] font-semibold tabular-nums">
               {settings.googleRating.toFixed(1)} ★ Google rating ({settings.googleReviewCount} reviews)

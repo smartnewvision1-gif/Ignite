@@ -15,6 +15,11 @@ import * as entDb from './server/enterpriseDb.ts';
 import { mountEnterpriseRoutes } from './server/enterpriseRoutes.ts';
 import { INITIAL_GOOGLE_REVIEWS, INITIAL_INSTRUCTORS, INITIAL_SITE_SETTINGS } from './src/data/seedData.ts';
 import { mergeDeduplicatedReviews, parseGoogleReviewsImport } from './src/lib/reviewsParser.ts';
+import {
+  AUTOMATION_AGENTS,
+  buildAcademyKnowledgeContext,
+  type AutomationAgentId,
+} from './server/academyKnowledge.ts';
 import type { FinancialEntry, GoogleReviewItem, Instructor, SiteSettings, Student } from './src/types';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -22,6 +27,8 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
+const FAST_AGENT_MODEL = 'gemini-helium';
+const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -34,6 +41,27 @@ function getGeminiClient(): GoogleGenAI | null {
       },
     },
   });
+}
+
+let cachedAudioAi: GoogleGenAI | null = null;
+let cachedAudioAiKey = '';
+
+function getAudioGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  if (!cachedAudioAi || cachedAudioAiKey !== apiKey) {
+    cachedAudioAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+    cachedAudioAiKey = apiKey;
+  }
+  return cachedAudioAi;
 }
 
 function cleanText(value: unknown, maxLen = 400): string {
@@ -74,6 +102,7 @@ function createRateLimiter(windowMs: number, maxRequests: number, label = 'reque
 }
 
 const apiRateLimiter = createRateLimiter(60_000, 60, 'requests');
+const aiAgentRateLimiter = createRateLimiter(60_000, 20, 'AI agent requests');
 const checkoutRateLimiter = createRateLimiter(60_000, 20, 'checkout attempts');
 const enquiryRateLimiter = createRateLimiter(60_000, 15, 'enquiries');
 
@@ -889,7 +918,7 @@ export async function createApp() {
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=()');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(self), payment=()');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
     res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     res.setHeader(
@@ -2083,8 +2112,23 @@ export async function createApp() {
     });
   });
 
-  // 1. AI Chat Concierge
-  app.post('/api/ai/concierge', async (req, res) => {
+  // 1. Alisha — Live Gemini AI Chat Concierge (Interactions API + complete live website knowledge)
+  const conciergeSchema = z
+    .object({
+      message: z.string().trim().min(1, 'Please enter a question.').max(600),
+      history: z
+        .array(
+          z.object({
+            role: z.enum(['user', 'assistant']),
+            text: z.string().max(600),
+          })
+        )
+        .max(12)
+        .optional(),
+    })
+    .strict();
+
+  app.post('/api/ai/concierge', aiAgentRateLimiter, async (req, res) => {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
@@ -2093,55 +2137,250 @@ export async function createApp() {
       return;
     }
 
-    const message = cleanText(req.body?.message, 600);
-    const promoCode = cleanText(req.body?.promoCode, 24) || 'IGNITE10';
-    const discountPct = clampNumber(req.body?.discountPct, 0, 40, 10);
-    const rawHistory = Array.isArray(req.body?.history) ? req.body.history.slice(-8) : [];
+    const parsedBody = conciergeSchema.safeParse({
+      message: typeof req.body?.message === 'string' ? req.body.message : '',
+      history: Array.isArray(req.body?.history)
+        ? req.body.history
+            .slice(-8)
+            .filter((item: unknown) => item && typeof item === 'object')
+            .map((item: { role?: unknown; text?: unknown }) => ({
+              role: item.role === 'assistant' ? 'assistant' : 'user',
+              text: typeof item.text === 'string' ? item.text.slice(0, 600) : '',
+            }))
+        : [],
+    });
 
+    if (!parsedBody.success) {
+      res.status(400).json({ error: parsedBody.error.issues[0]?.message || 'Please enter a question.' });
+      return;
+    }
+
+    const message = cleanText(parsedBody.data.message, 600);
     if (!message) {
       res.status(400).json({ error: 'Please enter a question.' });
       return;
     }
 
-    const historyText = rawHistory
-      .map((item: unknown) => {
-        if (!item || typeof item !== 'object') return '';
-        const rec = item as { role?: unknown; text?: unknown };
-        const role = rec.role === 'assistant' ? 'Alisha' : 'Student';
-        const text = cleanText(rec.text, 400);
-        return text ? `${role}: ${text}` : '';
+    const liveSettings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const knowledge = buildAcademyKnowledgeContext(liveSettings);
+
+    const historyText = (parsedBody.data.history || [])
+      .map((item) => {
+        const text = cleanText(item.text, 500);
+        if (!text) return '';
+        return `${item.role === 'assistant' ? 'Alisha' : 'Visitor'}: ${text}`;
       })
       .filter(Boolean)
       .join('\n');
 
     const systemInstruction = [
-      'You are Alisha, the friendly, knowledgeable AI call and booking assistant for Ignite Driving Academy (https://www.ignitedrivingacademy.com?v=2, tagline: "Ignite your independence", lead instructor Mohammed Farukh Khan, formerly Lucky Driving School Coventry, phone 0786 66 77 66 7), serving learners primarily in Coventry, Warwick, Nuneaton, Kenilworth, and Bedworth (CV postcodes).',
-      'Local DVSA test centres served: Coventry (Bayton Road), Warwick (Wedgnock House), and Nuneaton (Vernons Lane).',
-      'PAYMENT POLICY: All driving lessons, block bookings, special offers, and intensive courses must be paid in full upfront — NO instalments.',
-      'SINGLE LESSONS: 1 Hour £34.00; 1.5 Hours £52.00; 2 Hours £65.00.',
-      `BLOCKS (ALREADY REDUCED — no general offers; ${discountPct}% discount strictly for verified students only with valid Student ID or .ac.uk email using ${promoCode}): 5 Hours £160.00; 10 Hours £310.00; 20 Hours £600.00.`,
-      'HOT OFFERS: Taster Session (1.5 Hours) £45 (was £54, 17% off); Beginner Package (2hrs + 1.5hrs + Test Slot) £90 (50% off); Bank Holiday Deal (10 Hours) £300 (limited slots).',
-      'INTENSIVE COURSES (paid in full, no instalments): 10 hrs £440; 20 hrs £840; 30 hrs £1,260; 40 hrs £1,600.',
-      'We offer Manual, Automatic, and Intensive courses with DVSA APPROVED instructors (5.0/5.0 Google rating across 91 five-star reviews, formerly Lucky Driving School Coventry). Direct booking phone number: 0786 66 77 66 7.',
-      'UK theory test details: 50 multiple-choice questions (pass mark 43/50, 86%) + 14 hazard perception clips (15 scorable hazards, 5 points each, pass mark 44/75). Practical test fee £62 weekdays (£75 evenings/weekends), theory test fee £23.',
-      'Keep replies concise (2-4 short sentences), accurate, warm, plain text (no markdown headers or code fences), and practical.',
-    ].join(' ');
+      'You are Alisha, the friendly, knowledgeable, calm AI chatbot and booking assistant for Ignite Driving Academy in Coventry, UK.',
+      'Answer using ONLY the verified website knowledge below. Never invent email addresses, opening hours, instructor diary slots, unverified prices, or inactive discounts.',
+      'Keep replies concise (2–4 clear sentences unless the visitor asks for a full list or Show Me / Tell Me answer), warm, British English, plain text with no markdown headings or code fences.',
+      `Always be accurate about the strict Coventry CV1–CV6 pick-up rule (no pick-up in Warwick, Nuneaton, or Leamington Spa), upfront payment with no instalments, 3-day payment deadline, 14-day refund guarantee, and 24-hour cancellation notice.`,
+      `When a visitor wants to book or needs live diary confirmation, invite them to book online at ${liveSettings.canonicalUrl || 'www.ignitedrivingacademy.com'} or call/WhatsApp ${liveSettings.phoneNumber}.`,
+      knowledge,
+    ].join('\n\n');
 
     try {
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: historyText ? `${historyText}\nStudent: ${message}\nAlisha:` : message,
-        config: {
-          systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
+      const interaction = await ai.interactions.create({
+        model: FAST_AGENT_MODEL,
+        input: historyText ? `${historyText}\nVisitor: ${message}\nAlisha:` : message,
+        system_instruction: systemInstruction,
+        generation_config: { thinking_level: 'low' },
+        store: false,
       });
-      const reply = (response.text || '').trim();
+      const reply = (interaction.output_text || '').trim();
       if (!reply) {
-        res.status(502).json({ error: 'Received an empty reply from the AI service.' });
+        res.status(502).json({ error: 'Received an empty reply from Alisha. Please try again.' });
         return;
       }
-      res.json({ reply });
+      res.json({ reply, model: FAST_AGENT_MODEL });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 1b. Multi-Agent Free AI Automation Suite (8 specialised Gemini agents)
+  const runAutomationAgentSchema = z
+    .object({
+      agentId: z.enum([
+        'customer_service',
+        'voice_call',
+        'marketing',
+        'social_media',
+        'seo_blog',
+        'reviews',
+        'booking_followup',
+        'dvsa_tutor',
+      ]),
+      prompt: z.string().trim().min(3, 'Enter details or a task for the agent.').max(1500),
+      tone: z.string().trim().max(80).optional(),
+      channel: z.string().trim().max(60).optional(),
+    })
+    .strict();
+
+  app.post('/api/ai/agent', aiAgentRateLimiter, async (req, res) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'AI Automation Agents require GEMINI_API_KEY configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const parsed = runAutomationAgentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid agent request.' });
+      return;
+    }
+
+    const agentId = parsed.data.agentId as AutomationAgentId;
+    const config = AUTOMATION_AGENTS[agentId];
+    const prompt = cleanText(parsed.data.prompt, 1500);
+    const tone = cleanText(parsed.data.tone || 'Warm, calm, reassuring British English', 80);
+    const channel = cleanText(parsed.data.channel || 'General', 60);
+
+    const liveSettings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const knowledge = buildAcademyKnowledgeContext(liveSettings);
+
+    const systemInstruction = [
+      config.systemGoal,
+      `Preferred tone: ${tone}. Channel/focus: ${channel}.`,
+      'Ground every fact, price, policy, phone number, postcode, and road detail strictly in the verified Ignite Driving Academy knowledge below. Never invent unverified prices, emails, opening hours, or inactive offers.',
+      `Return valid JSON matching the requested schema:
+- title: concise label for what was generated
+- sectionA: ${config.outputLabelA}
+- sectionB: ${config.outputLabelB}
+- sectionC: ${config.outputLabelC}
+- quickTags: 3–6 short tags, hashtags, or key action bullets`,
+      knowledge,
+    ].join('\n\n');
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: FAST_AGENT_MODEL,
+        input: prompt,
+        system_instruction: systemInstruction,
+        generation_config: { thinking_level: 'low' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              sectionA: { type: 'string' },
+              sectionB: { type: 'string' },
+              sectionC: { type: 'string' },
+              quickTags: {
+                type: 'array',
+                items: { type: 'string' },
+              },
+            },
+            required: ['title', 'sectionA', 'sectionB', 'sectionC', 'quickTags'],
+          },
+        },
+      });
+      const rawJson = (interaction.output_text || '{}').trim();
+      const result = JSON.parse(rawJson) as {
+        title: string;
+        sectionA: string;
+        sectionB: string;
+        sectionC: string;
+        quickTags: string[];
+      };
+      res.json({
+        agentId,
+        roleTitle: config.roleTitle,
+        labelA: config.outputLabelA,
+        labelB: config.outputLabelB,
+        labelC: config.outputLabelC,
+        model: FAST_AGENT_MODEL,
+        ...result,
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 1c. Gemini Natural Voice Synthesis (TTS) for AI Voice Agents & Alisha spoken replies
+  const voiceTtsSchema = z
+    .object({
+      text: z.string().trim().min(2, 'Enter text to speak.').max(1200),
+      voice: z.enum(['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir']).default('Kore'),
+      style: z.string().trim().max(160).optional(),
+    })
+    .strict();
+
+  app.post('/api/ai/voice-tts', aiAgentRateLimiter, async (req, res) => {
+    const audioAi = getAudioGeminiClient();
+    if (!audioAi) {
+      res.status(503).json({
+        error: 'Gemini Voice Agents require GEMINI_API_KEY configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const parsed = voiceTtsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid voice request.' });
+      return;
+    }
+
+    const text = cleanText(parsed.data.text, 1200);
+    if (!text) {
+      res.status(400).json({ error: 'Enter text to speak.' });
+      return;
+    }
+    const voice = parsed.data.voice;
+    const style = cleanText(
+      parsed.data.style || 'Warm, calm, reassuring British English driving academy receptionist',
+      160
+    );
+
+    try {
+      const interaction = await audioAi.interactions.create({
+        model: TTS_MODEL,
+        input: [
+          {
+            type: 'text',
+            text,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style,
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: 'en-GB',
+              voice,
+            },
+          ],
+        },
+        store: false,
+      });
+
+      const audioData = interaction.output_audio?.data;
+      if (!audioData) {
+        res.status(502).json({ error: 'No audio was returned by Gemini Voice. Please try again.' });
+        return;
+      }
+
+      res.json({
+        audioBase64: audioData,
+        mimeType: interaction.output_audio?.mime_type || 'audio/wav',
+        voice,
+        model: TTS_MODEL,
+      });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });

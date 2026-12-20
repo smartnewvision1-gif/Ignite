@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, Loader2, MessageSquare } from 'lucide-react';
 import type { Instructor, SiteSettings, TransmissionType } from '../types';
+import { AiAutomationAgentsPanel } from './AiAutomationAgentsPanel';
+import { AiVoiceAgentsPanel } from './AiVoiceAgentsPanel';
 import { sanitizeInput } from '../lib/sanitize';
 
-type ToolTab = 'marketing' | 'scheduler' | 'readiness' | 'coach';
+type ToolTab = 'agents' | 'voice' | 'marketing' | 'scheduler' | 'readiness' | 'coach';
 
 interface AiToolsHubProps {
   settings: SiteSettings;
@@ -51,6 +53,8 @@ interface CoachResult {
 }
 
 const TOOL_TABS: Array<{ id: ToolTab; label: string }> = [
+  { id: 'agents', label: 'AI Agents Suite (8)' },
+  { id: 'voice', label: 'Voice Agents (4)' },
   { id: 'scheduler', label: 'Smart Scheduler' },
   { id: 'readiness', label: 'Readiness Predictor' },
   { id: 'coach', label: 'Lesson Coach' },
@@ -65,7 +69,7 @@ export function AiToolsHub({
   onOpenConcierge,
   onBookMatch,
 }: AiToolsHubProps) {
-  const [activeTab, setActiveTab] = useState<ToolTab>('scheduler');
+  const [activeTab, setActiveTab] = useState<ToolTab>('agents');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [appliedOg, setAppliedOg] = useState(false);
 
@@ -248,10 +252,10 @@ export function AiToolsHub({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
           <div className="max-w-2xl">
             <p className="text-sm font-medium text-[#1B43B8] mb-2">
-              Five built-in AI tools · Ask Alisha (AI Assistant) &amp; live coaching intelligence
+              Alisha AI Assistant + 8 specialised automation agents &amp; coaching tools
             </p>
             <h2 className="text-3xl md:text-4xl font-bold tracking-tight text-slate-900">
-              Practical coaching and dispatch tools built directly into the academy.
+              Automate customer service, calls, marketing, social media &amp; coaching.
             </h2>
           </div>
           <button
@@ -282,6 +286,10 @@ export function AiToolsHub({
         </div>
 
         <div className="border border-slate-200 rounded-xl bg-[#F7F8FB] p-6 md:p-8 leading-[1.5]">
+          {activeTab === 'agents' && <AiAutomationAgentsPanel />}
+
+          {activeTab === 'voice' && <AiVoiceAgentsPanel settings={settings} />}
+
           {activeTab === 'scheduler' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               <form onSubmit={runScheduler} className="lg:col-span-5 space-y-4">

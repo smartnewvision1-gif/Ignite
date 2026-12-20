@@ -1,5 +1,17 @@
 import { useState, useRef, useEffect } from 'react';
-import { Loader2, MessageSquare, Send, X } from 'lucide-react';
+import {
+  Loader2,
+  MessageCircle,
+  MessageSquare,
+  Mic,
+  MicOff,
+  Phone,
+  RotateCcw,
+  Send,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import type { SiteSettings } from '../types';
 import { sanitizeInput } from '../lib/sanitize';
 
@@ -17,11 +29,22 @@ interface AiConciergeDrawerProps {
   settings: SiteSettings;
 }
 
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
 const QUICK_PROMPTS = [
-  'What are your Coventry & Warwick lesson prices?',
-  'How much are your intensive courses?',
-  'Tell me about the £45 taster & £90 beginner deal',
-  'Can I pay in instalments or in full?',
+  'What are your lesson prices & block deals?',
+  'Do you pick up in my postcode (CV1–CV6)?',
+  'Cancellation, 14-day refund & payment rules?',
+  'Explain the Bayton Road practical test & Show Me / Tell Me',
 ];
 
 export function AiConciergeDrawer({
@@ -31,17 +54,35 @@ export function AiConciergeDrawer({
   onOpen,
   settings,
 }: AiConciergeDrawerProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      text: `Hi! I'm Alisha, your AI assistant at Ignite Driving Academy (with DVSA Approved Driving Instructor (ADI) ${settings.leadInstructorName}, serving Coventry CV1–CV6 pick-up only, Warwick & Nuneaton routes). Ask me about single lessons (£34 / £52 / £65 — 2 hrs recommended), blocks (£160 / £310 / £600 — best value per hour${settings.studentDiscountEnabled ? ` · ${settings.discountPct}% promotional offer for verified students, ID required` : ''}), intensive courses (10–40 hrs), or call ${settings.phoneNumber}.`,
-    },
-  ]);
+  const buildWelcomeMessage = (): ChatMessage => ({
+    id: 'welcome',
+    role: 'assistant',
+    text: `Hi! I'm Alisha, the AI assistant for Ignite Driving Academy in Coventry (led by DVSA Approved Driving Instructor ${settings.leadInstructorName}, ${settings.googleRating.toFixed(1)}★ across ${settings.googleReviewCount} Google reviews). Ask me by typing or tap the mic button to talk!`,
+  });
+
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [buildWelcomeMessage()]);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [voiceMode, setVoiceMode] = useState<'off' | 'browser' | 'gemini'>('off');
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+
   const scrollRef = useRef<HTMLDivElement>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  const phoneDigits = (settings.phoneNumber || '0786 66 77 66 7').replace(/\s+/g, '');
+  const phoneHref = `tel:${phoneDigits}`;
+  const whatsappUrl = settings.socialLinks?.whatsapp || 'https://wa.me/447866677667';
+
+  const speechSupported =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition ||
+        (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition
+    );
 
   useEffect(() => {
     if (open && scrollRef.current) {
@@ -49,12 +90,90 @@ export function AiConciergeDrawer({
     }
   }, [open, messages, loading]);
 
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
   if (hidden) return null;
+
+  function stopSpeaking() {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeaking(false);
+  }
+
+  function resetChat() {
+    stopSpeaking();
+    setMessages([buildWelcomeMessage()]);
+    setError(null);
+    setDraft('');
+  }
+
+  async function speakReply(text: string) {
+    if (voiceMode === 'off') return;
+    stopSpeaking();
+
+    if (voiceMode === 'browser') {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'en-GB';
+      utter.rate = 0.96;
+      const ukVoice = window.speechSynthesis.getVoices().find((v) => /en-GB/i.test(v.lang));
+      if (ukVoice) utter.voice = ukVoice;
+      utter.onstart = () => setSpeaking(true);
+      utter.onend = () => setSpeaking(false);
+      utter.onerror = () => setSpeaking(false);
+      window.speechSynthesis.speak(utter);
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/ai/voice-tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: sanitizeInput(text, 1000),
+          voice: 'Kore',
+          style: 'Warm, calm, reassuring British English driving academy receptionist',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Voice playback unavailable.');
+      const binary = atob(data.audioBase64 as string);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      const blob = new Blob([bytes], { type: data.mimeType || 'audio/wav' });
+      const nextUrl = URL.createObjectURL(blob);
+      audioUrlRef.current = nextUrl;
+      if (audioRef.current) {
+        audioRef.current.src = nextUrl;
+        audioRef.current.onplay = () => setSpeaking(true);
+        audioRef.current.onended = () => setSpeaking(false);
+        audioRef.current.onerror = () => setSpeaking(false);
+        await audioRef.current.play().catch(() => setSpeaking(false));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to play Gemini voice reply.');
+    }
+  }
 
   async function sendMessage(rawText: string) {
     const text = sanitizeInput(rawText, 600).trim();
     if (!text || loading) return;
 
+    stopSpeaking();
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', text };
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
@@ -68,17 +187,22 @@ export function AiConciergeDrawer({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: text,
-          promoCode: settings.promoCode,
-          discountPct: settings.discountPct,
-          history: nextHistory.slice(-8).map((m) => ({ role: m.role, text: m.text })),
+          history: nextHistory
+            .filter((m) => m.id !== 'welcome')
+            .slice(-8)
+            .map((m) => ({ role: m.role, text: m.text })),
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not retrieve reply.');
+      if (!res.ok) throw new Error(data.error || 'Could not retrieve reply from Alisha.');
+      const reply = String(data.reply || '').trim();
       setMessages((prev) => [
         ...prev,
-        { id: `a-${Date.now()}`, role: 'assistant', text: data.reply },
+        { id: `a-${Date.now()}`, role: 'assistant', text: reply },
       ]);
+      if (voiceMode !== 'off' && reply) {
+        void speakReply(reply);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach Alisha right now.');
     } finally {
@@ -86,8 +210,53 @@ export function AiConciergeDrawer({
     }
   }
 
+  function toggleMic() {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechCtor) {
+      setError('Microphone dictation is not supported in this browser. Type your message instead.');
+      return;
+    }
+    stopSpeaking();
+    setError(null);
+    const recognition = new SpeechCtor();
+    recognition.lang = 'en-GB';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event) => {
+      const spoken = event.results?.[0]?.[0]?.transcript?.trim() || '';
+      if (spoken) {
+        if (voiceMode === 'off') setVoiceMode('browser');
+        void sendMessage(spoken);
+      }
+    };
+    recognition.onerror = () => {
+      setListening(false);
+      setError('Could not hear microphone input. Check mic permissions and try again.');
+    };
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    setListening(true);
+    recognition.start();
+  }
+
+  function cycleVoiceMode() {
+    stopSpeaking();
+    setVoiceMode((prev) => (prev === 'off' ? 'browser' : prev === 'browser' ? 'gemini' : 'off'));
+  }
+
   return (
     <>
+      <audio ref={audioRef} className="hidden" />
+
       {!open && (
         <div className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-1">
           <button
@@ -111,30 +280,89 @@ export function AiConciergeDrawer({
 
       {open && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-900/35"
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/40"
           role="dialog"
           aria-modal="true"
-          aria-label="Ask Alisha — AI Call & Booking Assistant"
+          aria-label="Ask Alisha — AI Chatbot & Voice Assistant"
         >
           <div className="flex-1" onClick={onClose} />
           <div className="w-full max-w-md bg-white h-full flex flex-col border-l border-slate-200 shadow-2xl">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 py-4 bg-[#0A1B4D] text-white border-b border-[#F2C144]/35">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">Ask Alisha · AI Assistant</h2>
-                <p className="text-[13px] text-slate-600">
-                  Bookings · {settings.phoneNumber} · DVSA exams
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <span>Alisha</span>
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-[#F2C144]/20 text-[#FAE392] border border-[#F2C144]/35">
+                    Chat &amp; Voice
+                  </span>
+                </h2>
+                <p className="text-[13px] text-slate-200 mt-0.5">
+                  Coventry CV1–CV6 · Prices · DVSA Test Help
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close Alisha assistant"
-                className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-600 hover:text-slate-900 rounded-lg"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={cycleVoiceMode}
+                  title="Toggle spoken replies (Off / Free Browser Voice / Gemini Voice)"
+                  aria-label="Toggle voice replies"
+                  className={`px-2.5 h-9 inline-flex items-center gap-1 rounded-lg text-xs font-semibold border transition-colors ${
+                    voiceMode === 'off'
+                      ? 'text-slate-200 border-white/20 hover:bg-white/10'
+                      : 'text-[#061133] bg-[#F2C144] border-[#F2C144]'
+                  }`}
+                >
+                  {voiceMode === 'off' ? (
+                    <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {voiceMode === 'off' ? 'Muted' : voiceMode === 'browser' ? 'Free Voice' : 'Gemini Voice'}
+                </button>
+                <button
+                  type="button"
+                  onClick={resetChat}
+                  title="Start new conversation"
+                  aria-label="Reset chat"
+                  className="w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-200 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+                >
+                  <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopSpeaking();
+                    onClose();
+                  }}
+                  aria-label="Close Alisha assistant"
+                  className="w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-200 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+                >
+                  <X className="w-5 h-5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
+            {/* Quick contact bar */}
+            <div className="px-4 py-2 bg-[#F7F8FB] border-b border-slate-200 flex items-center gap-2">
+              <a
+                href={phoneHref}
+                className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#0A1B4D] bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+              >
+                <Phone className="w-3.5 h-3.5 text-[#1B43B8]" aria-hidden="true" />
+                Call {settings.phoneNumber}
+              </a>
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
+              >
+                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                WhatsApp
+              </a>
+            </div>
+
+            {/* Messages */}
             <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
               {messages.map((msg) => (
                 <div
@@ -142,10 +370,10 @@ export function AiConciergeDrawer({
                   className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
-                    className={`max-w-[85%] px-4 py-3 rounded-xl text-base leading-[1.5] ${
+                    className={`max-w-[85%] px-4 py-3 rounded-xl text-base leading-[1.5] whitespace-pre-line ${
                       msg.role === 'user'
                         ? 'bg-[#1B43B8] text-white'
-                        : 'bg-slate-100 text-slate-800'
+                        : 'bg-slate-100 text-slate-800 border border-slate-200/70'
                     }`}
                   >
                     {msg.text}
@@ -154,9 +382,19 @@ export function AiConciergeDrawer({
               ))}
               {loading && (
                 <div className="flex items-center gap-2 text-[13px] text-slate-600">
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  Writing answer…
+                  <Loader2 className="w-4 h-4 animate-spin text-[#1B43B8]" aria-hidden="true" />
+                  Alisha is replying…
                 </div>
+              )}
+              {speaking && (
+                <button
+                  type="button"
+                  onClick={stopSpeaking}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300"
+                >
+                  <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Speaking — tap to stop
+                </button>
               )}
               {error && (
                 <p className="text-[13px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
@@ -165,31 +403,51 @@ export function AiConciergeDrawer({
               )}
             </div>
 
-            <div className="px-5 pt-2.5 pb-3 border-t border-slate-100 flex flex-wrap gap-2">
+            {/* Quick Prompts */}
+            <div className="px-4 pt-2.5 pb-2.5 border-t border-slate-100 flex flex-wrap gap-1.5 bg-[#FAFBFD]">
               {QUICK_PROMPTS.map((q) => (
                 <button
                   key={q}
                   type="button"
-                  onClick={() => sendMessage(q.replace('IGNITE10', settings.promoCode))}
-                  className="min-h-[44px] text-[13px] font-medium text-left px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg transition-colors"
+                  onClick={() => sendMessage(q)}
+                  className="text-[12px] font-medium text-left px-3 py-1.5 bg-white border border-slate-200 hover:border-[#1B43B8]/40 hover:bg-[#EEF2FC] text-slate-700 rounded-lg transition-colors"
                 >
-                  {q.replace('IGNITE10', settings.promoCode)}
+                  {q}
                 </button>
               ))}
             </div>
 
+            {/* Input */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 sendMessage(draft);
               }}
-              className="p-4 border-t border-slate-200 flex items-center gap-2"
+              className="p-4 border-t border-slate-200 flex items-center gap-2 bg-white"
             >
+              <button
+                type="button"
+                onClick={toggleMic}
+                disabled={!speechSupported || loading}
+                title={listening ? 'Stop listening' : 'Speak to Alisha'}
+                aria-label={listening ? 'Stop microphone' : 'Speak to Alisha'}
+                className={`w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border transition-colors disabled:opacity-40 ${
+                  listening
+                    ? 'bg-red-600 text-white border-red-600'
+                    : 'bg-[#F7F8FB] text-[#0A1B4D] border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                {listening ? (
+                  <MicOff className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Mic className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
               <input
                 type="text"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Ask Alisha about prices, roundabouts, or tests…"
+                placeholder="Type or tap mic to ask Alisha…"
                 aria-label="Message Alisha AI Assistant"
                 className="flex-1 min-h-[44px] px-3.5 py-2.5 text-base bg-[#F7F8FB] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B43B8]/30 focus:border-[#1B43B8]"
               />

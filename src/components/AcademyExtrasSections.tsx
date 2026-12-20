@@ -236,9 +236,8 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
               Led by <strong className="text-white">{settings.leadInstructorName}</strong> (previously trading as{' '}
               <strong className="text-white">Lucky Driving School Coventry</strong>),{' '}
               <strong className="text-white">IGNITE DRIVING ACADEMY</strong> is a{' '}
-              <strong className="text-[#FAE392]">completely independent Coventry driving school</strong> —{' '}
-              we are <strong>not associated or affiliated in any way</strong> with Ignite Driving School in London,
-              East Sussex, or any external brand. <strong className="text-[#FAE392]">All driving lessons start in Coventry (pick-up CV1–CV6 only)</strong>.
+              <strong className="text-[#FAE392]">completely independent Coventry driving school</strong>.{' '}
+              <strong className="text-[#FAE392]">All driving lessons start in Coventry (pick-up CV1–CV6 only)</strong>.
             </p>
           </div>
 

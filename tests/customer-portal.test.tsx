@@ -209,11 +209,11 @@ describe('CustomerBookingPortal UI & availability finder', () => {
 
     const { rerender } = render(<PublicWebsite settings={INITIAL_SITE_SETTINGS} {...baseProps} />);
 
-    // 91 Google reviews + independence disclaimer
+    // 91 Google reviews + zero London / East Sussex references + AI Agents Suite
     expect(screen.getAllByText(/91/i).length).toBeGreaterThan(0);
-    expect(
-      screen.getAllByText(/not associated or affiliated in any way with Ignite Driving School in London/i).length
-    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/London|East Sussex/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /AI Agents Suite \(8\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Voice Agents \(4\)/i })).toBeInTheDocument();
 
     // Middle hero highlights: Client Centered Coaching & Skills for Life tabs + animated colourful Learners Hub icons
     expect(screen.getAllByText(/Client Centered Coaching/i).length).toBeGreaterThanOrEqual(1);

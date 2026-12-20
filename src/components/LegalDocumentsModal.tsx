@@ -122,8 +122,7 @@ export function LegalDocumentsModal({
                 intensive courses, and test day car hire provided by{' '}
                 <strong>IGNITE DRIVING ACADEMY</strong> (operated independently in Coventry by{' '}
                 <strong>{settings.leadInstructorName}</strong>, previously trading as Lucky Driving School
-                Coventry — <strong>not associated or affiliated in any way with Ignite Driving School in London
-                or East Sussex</strong>). <strong>All driving lessons start in Coventry (pick-up postcode CV1–CV6
+                Coventry). <strong>All driving lessons start in Coventry (pick-up postcode CV1–CV6
                 only).</strong> By booking, requesting a provisional slot, paying for, or attending any lesson or test
                 hire, you agree to be legally bound by these terms in full.
               </div>

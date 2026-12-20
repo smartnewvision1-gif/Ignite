@@ -570,7 +570,7 @@ export function EnquiryContactSection({
                   Call or msg on {settings.phoneNumber} direct or on WhatsApp
                 </p>
                 <p className="text-[13px] text-[#CBD5E1] leading-[1.5]">
-                  DVSA Approved Driving Instructor (ADI) · Independent Coventry Academy (formerly Lucky Driving School Coventry; not affiliated with London or East Sussex schools)
+                  DVSA Approved Driving Instructor (ADI) · Independent Coventry Academy (formerly Lucky Driving School Coventry)
                 </p>
               </div>
 
