@@ -72,6 +72,7 @@ export function AiConciergeDrawer({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const phoneDigits = (settings.phoneNumber || '0786 66 77 66 7').replace(/\s+/g, '');
   const phoneHref = `tel:${phoneDigits}`;
@@ -92,6 +93,7 @@ export function AiConciergeDrawer({
 
   useEffect(() => {
     return () => {
+      abortRef.current?.abort();
       stopSpeaking();
       recognitionRef.current?.stop();
     };
@@ -115,7 +117,10 @@ export function AiConciergeDrawer({
   }
 
   function resetChat() {
+    abortRef.current?.abort();
+    abortRef.current = null;
     stopSpeaking();
+    setLoading(false);
     setMessages([buildWelcomeMessage()]);
     setError(null);
     setDraft('');
@@ -173,8 +178,13 @@ export function AiConciergeDrawer({
     const text = sanitizeInput(rawText, 600).trim();
     if (!text || loading) return;
 
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     stopSpeaking();
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', text };
+    const assistantMsgId = `a-${Date.now()}`;
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
     setDraft('');
@@ -184,28 +194,105 @@ export function AiConciergeDrawer({
     try {
       const res = await fetch('/api/ai/concierge', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream, application/json',
+        },
+        signal: controller.signal,
         body: JSON.stringify({
           message: text,
+          stream: true,
           history: nextHistory
             .filter((m) => m.id !== 'welcome')
-            .slice(-8)
-            .map((m) => ({ role: m.role, text: m.text })),
+            .slice(-4)
+            .map((m) => ({ role: m.role, text: m.text.slice(0, 350) })),
         }),
       });
+
+      const contentType = res.headers.get('content-type') || '';
+
+      if (contentType.includes('text/event-stream') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let fullReply = '';
+        let bubbleAdded = false;
+        let streamError = '';
+
+        const appendDelta = (chunk: string) => {
+          fullReply += chunk;
+          if (!bubbleAdded) {
+            bubbleAdded = true;
+            setMessages((prev) => [
+              ...prev,
+              { id: assistantMsgId, role: 'assistant', text: fullReply },
+            ]);
+          } else {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantMsgId ? { ...m, text: fullReply } : m))
+            );
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+          for (const frame of frames) {
+            const line = frame
+              .split('\n')
+              .find((l) => l.startsWith('data:'));
+            if (!line) continue;
+            const rawJson = line.slice(5).trim();
+            if (!rawJson) continue;
+            let payload: { delta?: string; done?: boolean; error?: string };
+            try {
+              payload = JSON.parse(rawJson) as { delta?: string; done?: boolean; error?: string };
+            } catch {
+              continue;
+            }
+            if (payload.error) {
+              streamError = payload.error;
+            } else if (payload.delta) {
+              appendDelta(payload.delta);
+            }
+          }
+        }
+
+        if (streamError && !fullReply.trim()) {
+          throw new Error(streamError);
+        }
+        const finalReply = fullReply.trim();
+        if (!finalReply) {
+          throw new Error('Could not retrieve reply from Alisha.');
+        }
+        if (voiceMode !== 'off') {
+          void speakReply(finalReply);
+        }
+        return;
+      }
+
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not retrieve reply from Alisha.');
       const reply = String(data.reply || '').trim();
       setMessages((prev) => [
         ...prev,
-        { id: `a-${Date.now()}`, role: 'assistant', text: reply },
+        { id: assistantMsgId, role: 'assistant', text: reply },
       ]);
       if (voiceMode !== 'off' && reply) {
         void speakReply(reply);
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Unable to reach Alisha right now.');
     } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
       setLoading(false);
     }
   }
@@ -331,6 +418,7 @@ export function AiConciergeDrawer({
                 <button
                   type="button"
                   onClick={() => {
+                    abortRef.current?.abort();
                     stopSpeaking();
                     onClose();
                   }}
@@ -380,7 +468,7 @@ export function AiConciergeDrawer({
                   </div>
                 </div>
               ))}
-              {loading && (
+              {loading && messages[messages.length - 1]?.role !== 'assistant' && (
                 <div className="flex items-center gap-2 text-[13px] text-slate-600">
                   <Loader2 className="w-4 h-4 animate-spin text-[#1B43B8]" aria-hidden="true" />
                   Alisha is replying…

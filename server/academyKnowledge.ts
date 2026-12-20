@@ -113,6 +113,130 @@ ${skillsCompact}
 `.trim();
 }
 
+const SHOW_ME_TELL_ME_RE =
+  /show\s*me|tell\s*me|bonnet|tyre|tire|oil|coolant|brake|washer|horn|wiper|light|fog|demist|head\s*restraint|abs|steering|dipstick|fluid|window|screen/i;
+const ROUNDABOUT_RE =
+  /roundabout|island|bayton|exhall|bedworth|nuneaton|warwick|grange|junction|ring\s*road|tollbar|stivichall|longford|walsgrave|binley|route|test\s*centre|test\s*center/i;
+const MANOEUVRE_RE =
+  /manoeuvr|maneuver|reverse|parallel|bay\s*park|pull\s*up|emergency\s*stop|park/i;
+const SKILLS_RE = /27\s*skill|skill|syllabus|ready\s*to\s*pass|grade|progress|score/i;
+
+const SHOW_ME_TELL_ME_COMPACT = SHOW_ME_TELL_ME_QUESTIONS.map(
+  (q) => `${q.code} (${q.type}): ${q.question} -> ${q.answer}`
+).join('\n');
+
+const ROUNDABOUTS_COMPACT = COVENTRY_ROUNDABOUTS.map(
+  (r) => `- ${r.name} (${r.postcode}, ${r.difficulty}): ${r.summary} Tip: ${r.laneTips[0] || ''}`
+).join('\n');
+
+const MANOEUVRES_COMPACT = PRACTICAL_MANOEUVRES.map(
+  (m) => `${m.number}. ${m.title} (${m.frequencyNote}): ${m.keyTip}`
+).join('\n');
+
+const STAGES_COMPACT = PRACTICAL_TEST_STAGES.map(
+  (s) => `${s.stepNumber}. ${s.title} (${s.durationLabel})`
+).join(' | ');
+
+const SKILLS_COMPACT = DVSA_27_SKILLS.map((s) => `${s.number}. ${s.title}`).join(', ');
+
+let cachedCoreKey = '';
+let cachedCoreContext = '';
+
+function getCachedCoreKnowledge(settings: SiteSettings): string {
+  const key = JSON.stringify([
+    settings.leadInstructorName,
+    settings.googleRating,
+    settings.googleReviewCount,
+    settings.phoneNumber,
+    settings.canonicalUrl,
+    settings.defaultHourlyRate,
+    settings.manualLessonsEnabled,
+    settings.intensiveCoursesEnabled,
+    settings.automaticLessonsEnabled,
+    settings.studentDiscountEnabled,
+    settings.discountPct,
+    settings.promoCode,
+    settings.maintenanceMode,
+  ]);
+  if (key === cachedCoreKey && cachedCoreContext) {
+    return cachedCoreContext;
+  }
+
+  const activeModes = [
+    settings.manualLessonsEnabled !== false ? 'Manual dual-control lessons' : null,
+    settings.intensiveCoursesEnabled !== false ? 'Intensive courses (10–40 hrs)' : null,
+    settings.automaticLessonsEnabled === true ? 'Automatic lessons' : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+  const automaticNote =
+    settings.automaticLessonsEnabled === true
+      ? 'Automatic lessons: ENABLED.'
+      : `Automatic lessons: NOT currently enabled online — focus is manual & intensive courses; invite caller to call/WhatsApp ${settings.phoneNumber} to check future availability.`;
+
+  const promoNote = settings.studentDiscountEnabled
+    ? `Student discount ACTIVE: ${settings.discountPct}% off prepaid blocks (5, 10, 20 hrs) with valid Student ID, code ${settings.promoCode}.`
+    : 'No student discount active right now — do NOT promise 10% off. Block bookings give best value (save £3/hr on 10 hrs, £4/hr on 20 hrs).';
+
+  const maintenanceNote = settings.maintenanceMode
+    ? 'Website shows an updating banner, but all Coventry lessons & test trips continue normally.'
+    : '';
+
+  cachedCoreKey = key;
+  cachedCoreContext = `
+Brand: Ignite Driving Academy ("Ignite your independence"), formerly Lucky Driving School Coventry. Independent Coventry academy.
+Lead Instructor: ${settings.leadInstructorName} (DVSA ADI) | Rating: ${settings.googleRating.toFixed(1)}★ (${settings.googleReviewCount} Google reviews)
+Phone/WhatsApp: ${settings.phoneNumber} (https://wa.me/447866677667) | Web: ${settings.canonicalUrl || 'https://www.ignitedrivingacademy.com'}
+Socials: IG @ignitedrivingacademycoventry | TikTok/YT @ignitedrivingacademy | X @ignitedriveuk | FB Ignite Driving Academy Coventry
+
+PICK-UP & TEST CENTRES:
+- Pick-up STRICTLY Coventry CV1–CV6 ONLY (NO pick-up in Warwick, Nuneaton, or Leamington Spa).
+- Areas: Binley, Earlsdon, City Centre, Chapelfields, Stoke Aldermoor, Allesley, Bedworth, Warwick University, Tile Hill, Eastern Green, Walsgrave, Willenhall, Foleshill, Radford, Wyken.
+- Local Test Centre: ${BAYTON_ROAD_TEST_CENTRE.name}, ${BAYTON_ROAD_TEST_CENTRE.address}.
+- Warwick (Wedgnock House, CV34 5GN) & Nuneaton (Vernons Lane, CV11 5DA): test/route trips only from Coventry CV1–CV6 pick-up.
+
+OFFERINGS: ${activeModes || 'Manual dual-control, Intensive courses'}. ${automaticNote}
+Method: Client-Centered Coaching, Skills for Life, 27 DVSA skills. 2-hr lessons recommended.
+
+PRICES (GBP, paid in full upfront, NO instalments; credit card charges may apply):
+- Single: 1hr £${settings.defaultHourlyRate} | 1.5hr £52 | 2hr £65 (recommended)
+- Blocks: 5hr £160 (£32/hr) | 10hr £310 (£31/hr) | 20hr £600 (£30/hr)
+- ${promoNote}
+- Offers: Taster 1.5hr £45 | Beginner Package (3.5hr + mock slot) £90 (was £120) | Bank Holiday 10hr £300
+- Intensive: 10hr £440 | 20hr £840 | 30hr £1,260 | 40hr £1,600
+- Test Day Car Hire (existing Ignite learners ONLY, DVSA fee excluded): 2hr £65 | 2.5hr £82
+
+POLICIES:
+- 3-day payment deadline: provisional until paid; reminders at 5 days, 3 days, 48h prior.
+- 14-day full refund guarantee on unused lessons/eligible packages (subject to T&Cs).
+- 24h+ notice: free cancel/reschedule/refund. Under 24h/no-show (15 min absent): full charge, no refund (verified emergencies may be waived).
+- Need valid UK provisional licence, read plate at 20m, safe footwear, fit to drive.
+- Portal: ${settings.canonicalUrl || 'www.ignitedrivingacademy.com'} (/book or book.ignitedrivingacademy.com).
+- Theory test: 50 MCQs (pass 43/50) + 14 hazard clips (pass 44/75), £23.
+- Practical test: ~40 min drive, ~20 min independent (80% sat-nav), 1 of 4 manoeuvres, max 15 minors/0 serious, £62 weekday (£75 eve/wknd/bank hol). Stages: ${STAGES_COMPACT}.
+${maintenanceNote}`.trim();
+
+  return cachedCoreContext;
+}
+
+export function buildConciseConciergeContext(settings: SiteSettings, query: string): string {
+  const parts = [getCachedCoreKnowledge(settings)];
+  if (SHOW_ME_TELL_ME_RE.test(query)) {
+    parts.push(`SHOW ME / TELL ME Q&As:\n${SHOW_ME_TELL_ME_COMPACT}`);
+  }
+  if (ROUNDABOUT_RE.test(query)) {
+    parts.push(`LOCAL ROUNDABOUTS:\n${ROUNDABOUTS_COMPACT}`);
+  }
+  if (MANOEUVRE_RE.test(query)) {
+    parts.push(`4 OFFICIAL MANOEUVRES:\n${MANOEUVRES_COMPACT}`);
+  }
+  if (SKILLS_RE.test(query)) {
+    parts.push(`27 DVSA SKILLS:\n${SKILLS_COMPACT}`);
+  }
+  return parts.join('\n\n');
+}
+
 export type AutomationAgentId =
   | 'customer_service'
   | 'voice_call'

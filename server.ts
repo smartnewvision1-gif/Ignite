@@ -18,6 +18,7 @@ import { mergeDeduplicatedReviews, parseGoogleReviewsImport } from './src/lib/re
 import {
   AUTOMATION_AGENTS,
   buildAcademyKnowledgeContext,
+  buildConciseConciergeContext,
   type AutomationAgentId,
 } from './server/academyKnowledge.ts';
 import type { FinancialEntry, GoogleReviewItem, Instructor, SiteSettings, Student } from './src/types';
@@ -28,19 +29,27 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
 const FAST_AGENT_MODEL = 'gemini-helium';
+const CHAT_FAST_MODEL = 'gemini-3.5-flash-lite';
 const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+
+let cachedAi: GoogleGenAI | null = null;
+let cachedAiKey = '';
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
+  if (!cachedAi || cachedAiKey !== apiKey) {
+    cachedAi = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
       },
-    },
-  });
+    });
+    cachedAiKey = apiKey;
+  }
+  return cachedAi;
 }
 
 let cachedAudioAi: GoogleGenAI | null = null;
@@ -127,7 +136,7 @@ function recordSubmission(key: string, cooldownMs: number): void {
   }
 }
 
-function formatGeminiError(err: unknown): { status: number; message: string } {
+function formatGeminiError(err: unknown, modelName = MODEL_NAME): { status: number; message: string } {
   const raw = err instanceof Error ? err.message : 'Unexpected AI service error.';
   if (raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED') || raw.includes('403')) {
     return {
@@ -144,7 +153,7 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
   if (raw.includes('NOT_FOUND') || raw.includes('404')) {
     return {
       status: 502,
-      message: `The configured model (${MODEL_NAME}) was unavailable. Please retry shortly.`,
+      message: `The configured model (${modelName}) was unavailable. Please retry shortly.`,
     };
   }
   return { status: 502, message: 'Unable to reach the AI service right now. Please try again.' };
@@ -2112,7 +2121,7 @@ export async function createApp() {
     });
   });
 
-  // 1. Alisha — Live Gemini AI Chat Concierge (Interactions API + complete live website knowledge)
+  // 1. Alisha — Ultra-fast Live Gemini AI Chat Concierge (cached client, minimal thinking, concise dynamic context & SSE streaming)
   const conciergeSchema = z
     .object({
       message: z.string().trim().min(1, 'Please enter a question.').max(600),
@@ -2125,6 +2134,7 @@ export async function createApp() {
         )
         .max(12)
         .optional(),
+      stream: z.boolean().optional(),
     })
     .strict();
 
@@ -2141,13 +2151,14 @@ export async function createApp() {
       message: typeof req.body?.message === 'string' ? req.body.message : '',
       history: Array.isArray(req.body?.history)
         ? req.body.history
-            .slice(-8)
+            .slice(-6)
             .filter((item: unknown) => item && typeof item === 'object')
             .map((item: { role?: unknown; text?: unknown }) => ({
               role: item.role === 'assistant' ? 'assistant' : 'user',
-              text: typeof item.text === 'string' ? item.text.slice(0, 600) : '',
+              text: typeof item.text === 'string' ? item.text.slice(0, 450) : '',
             }))
         : [],
+      stream: typeof req.body?.stream === 'boolean' ? req.body.stream : undefined,
     });
 
     if (!parsedBody.success) {
@@ -2162,11 +2173,13 @@ export async function createApp() {
     }
 
     const liveSettings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
-    const knowledge = buildAcademyKnowledgeContext(liveSettings);
+    const contextQuery = `${message} ${(parsedBody.data.history || []).slice(-2).map((h) => h.text).join(' ')}`;
+    const knowledge = buildConciseConciergeContext(liveSettings, contextQuery);
 
     const historyText = (parsedBody.data.history || [])
+      .slice(-4)
       .map((item) => {
-        const text = cleanText(item.text, 500);
+        const text = cleanText(item.text, 350);
         if (!text) return '';
         return `${item.role === 'assistant' ? 'Alisha' : 'Visitor'}: ${text}`;
       })
@@ -2174,30 +2187,140 @@ export async function createApp() {
       .join('\n');
 
     const systemInstruction = [
-      'You are Alisha, the friendly, knowledgeable, calm AI chatbot and booking assistant for Ignite Driving Academy in Coventry, UK.',
-      'Answer using ONLY the verified website knowledge below. Never invent email addresses, opening hours, instructor diary slots, unverified prices, or inactive discounts.',
-      'Keep replies concise (2–4 clear sentences unless the visitor asks for a full list or Show Me / Tell Me answer), warm, British English, plain text with no markdown headings or code fences.',
-      `Always be accurate about the strict Coventry CV1–CV6 pick-up rule (no pick-up in Warwick, Nuneaton, or Leamington Spa), upfront payment with no instalments, 3-day payment deadline, 14-day refund guarantee, and 24-hour cancellation notice.`,
-      `When a visitor wants to book or needs live diary confirmation, invite them to book online at ${liveSettings.canonicalUrl || 'www.ignitedrivingacademy.com'} or call/WhatsApp ${liveSettings.phoneNumber}.`,
+      'You are Alisha, the friendly, fast, calm AI assistant for Ignite Driving Academy in Coventry, UK.',
+      'Use ONLY the verified facts below. Never invent emails, opening hours, diary slots, prices, or inactive discounts.',
+      'Reply in 2–4 concise, plain-text British English sentences (no markdown headings or code fences) unless a full list is requested.',
+      `Uphold Coventry CV1–CV6 pick-up only, upfront payment (no instalments), 3-day payment deadline, 14-day refund guarantee, and 24-hour notice. For live booking, direct to ${liveSettings.canonicalUrl || 'www.ignitedrivingacademy.com'} or call/WhatsApp ${liveSettings.phoneNumber}.`,
       knowledge,
     ].join('\n\n');
 
-    try {
-      const interaction = await ai.interactions.create({
-        model: FAST_AGENT_MODEL,
-        input: historyText ? `${historyText}\nVisitor: ${message}\nAlisha:` : message,
-        system_instruction: systemInstruction,
-        generation_config: { thinking_level: 'low' },
-        store: false,
+    const inputPrompt = historyText ? `${historyText}\nVisitor: ${message}\nAlisha:` : message;
+    const wantsStream =
+      parsedBody.data.stream === true ||
+      (req.headers.accept || '').includes('text/event-stream');
+
+    if (wantsStream) {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      if (typeof res.flushHeaders === 'function') {
+        res.flushHeaders();
+      }
+
+      let clientClosed = false;
+      req.on('close', () => {
+        clientClosed = true;
       });
+
+      const writeEvent = (payload: Record<string, unknown>) => {
+        if (!clientClosed && !res.writableEnded) {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        }
+      };
+
+      try {
+        let activeModel = CHAT_FAST_MODEL;
+        let sentAnyText = false;
+
+        try {
+          const stream = await ai.interactions.create({
+            model: activeModel,
+            input: inputPrompt,
+            system_instruction: systemInstruction,
+            generation_config: { thinking_level: 'minimal' },
+            stream: true,
+            store: false,
+          });
+          for await (const event of stream) {
+            if (clientClosed) break;
+            if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+              sentAnyText = true;
+              writeEvent({ delta: event.delta.text });
+            }
+          }
+        } catch (primaryErr) {
+          const rawMsg = primaryErr instanceof Error ? primaryErr.message : '';
+          const isAuthOrQuota =
+            rawMsg.includes('API_KEY_INVALID') ||
+            rawMsg.includes('PERMISSION_DENIED') ||
+            rawMsg.includes('RESOURCE_EXHAUSTED') ||
+            rawMsg.includes('403') ||
+            rawMsg.includes('429');
+          if (sentAnyText || clientClosed || isAuthOrQuota) throw primaryErr;
+          activeModel = FAST_AGENT_MODEL;
+          const fallbackStream = await ai.interactions.create({
+            model: activeModel,
+            input: inputPrompt,
+            system_instruction: systemInstruction,
+            generation_config: { thinking_level: 'minimal' },
+            stream: true,
+            store: false,
+          });
+          for await (const event of fallbackStream) {
+            if (clientClosed) break;
+            if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+              sentAnyText = true;
+              writeEvent({ delta: event.delta.text });
+            }
+          }
+        }
+
+        if (!clientClosed) {
+          if (!sentAnyText) {
+            writeEvent({ error: 'Received an empty reply from Alisha. Please try again.' });
+          } else {
+            writeEvent({ done: true, model: activeModel });
+          }
+          res.end();
+        }
+      } catch (err) {
+        if (!clientClosed) {
+          const formatted = formatGeminiError(err, CHAT_FAST_MODEL);
+          writeEvent({ error: formatted.message });
+          res.end();
+        }
+      }
+      return;
+    }
+
+    try {
+      let activeModel = CHAT_FAST_MODEL;
+      let interaction;
+      try {
+        interaction = await ai.interactions.create({
+          model: activeModel,
+          input: inputPrompt,
+          system_instruction: systemInstruction,
+          generation_config: { thinking_level: 'minimal' },
+          store: false,
+        });
+      } catch (primaryErr) {
+        const rawMsg = primaryErr instanceof Error ? primaryErr.message : '';
+        const isAuthOrQuota =
+          rawMsg.includes('API_KEY_INVALID') ||
+          rawMsg.includes('PERMISSION_DENIED') ||
+          rawMsg.includes('RESOURCE_EXHAUSTED') ||
+          rawMsg.includes('403') ||
+          rawMsg.includes('429');
+        if (isAuthOrQuota) throw primaryErr;
+        activeModel = FAST_AGENT_MODEL;
+        interaction = await ai.interactions.create({
+          model: activeModel,
+          input: inputPrompt,
+          system_instruction: systemInstruction,
+          generation_config: { thinking_level: 'minimal' },
+          store: false,
+        });
+      }
       const reply = (interaction.output_text || '').trim();
       if (!reply) {
         res.status(502).json({ error: 'Received an empty reply from Alisha. Please try again.' });
         return;
       }
-      res.json({ reply, model: FAST_AGENT_MODEL });
+      res.json({ reply, model: activeModel });
     } catch (err) {
-      const formatted = formatGeminiError(err);
+      const formatted = formatGeminiError(err, CHAT_FAST_MODEL);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
