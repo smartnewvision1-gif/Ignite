@@ -63,6 +63,7 @@ import {
   LearnersHubSection,
 } from './AcademyExtrasSections';
 import { FaqSection } from './FaqSection';
+import { LocalGuidesSection } from './LocalGuidesSection';
 import { SocialLinksRow } from './SocialIcons';
 
 interface PublicWebsiteProps {
@@ -88,6 +89,8 @@ interface PublicWebsiteProps {
   onEnableWebPush: () => void;
   onOpenLegalDoc: (doc: LegalDocId) => void;
   onOpenCustomerPortal: () => void;
+  activeGuideSlug?: string | null;
+  onSelectGuide?: (slug: string | null) => void;
 }
 
 const DOWNLOAD_PLATFORMS = [
@@ -139,6 +142,8 @@ export function PublicWebsite({
   onEnableWebPush,
   onOpenLegalDoc,
   onOpenCustomerPortal,
+  activeGuideSlug = null,
+  onSelectGuide,
 }: PublicWebsiteProps) {
   const manualOn = settings.manualLessonsEnabled !== false;
   const autoOn = settings.automaticLessonsEnabled === true;
@@ -413,6 +418,7 @@ export function PublicWebsite({
                     { label: 'About Ignite & Fleet', href: '#about', show: true },
                     { label: 'Join Our Team (ADIs)', href: '#join-team', show: true },
                     { label: 'DVSA Official News', href: '#dvsa-news', show: true },
+                    { label: 'Coventry Areas & Driving Guides (9)', href: '#guides', show: true },
                     { label: 'Frequently Asked Questions (FAQ)', href: '#faq', show: settings.showFaqSection !== false },
                     { label: 'Enquiry Form', href: '#enquiry', show: true },
                     { label: 'Contact Us & Phone', href: '#contact', show: true },
@@ -674,6 +680,8 @@ export function PublicWebsite({
                       src={ACADEMY_ASSETS.heroFrontBanner}
                       alt="Ignite Driving Academy Coventry fleet — dual-control blue training cars, glass academy centre, and Coventry skyline"
                       className="w-full aspect-video object-cover object-center"
+                      loading="eager"
+                      fetchPriority="high"
                       fallbackTitle="Ignite Driving Academy Coventry"
                     />
                   </div>
@@ -1569,6 +1577,21 @@ export function PublicWebsite({
           onOpenLegalDoc={onOpenLegalDoc}
         />
 
+        {/* Local Coventry Area Guides (8 Areas) & Original Helpful Driving Articles (9 Guides) */}
+        <LocalGuidesSection
+          settings={settings}
+          activeGuideSlug={activeGuideSlug}
+          onSelectGuide={(slug) => onSelectGuide?.(slug)}
+          onBookClick={() =>
+            onOpenCheckout({
+              packageId: 'block10',
+              postcode,
+              transmission,
+              promoApplied: effectivePromoActive,
+            })
+          }
+        />
+
         {/* Get App (Phone & Desktop) + Learner Browser Push Alerts */}
         <section id="get-app" className="py-20 md:py-28 border-t border-slate-200/80 bg-white">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -1720,6 +1743,9 @@ export function PublicWebsite({
                   Frequently Asked Questions (FAQ)
                 </a>
               )}
+              <a href="#guides" className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
+                Coventry Areas &amp; Driving Guides
+              </a>
               <a href="#get-app" className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
                 Get the App
               </a>

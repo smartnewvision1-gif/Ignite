@@ -707,7 +707,9 @@ describe('Express central backend enterprise integration suite', () => {
     expect(sitemapXml).toContain('?section=pricing');
     expect(sitemapXml).toContain('?section=bayton-road-test-centre');
     expect(sitemapXml).toContain('?section=roundabouts');
-    expect(sitemapXml).toContain('<lastmod>2026-12-15</lastmod>');
+    expect(sitemapXml).toContain('?section=guides');
+    expect(sitemapXml).toContain('?guide=how-much-do-driving-lessons-cost-coventry');
+    expect(sitemapXml).toContain('<lastmod>2026-12-20</lastmod>');
   });
 
   it('seeds all 91 deduplicated Google reviews in /api/public/bootstrap, sets frame-src CSP for maps, and serves POST /api/admin/google-reviews/sync', async () => {

@@ -65,8 +65,14 @@ import { NotificationCenter } from './components/NotificationCenter';
 import { PinUnlockModal } from './components/PinUnlockModal';
 import { LegalDocumentsModal, type CookieConsentChoice } from './components/LegalDocumentsModal';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
+import { NotFoundPage } from './components/NotFoundPage';
 import { initGoogleAnalytics, isValidGaId, trackAnalyticsEvent } from './lib/analytics';
-import { PORTAL_METADATA, resolvePortalTarget } from './lib/portalConfig';
+import {
+  PORTAL_METADATA,
+  PRIVATE_INSTRUCTOR_ACCESS_PATH,
+  PRIVATE_OWNER_ACCESS_PATH,
+  resolvePortalTarget,
+} from './lib/portalConfig';
 
 type WorkspaceCollectionKey =
   | 'settings'
@@ -177,6 +183,24 @@ export default function App() {
   const [activeView, setActiveView] = useState<WorkspaceView>(() =>
     initialPortal === 'www' ? 'public' : initialPortal
   );
+  const [activeGuideSlug, setActiveGuideSlug] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const g = new URLSearchParams(window.location.search).get('guide')?.trim();
+    return g || null;
+  });
+  const [isNotFoundRoute, setIsNotFoundRoute] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || initialPortal !== 'www') return false;
+    const normalized = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+    const knownPaths = new Set([
+      '/',
+      '/index.html',
+      '/book',
+      '/staging',
+      PRIVATE_OWNER_ACCESS_PATH.toLowerCase(),
+      PRIVATE_INSTRUCTOR_ACCESS_PATH.toLowerCase(),
+    ]);
+    return !knownPaths.has(normalized);
+  });
   const [opsTab, setOpsTab] = useState<OperationsTab>('students');
   const [adminTab, setAdminTab] = useState<AdminTab>('editor');
 
@@ -418,6 +442,7 @@ export default function App() {
       'theory-simulator': 'theory-simulator',
       'learners-hub': 'learners-hub',
       reviews: 'reviews',
+      guides: 'guides',
       faq: 'faq',
       enquiry: 'enquiry',
       contact: 'contact',
@@ -431,6 +456,13 @@ export default function App() {
       const target = paramDoc || hashDoc;
       if (target === 'terms' || target === 'privacy' || target === 'cookies') {
         setLegalDocOpen(target);
+      }
+      const guideParam = params.get('guide')?.trim() || null;
+      setActiveGuideSlug(guideParam);
+      if (guideParam) {
+        scrollTimer = window.setTimeout(() => {
+          document.getElementById('guides')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 120);
       }
       const sectionParam = params.get('section')?.toLowerCase() || '';
       const mappedSectionId = SECTION_ALIAS_MAP[sectionParam];
@@ -486,6 +518,23 @@ export default function App() {
       initGoogleAnalytics(targetGaId);
     }
   }, [cookieConsent, settings.gaMeasurementId]);
+
+  // Consent-gated conversion tracking for call & WhatsApp link clicks
+  useEffect(() => {
+    if (cookieConsent !== 'all') return;
+    const onDocClick = (e: MouseEvent) => {
+      const anchor = (e.target as HTMLElement | null)?.closest?.('a[href]');
+      if (!anchor) return;
+      const href = anchor.getAttribute('href') || '';
+      if (href.startsWith('tel:')) {
+        trackAnalyticsEvent('call_click', { method: 'phone' });
+      } else if (href.includes('wa.me/')) {
+        trackAnalyticsEvent('whatsapp_click', { method: 'whatsapp' });
+      }
+    };
+    document.addEventListener('click', onDocClick);
+    return () => document.removeEventListener('click', onDocClick);
+  }, [cookieConsent]);
 
   useEffect(() => {
     if (pushPermission === 'granted') {
@@ -1096,7 +1145,26 @@ export default function App() {
         </div>
       )}
 
-      {effectiveView === 'public' && settings.maintenanceMode === true && !staffUnlocked ? (
+      {effectiveView === 'public' && isNotFoundRoute ? (
+        <NotFoundPage
+          settings={settings}
+          onGoHome={() => {
+            window.history.replaceState({}, '', '/');
+            setIsNotFoundRoute(false);
+          }}
+          onOpenBooking={() => {
+            window.history.replaceState({}, '', '/');
+            setIsNotFoundRoute(false);
+            setCheckoutState({
+              open: true,
+              packageId: 'block10',
+              postcode: 'CV1',
+              transmission: 'Manual',
+              promoApplied: false,
+            });
+          }}
+        />
+      ) : effectiveView === 'public' && settings.maintenanceMode === true && !staffUnlocked ? (
         <MaintenanceScreen settings={settings} />
       ) : effectiveView === 'public' && (
         <>
@@ -1157,6 +1225,18 @@ export default function App() {
             setLegalDocOpen(doc);
           }}
           onOpenCustomerPortal={() => navigateTo('book')}
+          activeGuideSlug={activeGuideSlug}
+          onSelectGuide={(slug) => {
+            setActiveGuideSlug(slug);
+            const url = new URL(window.location.href);
+            if (slug) {
+              url.searchParams.set('guide', slug);
+              trackAnalyticsEvent('read_driving_guide', { guide_slug: slug });
+            } else {
+              url.searchParams.delete('guide');
+            }
+            window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+          }}
         />
         </>
       )}

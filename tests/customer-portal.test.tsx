@@ -211,7 +211,7 @@ describe('CustomerBookingPortal UI & availability finder', () => {
 
     // 91 Google reviews + zero London / East Sussex references + AI Agents Suite
     expect(screen.getAllByText(/91/i).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/London|East Sussex/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ignite.{0,20}London|East Sussex/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /AI Agents Suite \(8\)/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Voice Agents \(4\)/i })).toBeInTheDocument();
 

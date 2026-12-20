@@ -293,9 +293,9 @@ export const SERVICE_AREAS: ServiceAreaItem[] = [
 ];
 
 export const INITIAL_SITE_SETTINGS: SiteSettings = {
-  heroHeadline: 'Learn, Drive and Succeed — Pass with Calm Confidence.',
+  heroHeadline: 'Learn to Drive with Confidence in Coventry',
   heroSubheadline:
-    'Independent Coventry driving tuition led by DVSA Approved Driving Instructor (ADI) Mohammed Farukh Khan (previously trading as Lucky Driving School Coventry). Pick-up in Coventry (CV1–CV6) covering Binley, Earlsdon, Coventry City Centre, Chapelfields, Stoke Aldermoor, Allesley, Bedworth, Warwick University, Tile Hill, Eastern Green, Walsgrave & Willenhall — 2 hrs lesson recommended.',
+    'Professional Driving Lessons with a DVSA-Approved Driving Instructor in Coventry. Independent tuition led by Mohammed Farukh Khan (formerly Lucky Driving School Coventry) — CV1–CV6 pick-up across Earlsdon, Tile Hill, Canley, Cheylesmore, Allesley, Coundon, Binley & Walsgrave (2 hrs recommended).',
   leadInstructorName: 'Mohammed Farukh Khan',
   phoneNumber: '0786 66 77 66 7',
   googleRating: 5,
@@ -342,12 +342,12 @@ export const INITIAL_SITE_SETTINGS: SiteSettings = {
   defaultHourlyRate: 34,
   mockTestIntervalDays: 14,
   canonicalUrl: 'https://www.ignitedrivingacademy.com',
-  seoTitle: 'Ignite Driving Academy – Coventry Driving Lessons (DVSA Approved ADI)',
+  seoTitle: 'Driving Lessons Coventry | Ignite Driving Academy',
   seoDescription:
-    'DVSA Approved Driving Instructor (ADI) lessons starting in Coventry (CV1–CV6 pick-up). Client centered coaching, skills for life & 14-day refund. Call 0786 66 77 66 7.',
-  ogTitle: 'Ignite Driving Academy – Coventry Driving Lessons',
+    'Professional driving lessons in Coventry (CV1–CV6) with a DVSA-approved ADI. Manual tuition, intensive courses & 14-day refund. Call 0786 66 77 66 7.',
+  ogTitle: 'Driving Lessons Coventry | Ignite Driving Academy',
   ogDescription:
-    'DVSA Approved Driving Instructor (ADI) lessons across Coventry City Centre, Binley, Earlsdon, Chapelfields, Stoke Aldermoor, Allesley, Bedworth, Warwick University, Tile Hill, Eastern Green, Walsgrave & Willenhall. 2 hrs lesson recommended.',
+    'Professional driving lessons in Coventry (CV1–CV6) with a DVSA-approved ADI. Manual tuition, intensive courses & 14-day refund. Call 0786 66 77 66 7.',
   gaMeasurementId: '',
 };
 

@@ -349,20 +349,66 @@ export function LegalDocumentsModal({
                 </ul>
               </section>
 
-              <section className="space-y-2">
+              <section className="space-y-3">
                 <h3 className="text-base font-bold text-slate-900">
-                  7. Pass Photos, Videos &amp; Social Media
+                  7. Learner Photography, Videos and Promotional Content
                 </h3>
                 <p>
-                  Celebrating your pass helps inspire future learners. With your verbal or written consent on
-                  test day, you grant Ignite Driving Academy permission to display your pass photograph, short
-                  video clip, first name, and review/testimonial on our website, Google Business Profile,
-                  Facebook, Instagram, TikTok, YouTube, and X channels. You may withdraw this permission at any
-                  time by calling{' '}
+                  Ignite Driving Academy may occasionally take photographs or videos of learners to celebrate
+                  achievements, including successful driving tests, milestones and other memorable moments.
+                </p>
+                <p>
+                  With your separate permission, these photographs or videos may be used for promotional and
+                  marketing purposes, including publication on our website, social media platforms, business
+                  profiles and other advertising or promotional materials.
+                </p>
+                <div className="space-y-1.5">
+                  <h4 className="text-sm font-bold text-slate-900">Your choice and permission</h4>
+                  <ul className="list-disc pl-5 space-y-1.5">
+                    <li>Participation in promotional photography is entirely voluntary.</li>
+                    <li>
+                      We will not publish identifiable photographs or videos for promotional purposes without
+                      the appropriate permission.
+                    </li>
+                    <li>
+                      You may decline photography or publication without affecting your driving lessons,
+                      bookings or the service you receive.
+                    </li>
+                    <li>
+                      You may withdraw your permission at any time by contacting Ignite Driving Academy.
+                    </li>
+                    <li>
+                      Following a withdrawal request, we will take reasonable steps to remove the relevant
+                      content from platforms and channels under our control. We cannot guarantee removal of
+                      copies independently shared, downloaded or republished by third parties.
+                    </li>
+                  </ul>
+                </div>
+                <div className="space-y-1">
+                  <h4 className="text-sm font-bold text-slate-900">Learners under 18</h4>
+                  <p>
+                    Where a learner is under 18, we will obtain appropriate permission from a parent or legal
+                    guardian as well as taking account of the young person&apos;s understanding and wishes
+                    before publishing identifiable promotional content.
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <h4 className="text-sm font-bold text-slate-900">Privacy and data protection</h4>
+                  <p>
+                    Photographs and videos that identify individuals are handled as personal data in accordance
+                    with applicable UK data protection legislation. We will use them only for the purposes
+                    explained in our privacy notice and retain them in accordance with our data retention
+                    policy.
+                  </p>
+                </div>
+                <p>
+                  For questions, permission withdrawal or requests relating to photographs and videos, please
+                  contact Ignite Driving Academy using the contact details published on our website (call or
+                  message{' '}
                   <a href={phoneHref} className="text-[#1B43B8] font-medium hover:underline">
                     {settings.phoneNumber}
                   </a>
-                  , and we will remove the post from channels we control within a reasonable timeframe.
+                  ).
                 </p>
               </section>
 
@@ -433,9 +479,10 @@ export function LegalDocumentsModal({
                     numbers or CVC security codes.</strong>
                   </li>
                   <li>
-                    <strong>Media &amp; Safety Recordings:</strong> Optional pass-day photos, videos, and Google
-                    reviews (with your permission), plus vehicle dashcam footage recorded strictly for road
-                    safety, incident verification, and insurance defence.
+                    <strong>Media &amp; Safety Recordings:</strong> Optional learner achievement photographs and
+                    videos (only with your separate permission, or parent/legal guardian permission for learners
+                    under 18), Google reviews, plus vehicle dashcam footage recorded strictly for road safety,
+                    incident verification, and insurance defence.
                   </li>
                 </ul>
               </section>
@@ -496,7 +543,9 @@ export function LegalDocumentsModal({
                     for an accident, safety concern, or insurance/police enquiry.
                   </li>
                   <li>
-                    <strong>Pass Photos &amp; Testimonials:</strong> Retained until you ask us to remove them.
+                    <strong>Learner Photographs, Videos &amp; Testimonials:</strong> Retained in accordance with
+                    our data retention policy and only while your permission remains active (or until you
+                    withdraw permission and request removal from channels under our control).
                   </li>
                 </ul>
               </section>
@@ -526,6 +575,69 @@ export function LegalDocumentsModal({
                     {settings.phoneNumber}
                   </a>
                   .
+                </p>
+              </section>
+
+              <section className="space-y-3">
+                <h3 className="text-base font-bold text-slate-900">
+                  6. Learner Photography, Videos and Promotional Content
+                </h3>
+                <p>
+                  Ignite Driving Academy may occasionally take photographs or videos of learners to celebrate
+                  achievements, including successful driving tests, milestones and other memorable moments.
+                </p>
+                <p>
+                  With your separate permission, these photographs or videos may be used for promotional and
+                  marketing purposes, including publication on our website, social media platforms, business
+                  profiles and other advertising or promotional materials.
+                </p>
+                <div className="space-y-1.5">
+                  <h4 className="text-sm font-bold text-slate-900">Your choice and permission</h4>
+                  <ul className="list-disc pl-5 space-y-1.5">
+                    <li>Participation in promotional photography is entirely voluntary.</li>
+                    <li>
+                      We will not publish identifiable photographs or videos for promotional purposes without
+                      the appropriate permission.
+                    </li>
+                    <li>
+                      You may decline photography or publication without affecting your driving lessons,
+                      bookings or the service you receive.
+                    </li>
+                    <li>
+                      You may withdraw your permission at any time by contacting Ignite Driving Academy.
+                    </li>
+                    <li>
+                      Following a withdrawal request, we will take reasonable steps to remove the relevant
+                      content from platforms and channels under our control. We cannot guarantee removal of
+                      copies independently shared, downloaded or republished by third parties.
+                    </li>
+                  </ul>
+                </div>
+                <div className="space-y-1">
+                  <h4 className="text-sm font-bold text-slate-900">Learners under 18</h4>
+                  <p>
+                    Where a learner is under 18, we will obtain appropriate permission from a parent or legal
+                    guardian as well as taking account of the young person&apos;s understanding and wishes
+                    before publishing identifiable promotional content.
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <h4 className="text-sm font-bold text-slate-900">Privacy and data protection</h4>
+                  <p>
+                    Photographs and videos that identify individuals are handled as personal data in accordance
+                    with applicable UK data protection legislation. We will use them only for the purposes
+                    explained in this privacy notice and retain them in accordance with our data retention
+                    policy.
+                  </p>
+                </div>
+                <p>
+                  For questions, permission withdrawal or requests relating to photographs and videos, please
+                  contact Ignite Driving Academy using the contact details published on our website (call or
+                  message{' '}
+                  <a href={phoneHref} className="text-[#1B43B8] font-medium hover:underline">
+                    {settings.phoneNumber}
+                  </a>
+                  ).
                 </p>
               </section>
             </>

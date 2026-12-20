@@ -2,24 +2,29 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /access/
 
 # OpenAI Search & Assistant Crawlers
 User-agent: OAI-SearchBot
 Allow: /
 Disallow: /api/
+Disallow: /access/
 
 User-agent: ChatGPT-User
 Allow: /
 Disallow: /api/
+Disallow: /access/
 
 User-agent: GPTBot
 Allow: /
 Disallow: /api/
+Disallow: /access/
 
 # Google Search & Gemini / AI Overviews
 User-agent: Googlebot
 Allow: /
 Disallow: /api/
+Disallow: /access/
 
 User-agent: Google-Extended
 Allow: /

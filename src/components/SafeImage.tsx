@@ -8,6 +8,7 @@ interface SafeImageProps {
   fallbackTitle?: string;
   loading?: 'eager' | 'lazy';
   decoding?: 'async' | 'sync' | 'auto';
+  fetchPriority?: 'high' | 'low' | 'auto';
 }
 
 export function SafeImage({
@@ -17,6 +18,7 @@ export function SafeImage({
   fallbackTitle,
   loading,
   decoding = 'async',
+  fetchPriority,
 }: SafeImageProps) {
   const [failed, setFailed] = useState(false);
 
@@ -41,6 +43,7 @@ export function SafeImage({
       alt={alt}
       loading={loading}
       decoding={decoding}
+      fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}

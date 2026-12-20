@@ -92,6 +92,7 @@ Social Channels:
 - 24+ hours' notice: Free cancellation, full refund, or free reschedule (call or WhatsApp ${settings.phoneNumber}).
 - Under 24 hours' notice / no-show: Full charge for the entire lesson duration, NO refund. Absent from the agreed Coventry pick-up point for 15 minutes counts as a missed lesson. Genuine verified emergencies (sudden illness, bereavement) may be waived.
 - Fitness & eligibility: Valid UK provisional licence, read number plate at 20 metres (wearing glasses/lenses if required), safe driving footwear, and fit to drive (no alcohol, drugs, impairing medication, or severe fatigue).
+- Learner Photography, Videos & Promotional Content: Entirely voluntary. Separate permission is required before publishing identifiable pass/milestone photos or videos on our website, social media, business profiles, or promotional materials. Declining never affects lessons or bookings. Learners under 18 require permission from a parent or legal guardian, taking account of the young person's understanding and wishes. Permission may be withdrawn at any time; we will take reasonable steps to remove content from channels under our control (cannot guarantee removal of copies shared/republished by third parties). Handled as personal data under UK data protection legislation.
 - Learners Portal: Free account on ${settings.canonicalUrl || 'www.ignitedrivingacademy.com'} (or book.ignitedrivingacademy.com) shows hours booked/remaining, completed lessons, paid email receipts, live 27-skill DVSA progress scores, and refund requests.
 ${maintenanceNote ? `\n${maintenanceNote}` : ''}
 
@@ -212,6 +213,7 @@ POLICIES:
 - 14-day full refund guarantee on unused lessons/eligible packages (subject to T&Cs).
 - 24h+ notice: free cancel/reschedule/refund. Under 24h/no-show (15 min absent): full charge, no refund (verified emergencies may be waived).
 - Need valid UK provisional licence, read plate at 20m, safe footwear, fit to drive.
+- Photos/videos: Entirely voluntary; separate permission required (parent/guardian permission + learner's wishes for under 18s); declining never affects lessons; withdraw anytime (reasonable steps to remove from our channels; handled under UK GDPR).
 - Portal: ${settings.canonicalUrl || 'www.ignitedrivingacademy.com'} (/book or book.ignitedrivingacademy.com).
 - Theory test: 50 MCQs (pass 43/50) + 14 hazard clips (pass 44/75), £23.
 - Practical test: ~40 min drive, ~20 min independent (80% sat-nav), 1 of 4 manoeuvres, max 15 minors/0 serious, £62 weekday (£75 eve/wknd/bank hol). Stages: ${STAGES_COMPACT}.
