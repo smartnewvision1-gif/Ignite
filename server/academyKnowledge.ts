@@ -239,6 +239,79 @@ export function buildConciseConciergeContext(settings: SiteSettings, query: stri
   return parts.join('\n\n');
 }
 
+export function matchInstantConciergeAnswer(settings: SiteSettings, rawQuery: string): string | null {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q || q.length > 180) return null;
+
+  const phone = settings.phoneNumber || '0786 66 77 66 7';
+  const siteUrl = settings.canonicalUrl || 'https://www.ignitedrivingacademy.com';
+  const hourly = settings.defaultHourlyRate || 34;
+
+  // 1. Exact quick-prompt & core intent matches (instant, zero API wait)
+  if (/^(hi|hello|hey|hiya|good\s+(morning|afternoon|evening)|yo|salam|assalam)[!.\s]*$/i.test(q)) {
+    return `Hi! I'm Alisha from Ignite Driving Academy in Coventry. I can help straight away with lesson prices, CV1–CV6 pick-up areas, refunds, cancellations, or booking with ${settings.leadInstructorName}. What would you like to know?`;
+  }
+
+  // Exact/core quick prompt: Pricing & block deals
+  if (
+    /lesson prices|block deals|how much|prices?|pricing|cost|taster|beginner package|intensive|test day car hire|tariff|fee/i.test(q) &&
+    !/theory\s*test\s*fee|practical\s*test\s*fee|dvsa\s*fee/i.test(q)
+  ) {
+    const promoLine = settings.studentDiscountEnabled
+      ? ` A ${settings.discountPct}% verified-student block discount is currently active (code ${settings.promoCode}, valid Student ID required).`
+      : '';
+    return `Single lessons (CV1–CV6 pick-up, paid upfront): 1 hr £${hourly}, 1.5 hrs £52, 2 hrs £65 (recommended). Block bookings: 5 hrs £160, 10 hrs £310 (save £3/hr), 20 hrs £600 (save £4/hr). Offers: 1.5-hr Taster £45, Beginner Package (3.5 hrs + mock slot) £90 (was £120), Bank Holiday 10 hrs £300. Intensive courses: 10 hrs £440, 20 hrs £840, 30 hrs £1,260, 40 hrs £1,600. Test day car hire (existing Ignite pupils only): 2 hrs £65, 2.5 hrs £82.${promoLine} Book online at ${siteUrl} or call/WhatsApp ${phone}.`;
+  }
+
+  // Exact/core quick prompt: Postcodes & coverage (CV1–CV6 vs Warwick/Nuneaton)
+  if (
+    /postcode|pick\s*-?\s*up|cover|cv[1-6]|warwick|nuneaton|leamington|earlsdon|tile\s*hill|canley|cheylesmore|allesley|coundon|binley|walsgrave|bedworth|area/i.test(q) &&
+    !/roundabout|island|route\s+tip|lane/i.test(q)
+  ) {
+    return `All lessons start with door-to-door pick-up strictly in Coventry CV1–CV6 (including Earlsdon, Tile Hill, Canley, Cheylesmore, Allesley, Coundon, Binley, Walsgrave, City Centre, and Warwick University). We take learners from Coventry to Warwick (Wedgnock House DTC) and Nuneaton (Vernons Lane DTC) for route practice and practical tests only — there is no pick-up in Warwick, Nuneaton, or Leamington Spa. Call or WhatsApp ${phone} to check availability.`;
+  }
+
+  // Exact/core quick prompt: Cancellation, 14-day refund & payment policy
+  if (/cancel|refund|14[\s-]*day|24[\s-]*h|payment|instalment|installment|no[\s-]*show|late|deadline|3[\s-]*day/i.test(q)) {
+    return `All lessons are paid in full upfront (no instalments) and booking requests stay provisional until paid, with reminders at 5 days, 3 days (payment deadline), and 48 hours prior. Unused lessons or eligible packages qualify for a full refund within 14 days of purchase (subject to terms). Cancelling 24+ hours before is free with a full refund or reschedule; inside 24 hours or being absent 15 minutes from pick-up incurs the full lesson charge (genuine emergencies may be waived). Call/WhatsApp ${phone} for help.`;
+  }
+
+  // Exact/core quick prompt: Bayton Road practical test & Show Me / Tell Me overview
+  if (
+    /explain the bayton road practical test|show me\s*[/&]\s*tell me|how.*practical test work|what.*practical test|how many faults|dl25/i.test(q)
+  ) {
+    return `The Coventry Bayton Road practical test (CV7 9EJ) runs ~40 minutes of driving (+5–10 mins checks and DL25 debrief), including ~20 mins independent driving (80% Sat-Nav, 20% road signs), 1 of 4 manoeuvres (parallel park, forward/reverse bay park, or pull up on the right), an emergency stop on ~1 in 3 tests, and 2 Show Me / Tell Me vehicle safety questions (1 Tell Me before setting off, 1 Show Me while driving). You pass with 15 or fewer driving faults and 0 serious/dangerous faults. Official DVSA test fee is £62 weekdays (£75 evenings/weekends/bank holidays).`;
+  }
+
+  // Automatic vs Manual availability
+  if (/automatic|auto\s+lesson|manual\s+vs\s+auto/i.test(q)) {
+    if (settings.automaticLessonsEnabled === true) {
+      return `Both manual and automatic driving lessons are currently enabled from Coventry CV1–CV6! Manual gives a full UK Category B licence for both manual and automatic cars. Call or WhatsApp ${phone} or book at ${siteUrl}.`;
+    }
+    return `Right now, online booking focuses on manual dual-control lessons and intensive courses from Coventry CV1–CV6 (passing in a manual lets you drive both manual and automatic cars). Automatic isn't currently active online — call or WhatsApp ${phone} to check future availability.`;
+  }
+
+  // Contact / WhatsApp / Book / Instructor / Reviews / Expanding soon
+  if (
+    /^(phone|number|call|whatsapp|contact|how\s+do\s+i\s+book|book|instructor|who\s+teaches|review|rating|expanding|team)\b/i.test(q) ||
+    /phone\s*number|contact\s*number|whatsapp|who\s+is\s+(the\s+)?instructor|how\s+to\s+book/i.test(q)
+  ) {
+    return `Every lesson is taught personally by DVSA Approved Driving Instructor (ADI) ${settings.leadInstructorName} (formerly Lucky Driving School Coventry, ${settings.googleRating.toFixed(1)}★ across ${settings.googleReviewCount} Google reviews). Demand is growing and we're working towards adding more DVSA-approved instructors soon. Call or WhatsApp ${phone} or book directly online at ${siteUrl}.`;
+  }
+
+  // Theory test overview
+  if (/theory\s*test|hazard\s*perception|pass\s*mark/i.test(q)) {
+    return `The UK theory test (£23 on GOV.UK) has 50 multiple-choice questions (pass mark 43/50) and 14 hazard perception video clips with 15 scorable hazards (pass mark 44/75). You must pass both parts in the same sitting before booking a practical driving test.`;
+  }
+
+  // Learner photography / video permission policy
+  if (/photo|video|picture|promotional|social\s*media.*consent|withdraw.*permission/i.test(q)) {
+    return `Promotional photography and videos at Ignite Driving Academy are completely voluntary and require separate permission (including parent/guardian permission for learners under 18). Declining never affects your lessons or bookings, and you can withdraw permission anytime by contacting ${phone}. Full policy: ${siteUrl}/learner-photography-policy`;
+  }
+
+  return null;
+}
+
 export type AutomationAgentId =
   | 'customer_service'
   | 'voice_call'

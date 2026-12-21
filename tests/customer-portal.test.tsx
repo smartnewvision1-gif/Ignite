@@ -155,9 +155,9 @@ describe('CustomerBookingPortal UI & availability finder', () => {
     expect(headerImg).not.toBeNull();
     expect(headerImg?.getAttribute('src')).toBe('/assets/aistudio/image_ac18af03.png');
 
-    // Front-page hero showcase uses the second uploaded banner image
-    const heroImg = screen.getByAltText(/Ignite Driving Academy Coventry fleet/i);
-    expect(heroImg).toHaveAttribute('src', '/assets/aistudio/image_05c1563c.png');
+    // Front-page hero showcase uses the updated banner image (High First-Time Pass Rate · Training Car)
+    const heroImg = screen.getByAltText(/Ignite Driving Academy Coventry — dual-control blue training cars/i);
+    expect(heroImg).toHaveAttribute('src', '/assets/aistudio/hero_front_banner_high_pass.jpg');
 
     const menuButton = screen.getByRole('button', { name: /Toggle full navigation menu/i });
     fireEvent.click(menuButton);

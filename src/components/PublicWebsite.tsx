@@ -64,6 +64,7 @@ import {
 } from './AcademyExtrasSections';
 import { FaqSection } from './FaqSection';
 import { LocalGuidesSection } from './LocalGuidesSection';
+import { FloatingContactActions } from './FloatingContactActions';
 import { SocialLinksRow } from './SocialIcons';
 
 interface PublicWebsiteProps {
@@ -415,7 +416,7 @@ export function PublicWebsite({
                     { label: 'Pass Photo & Video Gallery', href: '#gallery', show: true },
                     { label: 'DVLA Theory & Hazard Test', href: '#theory-simulator', show: settings.showTheorySimulator },
                     { label: 'Areas Covered & Bayton Rd Map', href: '#test-centre', show: true },
-                    { label: 'About Ignite & Fleet', href: '#about', show: true },
+                    { label: 'About Ignite', href: '#about', show: true },
                     { label: 'Join Our Team (ADIs)', href: '#join-team', show: true },
                     { label: 'DVSA Official News', href: '#dvsa-news', show: true },
                     { label: 'Coventry Areas & Driving Guides (9)', href: '#guides', show: true },
@@ -518,8 +519,6 @@ export function PublicWebsite({
               <div className="lg:col-span-6 flex flex-col justify-between space-y-6">
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm text-slate-200">
-                    <span className="font-semibold text-white">Lessons start in Coventry (CV1–CV6 pick-up only)</span>
-                    <span className="text-[#F2C144]/75" aria-hidden="true">·</span>
                     <a
                       href="#reviews"
                       className="min-h-[44px] inline-flex items-center gap-1 font-semibold text-white hover:text-[#FAE392] tabular-nums transition-colors"
@@ -542,109 +541,54 @@ export function PublicWebsite({
                   </p>
                 </div>
 
+                {/* Key Hero Bullets */}
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-sm font-semibold text-white">
+                  {[
+                    { icon: BadgeCheck, text: 'DVSA ADI · Client-centred coaching' },
+                    { icon: ClipboardList, text: '2-hour lessons recommended' },
+                    { icon: Award, text: '14-day refund on unused hours' },
+                    { icon: Check, text: 'Clear 24-hour cancellation' },
+                  ].map(({ icon: Icon, text }) => (
+                    <li
+                      key={text}
+                      className="gold-hairline-card rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 leading-[1.4]"
+                    >
+                      <span className="w-7 h-7 rounded-lg bg-[#F2C144]/15 border border-[#F2C144]/30 flex items-center justify-center shrink-0">
+                        <Icon className="w-4 h-4 text-[#F2C144]" aria-hidden="true" />
+                      </span>
+                      <span>{text}</span>
+                    </li>
+                  ))}
+                </ul>
+
                 {/* Primary Hero CTAs */}
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <button
                       type="button"
                       onClick={() =>
                         onOpenCheckout({
-                          packageId: 'block10',
+                          packageId: 'single2',
                           postcode,
                           transmission,
                           promoApplied: effectivePromoActive,
                         })
                       }
-                      className="book-btn-flash-amber min-h-[44px] w-full py-3 px-6 text-base font-extrabold tracking-tight rounded-xl whitespace-nowrap"
+                      className="book-btn-flash-amber min-h-[44px] w-full py-3 px-4 text-sm sm:text-[15px] font-extrabold tracking-tight rounded-xl leading-tight"
                     >
-                      Book a lesson
+                      Book a 2-hour lesson – £65
                     </button>
                     <a
                       href={phoneHref}
-                      className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 py-3 px-6 text-base font-bold text-white bg-white/[0.1] hover:bg-white/[0.16] border border-[#F2C144]/45 hover:border-[#FAE392]/75 backdrop-blur-md rounded-xl shadow-[0_12px_28px_-14px_rgba(0,0,0,0.65)] transition-all whitespace-nowrap"
+                      className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 py-3 px-4 text-sm sm:text-[15px] font-bold text-white bg-white/[0.1] hover:bg-white/[0.16] border border-[#F2C144]/45 hover:border-[#FAE392]/75 backdrop-blur-md rounded-xl shadow-[0_12px_28px_-14px_rgba(0,0,0,0.65)] transition-all leading-tight text-center"
                     >
                       <Phone className="w-4 h-4 text-[#F2C144] shrink-0" aria-hidden="true" />
-                      Call {settings.phoneNumber}
+                      <span>Call / WhatsApp {settings.phoneNumber}</span>
                     </a>
                   </div>
                   <p className="text-[13px] text-slate-300">
-                    Free cancellation 24+ hrs before.
+                    Free cancellation with 24+ hours&rsquo; notice · Taster sessions from £45
                   </p>
-                </div>
-
-                {/* 2x3 Key Highlights Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  <a
-                    href="#reviews"
-                    className="gold-hairline-card luxury-card-hover min-h-[44px] rounded-xl px-3.5 py-3 text-left text-white flex items-center gap-2.5 text-sm font-semibold leading-[1.5]"
-                  >
-                    <span className="w-8 h-8 rounded-lg bg-[#F2C144]/15 border border-[#F2C144]/30 flex items-center justify-center shrink-0">
-                      <Star className="w-4 h-4 fill-[#F2C144] text-[#F2C144]" aria-hidden="true" />
-                    </span>
-                    <span>
-                      <strong className="gold-text-gradient font-extrabold tabular-nums">
-                        {settings.googleRating.toFixed(1)}
-                      </strong>{' '}
-                      Google rating
-                    </span>
-                  </a>
-                  <a
-                    href="#about"
-                    className="gold-hairline-card luxury-card-hover min-h-[44px] rounded-xl px-3.5 py-3 text-left text-white flex items-center gap-2.5 text-sm font-semibold leading-[1.5]"
-                  >
-                    <span className="w-8 h-8 rounded-lg bg-[#F2C144]/15 border border-[#F2C144]/30 flex items-center justify-center shrink-0">
-                      <BadgeCheck className="w-4 h-4 text-[#F2C144]" aria-hidden="true" />
-                    </span>
-                    <span>DVSA Approved ADI</span>
-                  </a>
-                  <a
-                    href="#areas"
-                    className="gold-hairline-card luxury-card-hover min-h-[44px] rounded-xl px-3.5 py-3 text-left text-white flex items-center gap-2.5 text-sm font-semibold leading-[1.5]"
-                  >
-                    <span className="w-8 h-8 rounded-lg bg-[#F2C144]/15 border border-[#F2C144]/30 hidden sm:flex items-center justify-center shrink-0">
-                      <MapPin className="w-4 h-4 text-[#F2C144]" aria-hidden="true" />
-                    </span>
-                    <span>Coventry &amp; routes</span>
-                  </a>
-                  <a
-                    href="#about"
-                    className="gold-hairline-card luxury-card-hover min-h-[44px] rounded-xl px-3.5 py-3 text-left text-white flex items-center gap-2.5 text-sm font-semibold leading-[1.5]"
-                  >
-                    <span className="w-8 h-8 rounded-lg bg-[#F2C144]/15 border border-[#F2C144]/30 hidden sm:flex items-center justify-center shrink-0">
-                      <Car className="w-4 h-4 text-[#F2C144]" aria-hidden="true" />
-                    </span>
-                    <span>Dual-control car</span>
-                  </a>
-                  <a
-                    href="#learners-hub"
-                    className="gold-hairline-card luxury-card-hover min-h-[44px] rounded-xl px-3.5 py-3 text-left text-white flex items-center gap-2.5 text-sm font-semibold leading-[1.5]"
-                  >
-                    <span className="w-8 h-8 rounded-lg bg-[#F2C144]/15 border border-[#F2C144]/30 flex items-center justify-center shrink-0">
-                      <Sparkles className="w-4 h-4 text-[#F2C144]" aria-hidden="true" />
-                    </span>
-                    <span>Client Centered Coaching</span>
-                  </a>
-                  <a
-                    href="#pricing"
-                    className="gold-hairline-card luxury-card-hover min-h-[44px] rounded-xl px-3.5 py-3 text-left text-white flex items-center gap-2.5 text-sm font-semibold leading-[1.5]"
-                  >
-                    <span className="w-8 h-8 rounded-lg bg-[#F2C144]/15 border border-[#F2C144]/30 flex items-center justify-center shrink-0">
-                      <ClipboardList className="w-4 h-4 text-[#F2C144]" aria-hidden="true" />
-                    </span>
-                    <span>2hrs Recommended</span>
-                  </a>
-                  <a
-                    href="#about"
-                    className="gold-hairline-card luxury-card-hover min-h-[44px] col-span-2 sm:col-span-3 rounded-xl px-3.5 py-3 text-left text-white flex items-center gap-2.5 text-sm font-semibold leading-[1.5]"
-                  >
-                    <span className="w-8 h-8 rounded-lg bg-[#F2C144]/15 border border-[#F2C144]/30 flex items-center justify-center shrink-0">
-                      <Award className="w-4 h-4 text-[#F2C144]" aria-hidden="true" />
-                    </span>
-                    <span>Skills for Life</span>
-                    <span className="text-slate-300 font-normal hidden sm:inline">
-                      · Safe, confident driving beyond your test
-                    </span>
-                  </a>
                 </div>
 
                 {/* Compact Courses & Prices Jump Strip */}
@@ -678,7 +622,7 @@ export function PublicWebsite({
                   <div className="relative overflow-hidden bg-[#040B20]">
                     <SafeImage
                       src={ACADEMY_ASSETS.heroFrontBanner}
-                      alt="Ignite Driving Academy Coventry fleet — dual-control blue training cars, glass academy centre, and Coventry skyline"
+                      alt="Ignite Driving Academy Coventry — dual-control blue training cars, glass academy centre, and Coventry skyline"
                       className="w-full aspect-video object-cover object-center"
                       loading="eager"
                       fetchPriority="high"
@@ -687,53 +631,52 @@ export function PublicWebsite({
                   </div>
 
                   <div className="p-5 sm:p-6 space-y-4 bg-gradient-to-b from-[#07143A] to-[#040B20] text-white">
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#040B20]/90 border border-[#F2C144]/50 text-[13px] font-semibold text-[#FAE392]">
-                        <Star className="w-3.5 h-3.5 fill-[#F2C144] text-[#F2C144]" aria-hidden="true" />
-                        {settings.googleRating.toFixed(1)} ★ Rated on Google
-                      </span>
-                      <span className="px-3 py-1 rounded-lg bg-[#040B20]/90 border border-white/25 text-[13px] font-semibold text-white">
-                        DVSA Approved Driving Instructor (ADI)
-                      </span>
-                    </div>
                     <div>
                       <p className="font-mono text-[13px] font-semibold uppercase tracking-[0.05em] text-[#FAE392]">
-                        IGNITE DRIVING ACADEMY · Ignite Your Independence
+                        IGNITE DRIVING ACADEMY · IGNITE YOUR INDEPENDENCE
                       </p>
                       <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white mt-1">
-                        Learn, Drive and Succeed.
+                        Learn, Drive and Succeed
                       </h2>
-                      <p className="text-sm sm:text-base text-slate-300 mt-1 leading-[1.5]">
-                        Led by DVSA Approved Driving Instructor <strong className="text-white">{settings.leadInstructorName}</strong>
+                      <p className="text-sm sm:text-base text-slate-300 mt-1.5 leading-[1.5]">
+                        Independent, client-centred driving lessons in Coventry with DVSA Approved Driving Instructor{' '}
+                        <strong className="text-white">{settings.leadInstructorName}</strong>.
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {[
-                        'Expert Instruction',
-                        'High Pass Rate',
-                        'Safe & Confident Driving',
-                        'Flexible Lessons',
-                      ].map((highlight) => (
+                        {
+                          title: 'Expert Instruction',
+                          body: 'Calm, structured coaching focused on the 27 official DVSA skills.',
+                        },
+                        {
+                          title: 'High First-Time Pass Rate',
+                          body: `Proven results — see our ${settings.googleRating.toFixed(1)} Google rating and real pupil reviews.`,
+                        },
+                        {
+                          title: 'Safe & Confident Drivers',
+                          body: 'Skills for life, not just the test. Dual-control car for complete safety.',
+                        },
+                        {
+                          title: 'Flexible 2-Hour Lessons',
+                          body: 'Recommended length for real progress. Clear pricing and 14-day refund.',
+                        },
+                      ].map((item) => (
                         <div
-                          key={highlight}
-                          className="rounded-xl bg-white/8 border border-[#F2C144]/30 px-3 py-2.5 flex items-center gap-2 text-sm font-semibold text-white leading-[1.5]"
+                          key={item.title}
+                          className="rounded-xl bg-white/8 border border-[#F2C144]/30 px-3.5 py-3 flex items-start gap-2.5"
                         >
-                          <Check className="w-4 h-4 text-[#F2C144] shrink-0" aria-hidden="true" />
-                          <span>{highlight}</span>
+                          <Check className="w-4 h-4 text-[#F2C144] shrink-0 mt-0.5" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-white leading-snug">{item.title}</p>
+                            <p className="text-[13px] text-slate-300 mt-0.5 leading-snug">{item.body}</p>
+                          </div>
                         </div>
                       ))}
                     </div>
 
                     <div className="pt-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                      <a
-                        href={phoneHref}
-                        aria-label={`Tap to call ${settings.phoneNumber}`}
-                        className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/25 text-base font-mono font-bold text-white transition-colors whitespace-nowrap"
-                      >
-                        <Phone className="w-4 h-4 text-[#F2C144] shrink-0" aria-hidden="true" />
-                        {settings.phoneNumber}
-                      </a>
                       <button
                         type="button"
                         onClick={() =>
@@ -746,11 +689,19 @@ export function PublicWebsite({
                         }
                         className="book-btn-flash-amber min-h-[44px] flex-1 px-4 py-2.5 rounded-xl text-base font-extrabold whitespace-nowrap"
                       >
-                        Book Your Lesson Today
+                        Book a lesson
                       </button>
+                      <a
+                        href={phoneHref}
+                        aria-label={`Tap to call ${settings.phoneNumber}`}
+                        className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/25 text-base font-mono font-bold text-white transition-colors whitespace-nowrap"
+                      >
+                        <Phone className="w-4 h-4 text-[#F2C144] shrink-0" aria-hidden="true" />
+                        Call {settings.phoneNumber}
+                      </a>
                     </div>
-                    <p className="text-[13px] text-slate-300 text-center sm:text-right">
-                      Free cancellation 24+ hrs before.
+                    <p className="text-[13px] text-slate-300 text-center">
+                      CV1–CV6 door-to-door pick-up · Free cancellation with 24+ hours&rsquo; notice
                     </p>
                   </div>
                 </div>
@@ -843,20 +794,19 @@ export function PublicWebsite({
           </div>
         </section>
 
-        {/* Lesson Prices & Offers (Single Lessons · Blocks & Savings · Hot Offers) */}
+        {/* Transparent Pricing Overview + Full Lesson Prices & Offers */}
         <section id="pricing" className="py-20 md:py-28 bg-[#F6F7FB]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
               <div className="max-w-2xl space-y-2.5">
                 <p className="eyebrow-luxury text-[#AD7508]">
                   Lessons start in Coventry (CV1–CV6 pick-up only) · Paid in full upfront
                 </p>
                 <h2 className="text-3xl sm:text-4xl md:text-[2.75rem] font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
-                  Lesson Prices &amp; Offers.
+                  Transparent Pricing
                 </h2>
-                <p className="text-base text-slate-600 leading-[1.5]">
-                  Binley, Earlsdon, Coventry City Centre, Chapelfields, Stoke Aldermoor, Allesley, Bedworth, Warwick University, Tile Hill, Eastern Green, Walsgrave &amp; Willenhall —{' '}
-                  <strong className="text-[#061133]">2 hrs lesson recommended (2hrs recommended).</strong>
+                <p className="text-base text-slate-600 leading-[1.55]">
+                  Clear rates with no hidden fees. All lessons paid in full upfront. 14-day refund on unused hours.
                 </p>
               </div>
 
@@ -875,8 +825,107 @@ export function PublicWebsite({
               )}
             </div>
 
+            {/* Quick 4-Card Transparent Pricing Summary */}
+            <div className="mb-12">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {([
+                  {
+                    id: 'single1',
+                    title: '1 Hour Lesson',
+                    price: '£34',
+                    note: 'Best for short top-ups',
+                    featured: false,
+                  },
+                  {
+                    id: 'single2',
+                    title: '2 Hour Lesson (Recommended)',
+                    price: '£65',
+                    note: 'Best value for real progress',
+                    featured: true,
+                  },
+                  {
+                    id: 'block10',
+                    title: '10 Hour Block',
+                    price: '£310',
+                    note: 'Save £3 per hour',
+                    featured: false,
+                  },
+                  {
+                    id: 'offer_taster',
+                    title: 'Taster Session',
+                    price: '£45',
+                    note: '1.5 hours – ideal for beginners',
+                    featured: false,
+                  },
+                ] as const).map((card) => (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() =>
+                      onOpenCheckout({
+                        packageId: card.id,
+                        postcode,
+                        transmission,
+                        promoApplied: effectivePromoActive && card.id === 'block10',
+                      })
+                    }
+                    className={`text-left rounded-2xl p-5 transition-all flex flex-col justify-between gap-3 ${
+                      card.featured
+                        ? 'bg-gradient-to-br from-[#0B1F5C] to-[#050E2B] text-white border-2 border-[#F2C144]/75 shadow-[0_18px_40px_-16px_rgba(6,17,51,0.55)] hover:translate-y-[-2px]'
+                        : 'luxury-light-card luxury-card-hover text-[#061133]'
+                    }`}
+                  >
+                    <div>
+                      <p
+                        className={`text-sm font-bold leading-snug ${
+                          card.featured ? 'text-[#FAE392]' : 'text-[#061133]'
+                        }`}
+                      >
+                        {card.title}
+                      </p>
+                      <p
+                        className={`text-3xl font-extrabold font-mono tabular-nums mt-2 ${
+                          card.featured ? 'text-white' : 'text-[#061133]'
+                        }`}
+                      >
+                        {card.price}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span
+                        className={`text-[13px] leading-snug ${
+                          card.featured ? 'text-slate-200' : 'text-slate-600'
+                        }`}
+                      >
+                        {card.note}
+                      </span>
+                      <ArrowRight
+                        className={`w-4 h-4 shrink-0 ${
+                          card.featured ? 'text-[#F2C144]' : 'text-[#1B43B8]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </button>
+                ))}
+              </div>
+              <div className="mt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <a
+                  href="#all-packages"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0A1B4D] hover:bg-[#1B43B8] text-white text-sm sm:text-base font-bold transition-colors self-start"
+                >
+                  View all packages &amp; prices
+                  <ArrowRight className="w-4 h-4 text-[#F2C144]" aria-hidden="true" />
+                </a>
+                <p className="text-[13px] text-slate-600 font-medium">
+                  Free cancellation with 24+ hours&rsquo; notice · CV1–CV6 pick-up only
+                </p>
+              </div>
+            </div>
+
             <div
-              className={`grid grid-cols-1 gap-7 items-stretch ${
+              id="all-packages"
+              className={`grid grid-cols-1 gap-7 items-stretch scroll-mt-20 ${
                 activeHotOffers.length > 0 ? 'lg:grid-cols-3' : 'lg:grid-cols-2'
               }`}
             >
@@ -1552,7 +1601,7 @@ export function PublicWebsite({
           </div>
         </section>
 
-        {/* About Ignite Driving Academy & Modern Dual-Control Fleet */}
+        {/* About Ignite Driving Academy & Modern Dual-Control Car */}
         <AboutAcademySection settings={settings} />
 
         {/* Join Our Team (ADIs & PDIs) */}
@@ -1836,6 +1885,7 @@ export function PublicWebsite({
           </div>
         </div>
       </footer>
+      <FloatingContactActions phoneNumber={settings.phoneNumber} />
     </div>
   );
 }

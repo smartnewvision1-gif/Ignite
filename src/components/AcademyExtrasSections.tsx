@@ -201,8 +201,8 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
   const pillars = [
     {
       icon: Car,
-      title: 'Modern Dual-Control Cars',
-      detail: `Clean, comfortable, air-conditioned vehicles tailored for ${offeredModes}, fitted with professional dual controls and full tuition insurance.`,
+      title: 'Modern Dual-Control Car',
+      detail: `Clean, comfortable, air-conditioned vehicle tailored for ${offeredModes}, fitted with professional dual controls and full tuition insurance.`,
     },
     {
       icon: BadgeCheck,
@@ -259,6 +259,26 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
             })}
           </div>
 
+          <div className="gold-hairline-card rounded-2xl p-5 border border-[#F2C144]/35 bg-[#F2C144]/[0.07] space-y-2 leading-[1.55]">
+            <p className="font-mono text-[13px] font-bold uppercase tracking-[0.06em] text-[#FAE392]">
+              Expanding soon
+            </p>
+            <p className="text-base text-slate-200">
+              Demand for lessons keeps growing, so I&rsquo;m working towards adding more DVSA-approved instructors to the Ignite team. For now, every lesson is taught by me personally.{' '}
+              <a
+                href={`https://wa.me/${toUkWhatsAppDigits(settings.phoneNumber)}?text=${encodeURIComponent(
+                  'Hi Ignite Driving Academy, please let me know when new lesson availability opens up.'
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#FAE392] underline decoration-[#F2C144]/70 underline-offset-4 hover:text-white transition-colors"
+              >
+                Message me on WhatsApp
+              </a>{' '}
+              to be first to know when new availability opens up.
+            </p>
+          </div>
+
           <div className="flex flex-wrap items-center gap-3.5 pt-1">
             <a
               href={phoneHref}
@@ -287,12 +307,12 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
                 alt="Ignite Driving Academy modern dual-control training car in Coventry"
                 loading="lazy"
                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                fallbackTitle="Modern Dual-Control Cars · Ignite Driving Academy"
+                fallbackTitle="Modern Dual-Control Training Car · Ignite Driving Academy"
               />
             </div>
             <div className="px-6 py-4 bg-[#040B20] border-t border-[#F2C144]/25 flex flex-wrap items-center justify-between gap-2 text-[13px]">
               <span className="font-semibold text-white">
-                Modern dual-control fleet · Lessons start in Coventry
+                Modern dual-control training car · Lessons start in Coventry
               </span>
               <span className="font-mono font-bold text-[#FAE392] tracking-[0.04em]">
                 DVSA Approved Driving Instructor (ADI) · {settings.phoneNumber}

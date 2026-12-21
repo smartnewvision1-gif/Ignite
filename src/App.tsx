@@ -161,7 +161,11 @@ function normalizeSettings(raw: Partial<SiteSettings> | undefined): SiteSettings
     maintenanceMode: raw?.maintenanceMode ?? INITIAL_SITE_SETTINGS.maintenanceMode,
     maintenanceMessage: raw?.maintenanceMessage ?? INITIAL_SITE_SETTINGS.maintenanceMessage,
     googleReviewsUrl: upgradeGoogleUrl(raw?.googleReviewsUrl),
-    heroSubheadline: upgradeCopy(raw?.heroSubheadline, INITIAL_SITE_SETTINGS.heroSubheadline),
+    heroSubheadline:
+      typeof raw?.heroSubheadline === 'string' &&
+      raw.heroSubheadline.startsWith('Professional Driving Lessons with a DVSA-Approved Driving Instructor in Coventry.')
+        ? INITIAL_SITE_SETTINGS.heroSubheadline
+        : upgradeCopy(raw?.heroSubheadline, INITIAL_SITE_SETTINGS.heroSubheadline),
     seoDescription: upgradeCopy(raw?.seoDescription, INITIAL_SITE_SETTINGS.seoDescription),
     ogDescription: upgradeCopy(raw?.ogDescription, INITIAL_SITE_SETTINGS.ogDescription),
     offerToggles: {

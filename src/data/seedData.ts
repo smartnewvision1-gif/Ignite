@@ -295,7 +295,7 @@ export const SERVICE_AREAS: ServiceAreaItem[] = [
 export const INITIAL_SITE_SETTINGS: SiteSettings = {
   heroHeadline: 'Learn to Drive with Confidence in Coventry',
   heroSubheadline:
-    'Professional Driving Lessons with a DVSA-Approved Driving Instructor in Coventry. Independent tuition led by Mohammed Farukh Khan (formerly Lucky Driving School Coventry) — CV1–CV6 pick-up across Earlsdon, Tile Hill, Canley, Cheylesmore, Allesley, Coundon, Binley & Walsgrave (2 hrs recommended).',
+    'Independent tuition with Mohammed Farukh Khan (formerly Lucky Driving School). Door-to-door pick-up across CV1–CV6. Structured, client-centred lessons in a modern dual-control car.',
   leadInstructorName: 'Mohammed Farukh Khan',
   phoneNumber: '0786 66 77 66 7',
   googleRating: 5,

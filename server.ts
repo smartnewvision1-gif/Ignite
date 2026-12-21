@@ -19,6 +19,7 @@ import {
   AUTOMATION_AGENTS,
   buildAcademyKnowledgeContext,
   buildConciseConciergeContext,
+  matchInstantConciergeAnswer,
   type AutomationAgentId,
 } from './server/academyKnowledge.ts';
 import {
@@ -2145,15 +2146,9 @@ export async function createApp() {
     })
     .strict();
 
-  app.post('/api/ai/concierge', aiAgentRateLimiter, async (req, res) => {
-    const ai = getGeminiClient();
-    if (!ai) {
-      res.status(503).json({
-        error: 'Alisha AI Assistant requires GEMINI_API_KEY configured in Settings > Secrets.',
-      });
-      return;
-    }
+  const conciergeReplyCache = new Map<string, { reply: string; model: string; expiresAt: number }>();
 
+  app.post('/api/ai/concierge', aiAgentRateLimiter, async (req, res) => {
     const parsedBody = conciergeSchema.safeParse({
       message: typeof req.body?.message === 'string' ? req.body.message : '',
       history: Array.isArray(req.body?.history)
@@ -2180,7 +2175,42 @@ export async function createApp() {
     }
 
     const liveSettings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
-    const contextQuery = `${message} ${(parsedBody.data.history || []).slice(-2).map((h) => h.text).join(' ')}`;
+    const wantsStream =
+      parsedBody.data.stream === true ||
+      (req.headers.accept || '').includes('text/event-stream');
+
+    const historyItems = (parsedBody.data.history || []).slice(-4);
+    const cacheKey = message.toLowerCase().replace(/\s+/g, ' ').trim();
+    const cachedEntry = historyItems.length === 0 ? conciergeReplyCache.get(cacheKey) : undefined;
+    const validCached = cachedEntry && cachedEntry.expiresAt > Date.now() ? cachedEntry : null;
+
+    // 1. Sub-5ms instant verified reply or cached Gemini reply (click and ready)
+    const instantReply = matchInstantConciergeAnswer(liveSettings, message) || validCached?.reply || null;
+    if (instantReply) {
+      const replyModel = validCached?.model || 'ignite-instant';
+      if (wantsStream) {
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Accel-Buffering', 'no');
+        res.write(`data: ${JSON.stringify({ delta: instantReply })}\n\n`);
+        res.write(`data: ${JSON.stringify({ done: true, model: replyModel, instant: true })}\n\n`);
+        res.end();
+        return;
+      }
+      res.json({ reply: instantReply, model: replyModel, instant: true });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Alisha AI Assistant requires GEMINI_API_KEY configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const contextQuery = `${message} ${historyItems.slice(-2).map((h) => h.text).join(' ')}`;
     const knowledge = buildConciseConciergeContext(liveSettings, contextQuery);
 
     const historyText = (parsedBody.data.history || [])
@@ -2202,9 +2232,22 @@ export async function createApp() {
     ].join('\n\n');
 
     const inputPrompt = historyText ? `${historyText}\nVisitor: ${message}\nAlisha:` : message;
-    const wantsStream =
-      parsedBody.data.stream === true ||
-      (req.headers.accept || '').includes('text/event-stream');
+
+    const saveCache = (reply: string, model: string) => {
+      if (historyItems.length === 0 && reply.trim()) {
+        conciergeReplyCache.set(cacheKey, {
+          reply: reply.trim(),
+          model,
+          expiresAt: Date.now() + 5 * 60_000,
+        });
+        if (conciergeReplyCache.size > 250) {
+          const now = Date.now();
+          for (const [k, v] of conciergeReplyCache.entries()) {
+            if (v.expiresAt <= now) conciergeReplyCache.delete(k);
+          }
+        }
+      }
+    };
 
     if (wantsStream) {
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -2229,13 +2272,14 @@ export async function createApp() {
       try {
         let activeModel = CHAT_FAST_MODEL;
         let sentAnyText = false;
+        let fullText = '';
 
         try {
           const stream = await ai.interactions.create({
             model: activeModel,
             input: inputPrompt,
             system_instruction: systemInstruction,
-            generation_config: { thinking_level: 'minimal' },
+            generation_config: { thinking_level: 'minimal', max_output_tokens: 220 },
             stream: true,
             store: false,
           });
@@ -2243,6 +2287,7 @@ export async function createApp() {
             if (clientClosed) break;
             if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
               sentAnyText = true;
+              fullText += event.delta.text;
               writeEvent({ delta: event.delta.text });
             }
           }
@@ -2260,7 +2305,7 @@ export async function createApp() {
             model: activeModel,
             input: inputPrompt,
             system_instruction: systemInstruction,
-            generation_config: { thinking_level: 'minimal' },
+            generation_config: { thinking_level: 'minimal', max_output_tokens: 220 },
             stream: true,
             store: false,
           });
@@ -2268,6 +2313,7 @@ export async function createApp() {
             if (clientClosed) break;
             if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
               sentAnyText = true;
+              fullText += event.delta.text;
               writeEvent({ delta: event.delta.text });
             }
           }
@@ -2277,6 +2323,7 @@ export async function createApp() {
           if (!sentAnyText) {
             writeEvent({ error: 'Received an empty reply from Alisha. Please try again.' });
           } else {
+            saveCache(fullText, activeModel);
             writeEvent({ done: true, model: activeModel });
           }
           res.end();
@@ -2299,7 +2346,7 @@ export async function createApp() {
           model: activeModel,
           input: inputPrompt,
           system_instruction: systemInstruction,
-          generation_config: { thinking_level: 'minimal' },
+          generation_config: { thinking_level: 'minimal', max_output_tokens: 220 },
           store: false,
         });
       } catch (primaryErr) {
@@ -2316,7 +2363,7 @@ export async function createApp() {
           model: activeModel,
           input: inputPrompt,
           system_instruction: systemInstruction,
-          generation_config: { thinking_level: 'minimal' },
+          generation_config: { thinking_level: 'minimal', max_output_tokens: 220 },
           store: false,
         });
       }
@@ -2325,6 +2372,7 @@ export async function createApp() {
         res.status(502).json({ error: 'Received an empty reply from Alisha. Please try again.' });
         return;
       }
+      saveCache(reply, activeModel);
       res.json({ reply, model: activeModel });
     } catch (err) {
       const formatted = formatGeminiError(err, CHAT_FAST_MODEL);
