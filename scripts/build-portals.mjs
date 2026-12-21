@@ -1,5 +1,7 @@
 import { build } from 'vite';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -92,11 +94,16 @@ DirectoryIndex index.html
   AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json image/svg+xml
 </IfModule>
 
+<IfModule mod_mime.c>
+  AddType image/webp .webp
+</IfModule>
+
 <IfModule mod_expires.c>
   ExpiresActive On
   ExpiresByType text/html "access plus 0 seconds"
   ExpiresByType application/javascript "access plus 1 year"
   ExpiresByType text/css "access plus 1 year"
+  ExpiresByType image/webp "access plus 6 months"
   ExpiresByType image/png "access plus 6 months"
   ExpiresByType image/jpeg "access plus 6 months"
   ExpiresByType image/gif "access plus 6 months"
@@ -133,105 +140,291 @@ function getDirStats(dir) {
   return { totalBytes, assetCount };
 }
 
+function hasImageMagick() {
+  try {
+    execFileSync('convert', ['-version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function collectSourceText(baseDir) {
+  const chunks = [];
+  function walk(dir) {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (['node_modules', 'dist', 'dist-portals', 'dist-staging', '.git'].includes(entry.name)) {
+          continue;
+        }
+        walk(full);
+      } else if (/\.(ts|tsx|js|jsx|mjs|cjs|html|css|json|xml|txt|md)$/i.test(entry.name)) {
+        chunks.push(fs.readFileSync(full, 'utf8'));
+      }
+    }
+  }
+  walk(path.join(baseDir, 'src'));
+  walk(path.join(baseDir, 'server'));
+  for (const single of [
+    'server.ts',
+    'index.html',
+    'metadata.json',
+    'public/sw-notifications.js',
+    'public/sitemap.xml',
+    'public/llms.txt',
+    'public/llms-full.txt',
+    'public/ai-info.json',
+    'public/robots.txt',
+  ]) {
+    const p = path.join(baseDir, single);
+    if (fs.existsSync(p)) chunks.push(fs.readFileSync(p, 'utf8'));
+  }
+  return chunks.join('\n');
+}
+
+function walkFiles(dir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkFiles(full, out);
+    else out.push(full);
+  }
+  return out;
+}
+
+/**
+ * Prepares pruned & compressed copies of referenced assets from `public/assets/`
+ * and `src/assets/` once per build run (leaving source files untouched).
+ */
+function prepareOptimizedAssets() {
+  const useConvert = hasImageMagick();
+  const haystack = collectSourceText(rootDir);
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ignite-portal-assets-'));
+  const pubCache = path.join(cacheDir, 'public-assets');
+  const srcCache = path.join(cacheDir, 'src-assets');
+  fs.mkdirSync(pubCache, { recursive: true });
+  fs.mkdirSync(srcCache, { recursive: true });
+
+  const renameMap = new Map();
+  let keptCount = 0;
+  let prunedCount = 0;
+  let origBytes = 0;
+  let optBytes = 0;
+
+  const LOGO_FILES = new Set(['image_b6552a91.png', 'image_ac18af03.png']);
+  const HERO_FILES = new Set(['hero_front_banner_high_pass.jpg']);
+
+  function processTree(srcRoot, destRoot, urlPrefix) {
+    for (const srcFile of walkFiles(srcRoot)) {
+      const rel = path.relative(srcRoot, srcFile);
+      const base = path.basename(srcFile);
+      if (!haystack.includes(base)) {
+        prunedCount += 1;
+        continue;
+      }
+
+      keptCount += 1;
+      const srcSize = fs.statSync(srcFile).size;
+      origBytes += srcSize;
+
+      const ext = path.extname(base).toLowerCase();
+      let destRel = rel;
+      let destFile = path.join(destRoot, destRel);
+      fs.mkdirSync(path.dirname(destFile), { recursive: true });
+
+      const relUrl = `${urlPrefix}/${rel.split(path.sep).join('/')}`;
+
+      if (useConvert && ext === '.png' && urlPrefix === '/assets' && rel.startsWith('aistudio' + path.sep)) {
+        const webpRel = rel.slice(0, -ext.length) + '.webp';
+        const webpFile = path.join(destRoot, webpRel);
+        const maxDim = LOGO_FILES.has(base) ? '960x960>' : '720x720>';
+        const quality = LOGO_FILES.has(base) ? '84' : '76';
+        try {
+          execFileSync('convert', [srcFile, '-strip', '-resize', maxDim, '-quality', quality, webpFile], {
+            stdio: 'ignore',
+          });
+          if (fs.existsSync(webpFile) && fs.statSync(webpFile).size < srcSize) {
+            destRel = webpRel;
+            destFile = webpFile;
+            renameMap.set(relUrl, `${urlPrefix}/${webpRel.split(path.sep).join('/')}`);
+          } else {
+            if (fs.existsSync(webpFile)) fs.rmSync(webpFile);
+            fs.copyFileSync(srcFile, destFile);
+          }
+        } catch {
+          fs.copyFileSync(srcFile, destFile);
+        }
+      } else if (useConvert && (ext === '.jpg' || ext === '.jpeg')) {
+        const maxDim = HERO_FILES.has(base) ? '1376x1376>' : '1200x1200>';
+        const quality = HERO_FILES.has(base) ? '80' : '76';
+        try {
+          execFileSync(
+            'convert',
+            [srcFile, '-strip', '-interlace', 'Plane', '-resize', maxDim, '-quality', quality, destFile],
+            { stdio: 'ignore' }
+          );
+          if (!fs.existsSync(destFile) || fs.statSync(destFile).size >= srcSize) {
+            fs.copyFileSync(srcFile, destFile);
+          }
+        } catch {
+          fs.copyFileSync(srcFile, destFile);
+        }
+      } else {
+        fs.copyFileSync(srcFile, destFile);
+      }
+
+      optBytes += fs.statSync(destFile).size;
+    }
+  }
+
+  processTree(path.join(rootDir, 'public', 'assets'), pubCache, '/assets');
+  processTree(path.join(rootDir, 'src', 'assets'), srcCache, '/src/assets');
+
+  console.log(
+    `[build-portals] Assets optimized (ImageMagick=${useConvert ? 'on' : 'off'}): kept ${keptCount}, pruned ${prunedCount} unused, ${(origBytes / 1024 / 1024).toFixed(1)} MB -> ${(optBytes / 1024 / 1024).toFixed(1)} MB per portal (${renameMap.size} PNGs -> WebP).`
+  );
+
+  return { cacheDir, pubCache, srcCache, renameMap };
+}
+
+function rewriteAssetRefs(outDir, renameMap) {
+  if (renameMap.size === 0) return;
+  const targets = [
+    path.join(outDir, 'index.html'),
+    ...walkFiles(path.join(outDir, 'assets')).filter((f) => /\.(js|css)$/i.test(f)),
+  ].filter((f) => fs.existsSync(f));
+
+  for (const file of targets) {
+    let text = fs.readFileSync(file, 'utf8');
+    let changed = false;
+    for (const [oldRef, newRef] of renameMap.entries()) {
+      if (text.includes(oldRef)) {
+        text = text.split(oldRef).join(newRef);
+        changed = true;
+      }
+    }
+    if (changed) {
+      fs.writeFileSync(file, text, 'utf8');
+    }
+  }
+}
+
 async function run() {
   if (fs.existsSync(outRoot)) {
     fs.rmSync(outRoot, { recursive: true, force: true });
   }
   fs.mkdirSync(outRoot, { recursive: true });
 
-  const srcAssets = path.join(rootDir, 'src', 'assets');
+  const optimized = prepareOptimizedAssets();
   const manifestEntries = [];
 
-  for (const portal of PORTALS) {
-    const outDir = path.join(outRoot, portal.target);
-    const origin = isStaging ? portal.stagingOrigin : portal.prodOrigin;
-    const effectiveNoindex = isStaging ? true : portal.noindex;
-    const effectiveTitle = isStaging ? `[STAGING] ${portal.title}` : portal.title;
+  try {
+    for (const portal of PORTALS) {
+      const outDir = path.join(outRoot, portal.target);
+      const origin = isStaging ? portal.stagingOrigin : portal.prodOrigin;
+      const effectiveNoindex = isStaging ? true : portal.noindex;
+      const effectiveTitle = isStaging ? `[STAGING] ${portal.title}` : portal.title;
 
-    process.env.VITE_PORTAL_TARGET = portal.target;
-    process.env.VITE_BASE_PATH = isStaging ? './' : '/';
+      process.env.VITE_PORTAL_TARGET = portal.target;
+      process.env.VITE_BASE_PATH = isStaging ? './' : '/';
 
-    const folderName = isStaging ? 'dist-staging' : 'dist-portals';
-    console.log(`\n[build-portals] Building "${portal.target}" (${isStaging ? 'STAGING' : 'PRODUCTION'}) -> ${folderName}/${portal.target}`);
-    await build({
-      root: rootDir,
-      configFile: path.join(rootDir, 'vite.config.ts'),
-      build: {
-        outDir,
-        emptyOutDir: true,
-      },
-      logLevel: 'warn',
-    });
+      const folderName = isStaging ? 'dist-staging' : 'dist-portals';
+      console.log(`\n[build-portals] Building "${portal.target}" (${isStaging ? 'STAGING' : 'PRODUCTION'}) -> ${folderName}/${portal.target}`);
+      await build({
+        root: rootDir,
+        configFile: path.join(rootDir, 'vite.config.ts'),
+        build: {
+          outDir,
+          emptyOutDir: true,
+        },
+        logLevel: 'warn',
+      });
 
-    if (fs.existsSync(srcAssets)) {
-      fs.cpSync(srcAssets, path.join(outDir, 'src', 'assets'), { recursive: true, force: true });
-    }
-
-    const htmlPath = path.join(outDir, 'index.html');
-    if (fs.existsSync(htmlPath)) {
-      let html = fs.readFileSync(htmlPath, 'utf8');
-      html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${effectiveTitle}</title>`);
-      html = html.replace(
-        /<meta\s+name="description"\s+content="[\s\S]*?"\s*\/>/i,
-        `<meta name="description" content="${portal.description}" />`
-      );
-      html = html.replace(
-        /<link\s+rel="canonical"\s+href="[^"]*"\s*\/>/i,
-        `<link rel="canonical" href="${origin}/" />`
-      );
-      html = html.replace(
-        /<meta\s+name="robots"\s+content="[^"]*"\s*\/>/i,
-        effectiveNoindex
-          ? '<meta name="robots" content="noindex, nofollow" />'
-          : '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />'
-      );
-      fs.writeFileSync(htmlPath, html, 'utf8');
-    }
-
-    if (portal.target !== 'www' || isStaging) {
-      for (const publicFile of ['sitemap.xml', 'llms.txt', 'llms-full.txt', 'ai-info.json']) {
-        const candidate = path.join(outDir, publicFile);
+      // Replace unoptimized public/assets copies (keep Vite's JS/CSS bundles intact in outDir/assets/)
+      const outAistudio = path.join(outDir, 'assets', 'aistudio');
+      if (fs.existsSync(outAistudio)) {
+        fs.rmSync(outAistudio, { recursive: true, force: true });
+      }
+      for (const pubRootFile of ['coventry-dvsa-test-centre.jpg', 'hot-offers-fire.gif']) {
+        const candidate = path.join(outDir, 'assets', pubRootFile);
         if (fs.existsSync(candidate)) fs.rmSync(candidate);
       }
-      if (effectiveNoindex) {
-        fs.writeFileSync(path.join(outDir, 'robots.txt'), 'User-agent: *\nDisallow: /\n', 'utf8');
+      fs.cpSync(optimized.pubCache, path.join(outDir, 'assets'), { recursive: true, force: true });
+      fs.cpSync(optimized.srcCache, path.join(outDir, 'src', 'assets'), { recursive: true, force: true });
+
+      const htmlPath = path.join(outDir, 'index.html');
+      if (fs.existsSync(htmlPath)) {
+        let html = fs.readFileSync(htmlPath, 'utf8');
+        html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${effectiveTitle}</title>`);
+        html = html.replace(
+          /<meta\s+name="description"\s+content="[\s\S]*?"\s*\/>/i,
+          `<meta name="description" content="${portal.description}" />`
+        );
+        html = html.replace(
+          /<link\s+rel="canonical"\s+href="[^"]*"\s*\/>/i,
+          `<link rel="canonical" href="${origin}/" />`
+        );
+        html = html.replace(
+          /<meta\s+name="robots"\s+content="[^"]*"\s*\/>/i,
+          effectiveNoindex
+            ? '<meta name="robots" content="noindex, nofollow" />'
+            : '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />'
+        );
+        fs.writeFileSync(htmlPath, html, 'utf8');
       }
+
+      rewriteAssetRefs(outDir, optimized.renameMap);
+
+      if (portal.target !== 'www' || isStaging) {
+        for (const publicFile of ['sitemap.xml', 'llms.txt', 'llms-full.txt', 'ai-info.json']) {
+          const candidate = path.join(outDir, publicFile);
+          if (fs.existsSync(candidate)) fs.rmSync(candidate);
+        }
+        if (effectiveNoindex) {
+          fs.writeFileSync(path.join(outDir, 'robots.txt'), 'User-agent: *\nDisallow: /\n', 'utf8');
+        }
+      }
+
+      fs.writeFileSync(path.join(outDir, '.htaccess'), buildHtaccess(effectiveNoindex, portal.target), 'utf8');
+
+      const stats = getDirStats(outDir);
+      console.log(`[build-portals]   -> ${folderName}/${portal.target}: ${(stats.totalBytes / 1024 / 1024).toFixed(2)} MB`);
+      manifestEntries.push({
+        target: portal.target,
+        stage: isStaging ? 'staging' : 'production',
+        origin,
+        prodOrigin: portal.prodOrigin,
+        noindex: effectiveNoindex,
+        hasHtaccess: fs.existsSync(path.join(outDir, '.htaccess')),
+        hasIndexHtml: fs.existsSync(htmlPath),
+        assetBundles: stats.assetCount,
+        totalBytes: stats.totalBytes,
+        builtAt: new Date().toISOString(),
+      });
     }
 
-    fs.writeFileSync(path.join(outDir, '.htaccess'), buildHtaccess(effectiveNoindex, portal.target), 'utf8');
+    fs.writeFileSync(
+      path.join(outRoot, 'manifest.json'),
+      JSON.stringify(
+        {
+          stage: isStaging ? 'staging' : 'production',
+          generatedAt: new Date().toISOString(),
+          portals: manifestEntries,
+        },
+        null,
+        2
+      ),
+      'utf8'
+    );
 
-    const stats = getDirStats(outDir);
-    manifestEntries.push({
-      target: portal.target,
-      stage: isStaging ? 'staging' : 'production',
-      origin,
-      prodOrigin: portal.prodOrigin,
-      noindex: effectiveNoindex,
-      hasHtaccess: fs.existsSync(path.join(outDir, '.htaccess')),
-      hasIndexHtml: fs.existsSync(htmlPath),
-      assetBundles: stats.assetCount,
-      totalBytes: stats.totalBytes,
-      builtAt: new Date().toISOString(),
-    });
+    console.log(
+      `\n[build-portals] All 6 ${isStaging ? 'STAGING' : 'PRODUCTION'} subdomain bundles built cleanly in ${isStaging ? 'dist-staging' : 'dist-portals'}/.`
+    );
+  } finally {
+    fs.rmSync(optimized.cacheDir, { recursive: true, force: true });
   }
-
-  fs.writeFileSync(
-    path.join(outRoot, 'manifest.json'),
-    JSON.stringify(
-      {
-        stage: isStaging ? 'staging' : 'production',
-        generatedAt: new Date().toISOString(),
-        portals: manifestEntries,
-      },
-      null,
-      2
-    ),
-    'utf8'
-  );
-
-  console.log(
-    `\n[build-portals] All 6 ${isStaging ? 'STAGING' : 'PRODUCTION'} subdomain bundles built cleanly in ${isStaging ? 'dist-staging' : 'dist-portals'}/.`
-  );
 }
 
 run().catch((err) => {
