@@ -2,122 +2,68 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://www.ignitedrivingacademy.com/</loc>
-    <lastmod>2026-12-15</lastmod>
+    <lastmod>2026-12-20</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=pricing</loc>
-    <lastmod>2026-12-15</lastmod>
+    <loc>https://www.ignitedrivingacademy.com/driving-lessons-coventry</loc>
+    <lastmod>2026-12-20</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.95</priority>
   </url>
   <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=intensive</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=test-day-hire</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.85</priority>
-  </url>
-  <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=payment-policy</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.85</priority>
-  </url>
-  <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=roundabouts</loc>
-    <lastmod>2026-12-15</lastmod>
+    <loc>https://www.ignitedrivingacademy.com/driving-instructor-coventry</loc>
+    <lastmod>2026-12-20</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=bayton-road-test-centre</loc>
-    <lastmod>2026-12-15</lastmod>
+    <loc>https://www.ignitedrivingacademy.com/intensive-driving-courses-coventry</loc>
+    <lastmod>2026-12-20</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://www.ignitedrivingacademy.com/driving-lesson-prices-coventry</loc>
+    <lastmod>2026-12-20</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://www.ignitedrivingacademy.com/driving-test-preparation-coventry</loc>
+    <lastmod>2026-12-20</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=practical-test-guide</loc>
-    <lastmod>2026-12-15</lastmod>
+    <loc>https://www.ignitedrivingacademy.com/nervous-drivers-coventry</loc>
+    <lastmod>2026-12-20</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=show-me-tell-me</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=examiner-sheet</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=theory-simulator</loc>
-    <lastmod>2026-12-15</lastmod>
+    <loc>https://www.ignitedrivingacademy.com/coventry-roundabout-guides</loc>
+    <lastmod>2026-12-20</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=areas</loc>
-    <lastmod>2026-12-15</lastmod>
+    <loc>https://www.ignitedrivingacademy.com/coventry-areas-covered</loc>
+    <lastmod>2026-12-20</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=reviews</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>weekly</changefreq>
+    <loc>https://www.ignitedrivingacademy.com/coventry-driving-guides</loc>
+    <lastmod>2026-12-20</lastmod>
+    <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://www.ignitedrivingacademy.com/?section=faq</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://www.ignitedrivingacademy.com/llms.txt</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://www.ignitedrivingacademy.com/llms-full.txt</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.75</priority>
-  </url>
-  <url>
-    <loc>https://www.ignitedrivingacademy.com/ai-info.json</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.75</priority>
-  </url>
-  <url>
-    <loc>https://www.ignitedrivingacademy.com/?policy=terms</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
-  </url>
-  <url>
-    <loc>https://www.ignitedrivingacademy.com/?policy=privacy</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
+    <loc>https://www.ignitedrivingacademy.com/learner-photography-policy</loc>
+    <lastmod>2026-12-20</lastmod>
+    <changefreq>yearly</changefreq>
     <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://www.ignitedrivingacademy.com/?policy=cookies</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.4</priority>
   </url>
 </urlset>

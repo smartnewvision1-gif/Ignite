@@ -69,9 +69,16 @@ function buildHtaccess(noindex, portalTarget) {
   const apiOrigin = (process.env.VITE_API_BASE_URL || 'https://api.ignitedrivingacademy.com').trim();
   const supabaseOrigin = (process.env.VITE_SUPABASE_URL || 'https://*.supabase.co').trim();
   const robotsHeader = noindex ? '\n  Header always set X-Robots-Tag "noindex, nofollow"' : '';
-  const rewriteBase = isStaging ? '' : '\n  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]';
+  const httpsRedirect = isStaging
+    ? ''
+    : '\n  RewriteCond %{HTTPS} !=on\n  RewriteCond %{HTTP:X-Forwarded-Proto} !https\n  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]\n';
 
   return `# Ignite Driving Academy (${isStaging ? 'STAGING' : 'PRODUCTION'} - ${portalTarget})
+DirectoryIndex index.html
+<IfModule mod_autoindex.c>
+  Options -Indexes
+</IfModule>
+
 <IfModule mod_headers.c>
   Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
   Header always set X-Content-Type-Options "nosniff"
@@ -97,10 +104,10 @@ function buildHtaccess(noindex, portalTarget) {
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteCond %{HTTPS} !=on${rewriteBase}
+  RewriteBase /${httpsRedirect}
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteRule . index.html [L]
+  RewriteRule . /index.html [L]
 </IfModule>
 `;
 }

@@ -1,34 +1,53 @@
 # Ignite Driving Academy — Coventry Driving Lessons
 
-> Ignite Driving Academy ("Ignite your independence", formerly Lucky Driving School Coventry) is a 5.0-star rated driving academy led by DVSA Approved Driving Instructor (ADI) Mohammed Farukh Khan, starting all lessons in Coventry (CV1–CV6 pick-up only) with Client-Centered Coaching and Structured Lessons.
+> Ignite Driving Academy ("Ignite your independence", formerly Lucky Driving School Coventry) is an independent Coventry driving academy led by DVSA Approved Driving Instructor (ADI) Mohammed Farukh Khan, starting all lessons in Coventry (CV1–CV6 pick-up only) with Client-Centered Coaching and Structured Lessons.
 
 - Website: https://www.ignitedrivingacademy.com/
 - Direct Phone & WhatsApp: +44 7866 677667 (0786 66 77 66 7)
+- Google Business Profile: https://share.google/tyJpkHLOGfBT5P8X0
 - Location & Pick-Up Coverage: Coventry, West Midlands, UK (CV1–CV6 pick-up only)
-- DVSA Practical Test Centres Covered (starting from Coventry): Coventry (Bayton Road), Warwick (Wedgnock House — practice & test only from Coventry), Nuneaton (Vernons Lane — practice & test only from Coventry)
-- Google Rating: 5.0 / 5.0 across 91 verified Google reviews (formerly Lucky Driving School Coventry)
+- Key Coventry Neighbourhoods: Earlsdon (CV5), Tile Hill (CV4), Canley (CV4), Cheylesmore (CV3), Allesley (CV5), Coundon (CV6), Binley (CV3), Walsgrave (CV2)
+- DVSA Practical Test Centres Covered (starting from Coventry only): Coventry (Bayton Road, CV7 9EJ), Warwick (Wedgnock House — practice & test only, no Warwick pick-up), Nuneaton (Vernons Lane — practice & test only, no Nuneaton pick-up)
 - Recommended Session Length: 2-hour driving lessons recommended for faster skill retention and test-route mileage
+- Last Updated: 2026-12-20
 
-## Teaching Approach
+## Teaching Approach & Transmission Availability
 - **Client Centered Coaching**: Personalised coaching adapted around each learner's confidence, pace, and goals rather than a one-size-fits-all script.
-- **Skills for Life**: Confidence, hazard anticipation, and safe independent judgement beyond your practical driving test.
-- **Structured Lessons**: Step-by-step progression tracked against all 27 official DVSA *Ready to Pass?* skills in modern dual-control Manual vehicles (plus Intensive courses and optional Automatic tuition when enabled).
+- **Skills for Life**: Confidence, hazard anticipation, and safe independent judgement beyond the practical driving test.
+- **Structured Lessons**: Step-by-step progression tracked against all 27 official DVSA *Ready to Pass?* skills in modern dual-control **Manual** vehicles (plus Intensive courses). Online booking currently covers manual tuition only; call or WhatsApp 0786 66 77 66 7 to check future automatic availability.
 
 ## Lesson Prices & Courses (GBP — Paid in Full Upfront, No Instalments)
-- **Single Lessons**: 1 Hour £34.00 | 1.5 Hours £52.00 | 2 Hours £65.00 (Recommended)
-- **Block Bookings (Best value per hour · Optional seasonal 10% verified-student promotional offer when enabled in Website Editor)**: 5 Hours £160.00 | 10 Hours £310.00 (Save £3/hr vs single lessons) | 20 Hours £600.00 (Save £4/hr vs single lessons)
-- **Hot Offers**: Taster Session 1.5 Hours £45 | Beginner Package (2hrs + 1.5hrs + Test Slot) £90 | Bank Holiday Deal 10 Hours £300
-- **Intensive Courses**: 10 Hours £440 | 20 Hours £840 | 30 Hours £1,260 | 40 Hours £1,600
-- **Test Day Car Hire (Existing Ignite Learners Only)**: 2 Hours £65 | 2.5 Hours £82
-- *Note: Credit card charges may apply for all payment methods.*
+- **Single Lessons**: 1 Hour £34.00 | 1.5 Hours £52.00 | 2 Hours £65.00 (was £68.00 — recommended)
+- **Block Bookings (Best value per hour)**: 5 Hours £160.00 (£32/hr) | 10 Hours £310.00 (£31/hr — Save £3/hr vs single lessons) | 20 Hours £600.00 (£30/hr — Save £4/hr vs single lessons)
+- **Hot Offers**: Taster Session 1.5 Hours £45.00 (was £54.00 — save £9) | Beginner Package (2hrs + 1.5hrs + Mock Test Slot) £90.00 (was £120.00 — Save £30) | Bank Holiday Deal 10 Hours £300.00 (£30/hr, seasonal)
+- **Intensive Courses**: 10 Hours £440.00 | 20 Hours £840.00 | 30 Hours £1,260.00 | 40 Hours £1,600.00
+- **Test Day Car Hire (Existing Ignite Learners Only)**: 2 Hours £65.00 | 2.5 Hours £82.00
+- *Note: Credit card charges may apply for all payment methods. Official DVSA test fees are paid separately on GOV.UK.*
 
-## Refund, Cancellation & Safety Policies
-- **14-Day Refund Guarantee**: Full refund within 14 days of purchase on any unused driving lessons or eligible packages, subject to terms and statutory consumer rights. Ignite Driving Academy acts as the contracting supplier responsible for advance payments and refunds even when lessons are delivered by self-employed instructors.
+## Refund, Cancellation, Safety & Photography Policies
+- **14-Day Refund Guarantee**: Full refund within 14 days of purchase on any unused driving lessons or eligible packages, subject to terms and statutory consumer rights.
 - **Cancellations (24+ Hours' Notice)**: Free cancellation 24+ hrs before — full refund or free reschedule.
-- **Late Cancellations (<24 Hours) & No-Shows**: Late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund. Leaving the instructor waiting 15 minutes at the agreed pickup point counts as a missed lesson. Genuine emergencies (such as sudden illness or bereavement) may be waived.
-- **Fitness, Eyesight & Entitlement**: Instructors may refuse or end a lesson if a learner is unfit to drive or does not meet provisional licence entitlement, UK eyesight standard (20m number-plate check), or safe footwear requirements.
+- **Late Cancellations (<24 Hours) & No-Shows**: Full charge for the entire duration of the lesson, no refund. Leaving the instructor waiting 15 minutes at the agreed pick-up point counts as a missed lesson. Genuine emergencies may be waived.
+- **Fitness, Eyesight & Entitlement**: Valid provisional licence, 20m number-plate eyesight standard, safe footwear, and fitness to drive are required.
+- **Learner Photography & Videos**: Entirely voluntary with separate permission for promotional use (including parent/guardian permission for learners under 18). Permission may be withdrawn at any time. See https://www.ignitedrivingacademy.com/learner-photography-policy
 
-## AI Knowledge Endpoints
-- [Full Academy Reference & FAQs](https://www.ignitedrivingacademy.com/llms-full.txt): Extended curriculum, FAQ answers, Coventry CV1–CV6 pick-up details, and DVSA test centre guidance.
-- [Structured Entity Feed (JSON)](https://www.ignitedrivingacademy.com/ai-info.json): Machine-readable prices, services, FAQs, and hours for AI search engines.
-- [XML Sitemap](https://www.ignitedrivingacademy.com/sitemap.xml): Search index links.
+## Dedicated Coventry Pages
+- [Driving Lessons Coventry](https://www.ignitedrivingacademy.com/driving-lessons-coventry)
+- [Driving Instructor Coventry](https://www.ignitedrivingacademy.com/driving-instructor-coventry)
+- [Intensive Driving Courses Coventry](https://www.ignitedrivingacademy.com/intensive-driving-courses-coventry)
+- [Driving Lessons for Nervous Drivers](https://www.ignitedrivingacademy.com/nervous-drivers-coventry)
+- [Driving Lesson Prices Coventry](https://www.ignitedrivingacademy.com/driving-lesson-prices-coventry)
+- [Coventry Roundabout Guides](https://www.ignitedrivingacademy.com/coventry-roundabout-guides)
+- [Driving Test Preparation Coventry](https://www.ignitedrivingacademy.com/driving-test-preparation-coventry)
+- [Coventry Areas Covered](https://www.ignitedrivingacademy.com/coventry-areas-covered)
+- [Coventry Driving Guides](https://www.ignitedrivingacademy.com/coventry-driving-guides)
+- [Learner Photography Policy](https://www.ignitedrivingacademy.com/learner-photography-policy)
+
+## Official Profiles & AI Knowledge Endpoints
+- Instagram: https://www.instagram.com/ignitedrivingacademycoventry/
+- TikTok: https://www.tiktok.com/@ignitedrivingacademy
+- YouTube: https://www.youtube.com/@ignitedrivingacademy
+- X: https://x.com/ignitedriveuk
+- [Full Academy Reference & FAQs](https://www.ignitedrivingacademy.com/llms-full.txt)
+- [Structured Entity Feed (JSON)](https://www.ignitedrivingacademy.com/ai-info.json)
+- [XML Sitemap](https://www.ignitedrivingacademy.com/sitemap.xml)
