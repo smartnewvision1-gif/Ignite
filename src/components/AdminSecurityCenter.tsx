@@ -46,6 +46,7 @@ import { BackendSecurityPanel } from './BackendSecurityPanel';
 import { EnterpriseGovPanel } from './EnterpriseGovPanel';
 import { InstructorEnterpriseDashboard } from './InstructorEnterpriseDashboard';
 import { SmartSchedulingPanel } from './SmartSchedulingPanel';
+import { AvailabilityRulesPanel } from './AvailabilityRulesPanel';
 import { WorkspaceShell } from './WorkspaceShell';
 
 export type AdminTab =
@@ -2185,12 +2186,19 @@ export function AdminSecurityCenter({
         )}
 
         {tab === 'scheduling' && (
-          <SmartSchedulingPanel
-            staffToken={staffToken}
-            instructors={instructors}
-            date={lessons[0]?.date || new Date().toISOString().slice(0, 10)}
-            onOpenDiary={() => onNavigate('diary')}
-          />
+          <div className="space-y-6">
+            <SmartSchedulingPanel
+              staffToken={staffToken}
+              instructors={instructors}
+              date={lessons[0]?.date || new Date().toISOString().slice(0, 10)}
+              onOpenDiary={() => onNavigate('diary')}
+            />
+            <AvailabilityRulesPanel
+              staffToken={staffToken}
+              instructors={instructors}
+              defaultDate={lessons[0]?.date}
+            />
+          </div>
         )}
 
         {tab === 'governance' && (

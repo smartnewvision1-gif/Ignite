@@ -147,9 +147,11 @@ export function LegalDocumentsModal({
                     Coventry are welcome to meet their instructor at an agreed starting point within Coventry.
                   </li>
                   <li>
-                    All single lessons, block bookings, promotional offers, intensive courses, and test day car
-                    hire must be <strong>paid in full upfront prior to the lesson or course start time</strong>.
-                    Instalment plans are not offered.
+                    Single lessons, block bookings, promotional offers, and test day car hire are payable upfront
+                    prior to the lesson start time.{' '}
+                    <strong>Intensive courses may be paid in full or split into two equal payments</strong>{' '}
+                    (50% deposit to reserve your course dates, and the remaining 50% balance payable before day
+                    1 begins).
                   </li>
                   <li>
                     <strong>Payment Methods &amp; Card Charges:</strong> We accept bank transfer, cash, debit
@@ -177,24 +179,23 @@ export function LegalDocumentsModal({
 
               <section className="space-y-2">
                 <h3 className="text-base font-bold text-slate-900">
-                  2. Lesson Cancellations, 24+ Hours&apos; Notice &amp; No-Shows
+                  2. Changing or Cancelling a Lesson (24 Hours&apos; Notice &amp; No-Shows)
                 </h3>
                 <ul className="list-disc pl-5 space-y-1.5">
                   <li>
-                    <strong>24+ Hours&apos; Notice (Full Refund or Free Reschedule):</strong> Confirmed bookings
-                    cancelled <strong>24+ hours ahead</strong> receive a{' '}
-                    <strong>full refund or free reschedule</strong> — call or message on{' '}
-                    <a href={phoneHref} className="text-[#1B43B8] font-mono underline">
+                    <strong>Changing or cancelling a lesson:</strong> Give at least{' '}
+                    <strong>24 hours&apos; notice</strong> to change, refund or credit a lesson. Under 24
+                    hours&apos; notice, or if you aren&apos;t at the pick-up point within{' '}
+                    <strong>15 minutes</strong> of the agreed time, the full lesson fee is charged. We may waive
+                    this for genuine emergencies.
+                  </li>
+                  <li>
+                    To cancel, message or call{' '}
+                    <a href={phoneHref} className="text-[#1B43B8] font-mono font-semibold underline">
                       {settings.phoneNumber}
-                    </a>{' '}
-                    direct (call/SMS) or on WhatsApp.
-                  </li>
-                  <li>
-                    <strong>Under 24 Hours&apos; Notice or Missed Lessons:</strong> Late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund. Being absent from the agreed Coventry pickup point for <strong>15 minutes</strong> counts as a missed lesson (&ldquo;no-show&rdquo;). Late arrivals under 15 minutes still finish at the originally scheduled end time with no fee reduction.
-                  </li>
-                  <li>
-                    <strong>Genuine Emergencies:</strong> Cancellation charges may be waived in verified genuine
-                    emergencies such as sudden illness or bereavement.
+                    </a>
+                    . Late arrivals under 15 minutes still finish at the originally scheduled end time with no
+                    fee reduction.
                   </li>
                   <li>
                     <strong>Unfit or Ineligible to Drive:</strong> Instructors may end or refuse a lesson if you do
@@ -212,14 +213,16 @@ export function LegalDocumentsModal({
 
               <section className="space-y-2">
                 <h3 className="text-base font-bold text-slate-900">
-                  3. 14-Day Refund Policy, Block Bookings &amp; Intensive Courses
+                  3. 14-Day Cancellation Right, Block Bookings &amp; Intensive Courses
                 </h3>
                 <ul className="list-disc pl-5 space-y-1.5">
                   <li>
-                    <strong>14-Day Full Refund Window:</strong> Ignite Driving Academy based in Coventry offers a{' '}
-                    <strong>full refund within 14 days of purchase on any unused driving lessons</strong> or
-                    eligible packages, subject to these Terms &amp; Conditions and your statutory consumer
-                    rights.
+                    <strong>14-Day Cancellation Right:</strong> You can cancel your booking or package within{' '}
+                    <strong>14 days of purchase</strong> and receive a refund of any lessons not yet taken. If
+                    you ask us to start lessons within the 14 days, we&apos;ll deduct the proportionate cost of
+                    lessons already delivered. For example, if you take 2 hours of a 10-hour block, we refund the
+                    remaining 8 hours at the block rate. Refunds go to your original payment method within{' '}
+                    <strong>14 days of your cancellation</strong>.
                   </li>
                   <li>
                     <strong>Contracting Supplier Responsibility:</strong> Ignite Driving Academy acts as the
@@ -235,11 +238,6 @@ export function LegalDocumentsModal({
                   <li>
                     Prepaid block hours should be completed within <strong>6 months from the date of purchase</strong>{' '}
                     unless extended in writing by Ignite Driving Academy.
-                  </li>
-                  <li>
-                    Where tuition begins during the 14-day cooling-off window at your request, you pay for
-                    lessons already delivered or properly charged under Section 2. Once eligible unused hours are
-                    confirmed, refunds are issued promptly back to the original payment method.
                   </li>
                 </ul>
               </section>
@@ -412,9 +410,116 @@ export function LegalDocumentsModal({
                 </p>
               </section>
 
+              <section className="space-y-3">
+                <h3 className="text-base font-bold text-slate-900">
+                  8. Practical Driving Test Readiness – Instructor&apos;s Right to Refuse Test Support
+                </h3>
+
+                <div className="space-y-1.5">
+                  <h4 className="text-sm font-bold text-slate-900">Our commitment to road safety</h4>
+                  <p>
+                    At Ignite Driving Academy, our priority is to ensure that every learner is sufficiently
+                    prepared, competent and safe before attending their practical driving test.
+                  </p>
+                  <p>
+                    Booking or paying for a practical driving test does not automatically mean that an instructor
+                    is obliged to provide the vehicle or accompany the learner on the test.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <h4 className="text-sm font-bold text-slate-900">Mandatory mock driving assessment</h4>
+                  <p>
+                    Before supporting a learner at their practical driving test, the instructor reserves the
+                    right to conduct a mock driving test under realistic DVSA practical test conditions.
+                  </p>
+                  <p>The assessment may include:</p>
+                  <ul className="list-disc pl-5 space-y-1">
+                    <li>Independent driving.</li>
+                    <li>Appropriate observations and awareness.</li>
+                    <li>Junctions and roundabouts.</li>
+                    <li>Manoeuvres.</li>
+                    <li>Hazard perception and anticipation.</li>
+                    <li>Appropriate speed and positioning.</li>
+                    <li>Vehicle control.</li>
+                    <li>Safe decision-making and compliance with road traffic rules.</li>
+                  </ul>
+                </div>
+
+                <div className="space-y-1.5">
+                  <h4 className="text-sm font-bold text-slate-900">Grounds for refusing test support</h4>
+                  <p>
+                    Following the mock assessment and consideration of the learner&apos;s overall driving ability,
+                    the instructor reserves the right to refuse to provide the vehicle or accompany the learner
+                    to their practical driving test if:
+                  </p>
+                  <ul className="list-disc pl-5 space-y-1">
+                    <li>The learner commits one or more serious or dangerous faults during the mock test.</li>
+                    <li>
+                      The learner demonstrates unsafe driving or poor judgement that could put themselves,
+                      passengers or other road users at risk.
+                    </li>
+                    <li>
+                      The learner repeatedly demonstrates inadequate observations, vehicle control or awareness.
+                    </li>
+                    <li>
+                      The instructor reasonably considers that the learner has not reached the required standard
+                      of driving competence and safety.
+                    </li>
+                    <li>
+                      The learner is not sufficiently prepared to undertake the practical driving test safely
+                      and independently.
+                    </li>
+                  </ul>
+                </div>
+
+                <div className="space-y-1.5">
+                  <h4 className="text-sm font-bold text-slate-900">Instructor&apos;s professional judgement</h4>
+                  <p>
+                    The final decision regarding whether the instructor is willing to provide the vehicle and
+                    test-day support rests with the instructor, based on their professional assessment of the
+                    learner&apos;s readiness and road safety.
+                  </p>
+                  <p>
+                    Learners must understand that instructors cannot guarantee test readiness simply because a
+                    practical test has been booked.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <h4 className="text-sm font-bold text-slate-900">Communication and further lessons</h4>
+                  <p>Where an instructor considers a learner not ready:</p>
+                  <ul className="list-disc pl-5 space-y-1">
+                    <li>The instructor will explain the concerns and areas requiring improvement.</li>
+                    <li>Further driving lessons and additional practice may be recommended.</li>
+                    <li>
+                      Another mock test may be arranged when the instructor considers the learner sufficiently
+                      prepared.
+                    </li>
+                    <li>The learner may be advised to postpone or rearrange their practical test.</li>
+                  </ul>
+                </div>
+
+                <div className="space-y-1.5">
+                  <h4 className="text-sm font-bold text-slate-900">Test fees and payments</h4>
+                  <p>
+                    If the instructor refuses test support because the learner is not considered sufficiently
+                    prepared or safe, any refund, cancellation or rescheduling arrangements will be dealt with
+                    under the applicable booking terms and conditions, taking account of consumer rights and
+                    any relevant third-party test fees.
+                  </p>
+                </div>
+
+                <div className="bg-amber-50/90 border border-amber-300 rounded-xl p-4 text-xs text-amber-950">
+                  <strong>Important:</strong> The safety of the learner, instructor and other road users always
+                  comes first. Ignite Driving Academy will not compromise road safety or professional standards
+                  simply to attend a pre-booked driving test.
+                </div>
+              </section>
+
               <section className="space-y-2">
                 <h3 className="text-base font-bold text-slate-900">
-                  8. Limitation of Liability &amp; Governing Law
+                  9. Limitation of Liability &amp; Governing Law
                 </h3>
                 <ul className="list-disc pl-5 space-y-1.5">
                   <li>

@@ -16,7 +16,7 @@ export function SafeImage({
   alt,
   className = '',
   fallbackTitle,
-  loading,
+  loading = 'lazy',
   decoding = 'async',
   fetchPriority,
 }: SafeImageProps) {

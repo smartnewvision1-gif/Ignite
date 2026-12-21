@@ -16,6 +16,14 @@ import {
   SAFETY_ALLOWANCE_MINUTES,
   SUGGESTED_TRAFFIC_DELAY_MESSAGE,
 } from './travelScheduler.ts';
+import {
+  addCalendarDays,
+  buildCandidateStartTimes,
+  DEFAULT_SCHEDULING_CONFIG,
+  evaluateBookingWindow,
+  getTodayUkDate,
+  normalizeSchedulingConfig,
+} from './availabilityRules.ts';
 import type {
   FinancialEntry,
   Instructor,
@@ -23,7 +31,9 @@ import type {
   NotificationItem,
   PaymentReminderRecord,
   PaymentReminderStage,
+  SchedulingConfig,
   SiteSettings,
+  SlotOverrideRecord,
   Student,
   UserRole,
 } from '../src/types';
@@ -79,6 +89,7 @@ const diarySlotSchema = z.object({
   transmission: z.enum(['Manual', 'Automatic', 'Intensive']),
   focusTopic: z.string().trim().max(160).optional(),
   overrideUnverified: z.boolean().optional(),
+  overrideAvailability: z.boolean().optional(),
 });
 
 const diarySlotPatchSchema = z.object({
@@ -93,6 +104,27 @@ const diarySlotPatchSchema = z.object({
   status: z.enum(['Scheduled', 'En Route', 'Completed', 'Cancelled']).optional(),
   entryType: z.enum(['lesson', 'block', 'break']).optional(),
   overrideUnverified: z.boolean().optional(),
+  overrideAvailability: z.boolean().optional(),
+});
+
+const schedulingConfigPatchSchema = z.object({
+  earliestStartTime: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM format for earliest start time.').optional(),
+  latestFinishTime: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM format for latest finish time.').optional(),
+  advanceNoticeDays: z.number().int().min(0).max(30).optional(),
+  autoReleaseShortNoticeEmptySlots: z.boolean().optional(),
+});
+
+const blockedDateSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format.'),
+});
+
+const slotOverrideSchema = z.object({
+  instructorId: z.string().trim().min(1).max(60),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format.'),
+  time: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM format.'),
+  durationHours: z.number().min(0.5).max(4).default(2),
+  mode: z.enum(['open', 'closed']),
+  note: z.string().trim().max(160).optional(),
 });
 
 const schedulingEstimateSchema = z.object({
@@ -729,6 +761,217 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
     res.json({ ...full, roleScope: sess.user.role });
   });
 
+  function loadSchedulingConfig(): SchedulingConfig {
+    const raw = dbRepo.getCollection<Partial<SchedulingConfig>>('scheduling_config', DEFAULT_SCHEDULING_CONFIG);
+    return normalizeSchedulingConfig(raw);
+  }
+
+  function saveSchedulingConfig(next: SchedulingConfig): SchedulingConfig {
+    const normalized = normalizeSchedulingConfig(next);
+    dbRepo.saveCollection('scheduling_config', normalized);
+    return normalized;
+  }
+
+  // Public read of scheduling policy (working hours, rolling 7-day start date, blocked dates)
+  app.get('/api/scheduling/config', (_req, res) => {
+    const config = loadSchedulingConfig();
+    const todayUk = getTodayUkDate();
+    const standardBookingStartsDate = addCalendarDays(todayUk, config.advanceNoticeDays);
+    const hasShortNoticeRelease = config.slotOverrides.some(
+      (o) => o.mode === 'open' && o.date >= todayUk && o.date < standardBookingStartsDate
+    );
+    res.json({
+      todayUk,
+      standardBookingStartsDate,
+      earliestStartTime: config.earliestStartTime,
+      latestFinishTime: config.latestFinishTime,
+      advanceNoticeDays: config.advanceNoticeDays,
+      autoReleaseShortNoticeEmptySlots: config.autoReleaseShortNoticeEmptySlots,
+      hasShortNoticeRelease,
+      blockedDates: config.blockedDates,
+      slotOverrides: config.slotOverrides.map((o) => ({
+        id: o.id,
+        instructorId: o.instructorId,
+        date: o.date,
+        time: o.time,
+        durationHours: o.durationHours,
+        mode: o.mode,
+      })),
+      updatedAt: config.updatedAt,
+    });
+  });
+
+  // Admin/Owner update for working hours & 7-day rolling advance rule
+  app.put('/api/scheduling/config', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin']);
+    if (!sess) return;
+    const parsed = schedulingConfigPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid scheduling rules.' });
+      return;
+    }
+
+    const current = loadSchedulingConfig();
+    const nextEarliest = parsed.data.earliestStartTime ?? current.earliestStartTime;
+    const nextLatest = parsed.data.latestFinishTime ?? current.latestFinishTime;
+    if (parseTimeMinutes(nextEarliest) >= parseTimeMinutes(nextLatest) - 60) {
+      res.status(400).json({ error: 'Latest finish time must be at least 1 hour after earliest start time.' });
+      return;
+    }
+
+    const updated = saveSchedulingConfig({
+      ...current,
+      earliestStartTime: nextEarliest,
+      latestFinishTime: nextLatest,
+      advanceNoticeDays: parsed.data.advanceNoticeDays ?? current.advanceNoticeDays,
+      autoReleaseShortNoticeEmptySlots:
+        parsed.data.autoReleaseShortNoticeEmptySlots ?? current.autoReleaseShortNoticeEmptySlots,
+      updatedAt: new Date().toISOString(),
+      updatedBy: sess.user.email,
+    });
+    helpers.appendAudit(
+      'scheduling.config_updated',
+      sess.user.role,
+      `hours ${updated.earliestStartTime}-${updated.latestFinishTime} · notice ${updated.advanceNoticeDays}d · autoShort=${updated.autoReleaseShortNoticeEmptySlots}`
+    );
+    const todayUk = getTodayUkDate();
+    res.json({
+      todayUk,
+      standardBookingStartsDate: addCalendarDays(todayUk, updated.advanceNoticeDays),
+      config: updated,
+    });
+  });
+
+  app.post('/api/diary/blocked-dates', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+    const parsed = blockedDateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid date.' });
+      return;
+    }
+    const current = loadSchedulingConfig();
+    if (!current.blockedDates.includes(parsed.data.date)) {
+      const updated = saveSchedulingConfig({
+        ...current,
+        blockedDates: [...current.blockedDates, parsed.data.date].sort(),
+        updatedAt: new Date().toISOString(),
+        updatedBy: sess.user.email,
+      });
+      helpers.appendAudit('diary.date_blocked', sess.user.role, parsed.data.date);
+      res.status(201).json({ blockedDates: updated.blockedDates });
+      return;
+    }
+    res.json({ blockedDates: current.blockedDates });
+  });
+
+  app.delete('/api/diary/blocked-dates/:date', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+    const date = req.params.date;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      res.status(400).json({ error: 'Use YYYY-MM-DD format.' });
+      return;
+    }
+    const current = loadSchedulingConfig();
+    const updated = saveSchedulingConfig({
+      ...current,
+      blockedDates: current.blockedDates.filter((d) => d !== date),
+      updatedAt: new Date().toISOString(),
+      updatedBy: sess.user.email,
+    });
+    helpers.appendAudit('diary.date_unblocked', sess.user.role, date);
+    res.json({ blockedDates: updated.blockedDates });
+  });
+
+  app.post('/api/diary/slot-overrides', async (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+    const parsed = slotOverrideSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid slot override.' });
+      return;
+    }
+
+    const { instructorId, date, time, durationHours, mode, note } = parsed.data;
+    if (sess.user.role === 'instructor' && sess.user.instructorId && instructorId !== sess.user.instructorId) {
+      res.status(403).json({ error: 'Instructors may only manage overrides in their own diary.' });
+      return;
+    }
+
+    const current = loadSchedulingConfig();
+    // If releasing an empty slot within 7 days, ensure it does not overlap an existing lesson
+    if (mode === 'open') {
+      const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+      const startMins = parseTimeMinutes(time);
+      const endMins = startMins + Math.round(durationHours * 60);
+      const overlaps = lessons.find((l) => {
+        if (l.instructorId !== instructorId || l.date !== date || l.status === 'Cancelled') return false;
+        const lStart = parseTimeMinutes(l.time);
+        const lEnd = lStart + Math.round(l.durationHours * 60);
+        return startMins < lEnd && lStart < endMins;
+      });
+      if (overlaps) {
+        res.status(409).json({
+          error: `Cannot release ${time} on ${date}: overlaps an existing ${overlaps.time} entry (${overlaps.durationHours}h).`,
+        });
+        return;
+      }
+    }
+
+    const cleanOverride: SlotOverrideRecord = {
+      id: `ovr-${crypto.randomBytes(4).toString('hex')}`,
+      instructorId,
+      date,
+      time,
+      durationHours,
+      mode,
+      ...(note ? { note: helpers.cleanText(note, 150) } : {}),
+      createdBy: sess.user.email,
+      createdAt: new Date().toISOString(),
+    };
+    const deduped = current.slotOverrides.filter(
+      (o) => !(o.instructorId === instructorId && o.date === date && o.time === time)
+    );
+    const updated = saveSchedulingConfig({
+      ...current,
+      slotOverrides: [...deduped, cleanOverride].sort((a, b) =>
+        a.date === b.date ? a.time.localeCompare(b.time) : a.date.localeCompare(b.date)
+      ),
+      updatedAt: new Date().toISOString(),
+      updatedBy: sess.user.email,
+    });
+    helpers.appendAudit(
+      mode === 'open' ? 'diary.slot_released' : 'diary.slot_closed',
+      sess.user.role,
+      `${instructorId} ${date} ${time} (${durationHours}h)`
+    );
+    res.status(201).json({ override: cleanOverride, slotOverrides: updated.slotOverrides });
+  });
+
+  app.delete('/api/diary/slot-overrides/:id', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+    const current = loadSchedulingConfig();
+    const existing = current.slotOverrides.find((o) => o.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Slot override not found.' });
+      return;
+    }
+    if (sess.user.role === 'instructor' && sess.user.instructorId && existing.instructorId !== sess.user.instructorId) {
+      res.status(403).json({ error: 'Instructors may only remove overrides in their own diary.' });
+      return;
+    }
+    const updated = saveSchedulingConfig({
+      ...current,
+      slotOverrides: current.slotOverrides.filter((o) => o.id !== req.params.id),
+      updatedAt: new Date().toISOString(),
+      updatedBy: sess.user.email,
+    });
+    helpers.appendAudit('diary.slot_override_removed', sess.user.role, `${existing.date} ${existing.time}`);
+    res.json({ ok: true, slotOverrides: updated.slotOverrides });
+  });
+
   // Public travel-time estimate preview for checkout & booking portal (no secrets exposed)
   app.post('/api/scheduling/estimate', async (req, res) => {
     const parsed = schedulingEstimateSchema.safeParse(req.body);
@@ -739,6 +982,7 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
 
     const { date, time, durationHours, pickupAddress, transmission, instructorId } = parsed.data;
     const postcode = normalizeUkPostcode(parsed.data.postcode);
+    const config = loadSchedulingConfig();
     const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
     const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
 
@@ -759,8 +1003,23 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       return;
     }
 
+    let firstWindowRejection = null;
     let firstConflictEvaluation = null;
     for (const inst of eligibleInstructors) {
+      const windowCheck = evaluateBookingWindow({
+        config,
+        instructorId: inst.id,
+        date,
+        time,
+        durationHours,
+      });
+      if (!windowCheck.allowed) {
+        if (!firstWindowRejection) {
+          firstWindowRejection = { instructorId: inst.id, instructorName: inst.name, windowCheck };
+        }
+        continue;
+      }
+
       const evaluation = await evaluateSmartSlot({
         lessons,
         instructorId: inst.id,
@@ -776,13 +1035,48 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
           instructorId: inst.id,
           instructorName: inst.name,
           safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
+          availabilityType: windowCheck.availabilityType,
+          withinSevenDayWindow: windowCheck.withinAdvanceWindow,
+          standardBookingStartsDate: windowCheck.standardBookingStartsDate,
+          workingHours: {
+            earliestStartTime: config.earliestStartTime,
+            latestFinishTime: config.latestFinishTime,
+            latestStartTime: windowCheck.latestStartTime,
+          },
+          windowCheck,
           evaluation,
         });
         return;
       }
       if (!firstConflictEvaluation) {
-        firstConflictEvaluation = { instructorId: inst.id, instructorName: inst.name, evaluation };
+        firstConflictEvaluation = { instructorId: inst.id, instructorName: inst.name, windowCheck, evaluation };
       }
+    }
+
+    if (!firstConflictEvaluation && firstWindowRejection) {
+      res.status(200).json({
+        available: false,
+        instructorId: firstWindowRejection.instructorId,
+        instructorName: firstWindowRejection.instructorName,
+        safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
+        availabilityType: 'blocked',
+        withinSevenDayWindow: firstWindowRejection.windowCheck.withinAdvanceWindow,
+        standardBookingStartsDate: firstWindowRejection.windowCheck.standardBookingStartsDate,
+        workingHours: {
+          earliestStartTime: config.earliestStartTime,
+          latestFinishTime: config.latestFinishTime,
+          latestStartTime: firstWindowRejection.windowCheck.latestStartTime,
+        },
+        windowCheck: firstWindowRejection.windowCheck,
+        evaluation: {
+          available: false,
+          conflict: {
+            type: firstWindowRejection.windowCheck.blockCode || 'booking_window_blocked',
+            message: firstWindowRejection.windowCheck.reason || 'This date/time is not open for online booking.',
+          },
+        },
+      });
+      return;
     }
 
     const status = firstConflictEvaluation?.evaluation.conflict?.type === 'travel_api_unavailable' ? 503 : 200;
@@ -791,14 +1085,24 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       instructorId: firstConflictEvaluation?.instructorId,
       instructorName: firstConflictEvaluation?.instructorName,
       safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
+      withinSevenDayWindow: firstConflictEvaluation?.windowCheck.withinAdvanceWindow ?? false,
+      standardBookingStartsDate: firstConflictEvaluation?.windowCheck.standardBookingStartsDate,
+      workingHours: {
+        earliestStartTime: config.earliestStartTime,
+        latestFinishTime: config.latestFinishTime,
+      },
+      windowCheck: firstConflictEvaluation?.windowCheck,
       evaluation: firstConflictEvaluation?.evaluation,
     });
   });
 
   app.get('/api/diary/availability', async (req, res) => {
+    const config = loadSchedulingConfig();
+    const todayUk = getTodayUkDate();
+    const standardBookingStartsDate = addCalendarDays(todayUk, config.advanceNoticeDays);
     const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
       ? req.query.date
-      : new Date().toISOString().slice(0, 10);
+      : standardBookingStartsDate;
     const durationHours = Math.min(4, Math.max(1, Number(req.query.hours || 2)));
     const transmissionFilter = typeof req.query.transmission === 'string' ? req.query.transmission : '';
     const requestedPostcodeRaw = typeof req.query.postcode === 'string' ? req.query.postcode.trim() : '';
@@ -813,13 +1117,9 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
     const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
     const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
 
-    // Dynamic 30-minute candidate grid (zero universal fixed 25-min gap!)
-    const candidateTimes = [
-      '08:00', '08:30', '09:00', '09:30', '10:00', '10:30',
-      '11:00', '11:30', '12:00', '12:30', '13:00', '13:30',
-      '14:00', '14:30', '15:00', '15:30', '16:00', '16:30',
-      '17:00', '17:30', '18:00',
-    ];
+    // Dynamic 30-minute candidate grid strictly inside working hours (09:00–19:00 default)
+    // and tailored to lesson duration so lessons never finish after closing time!
+    const candidateTimes = buildCandidateStartTimes(config, durationHours, 30);
 
     const slots: Array<{
       instructorId: string;
@@ -830,6 +1130,9 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       endTime: string;
       durationHours: number;
       timezone: 'Europe/London';
+      availabilityType: 'standard' | 'short_notice_gap' | 'instructor_released';
+      withinSevenDayWindow: boolean;
+      daysAhead: number;
       travelEstimatedMinutes: number | null;
       safetyAllowanceMinutes: number;
       requiredBufferMinutes: number | null;
@@ -847,6 +1150,8 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       requiredBufferMinutes: number;
     }> = [];
 
+    let dateBlockedReason: string | null = null;
+    let withinWindowReason: string | null = null;
     for (const inst of instructors) {
       if (filterInstructorId && inst.id !== filterInstructorId) continue;
       if (inst.status === 'Suspended' || inst.status === 'Paused') continue;
@@ -858,6 +1163,31 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
         continue;
       }
       for (const time of candidateTimes) {
+        const windowCheck = evaluateBookingWindow({
+          config,
+          instructorId: inst.id,
+          date,
+          time,
+          durationHours,
+          todayUk,
+        });
+        if (!windowCheck.allowed) {
+          if (windowCheck.blockCode === 'blocked_date' || windowCheck.blockCode === 'past_date') {
+            dateBlockedReason = windowCheck.reason || 'This date is unavailable for booking.';
+          } else if (windowCheck.blockCode === 'within_7_day_window') {
+            withinWindowReason = windowCheck.reason || null;
+          }
+          blockedSlots.push({
+            instructorId: inst.id,
+            instructorName: inst.name,
+            time,
+            reason: windowCheck.reason || 'Slot unavailable.',
+            conflictType: windowCheck.blockCode || 'booking_window_blocked',
+            requiredBufferMinutes: 0,
+          });
+          continue;
+        }
+
         const evalResult = await evaluateSmartSlot({
           lessons,
           instructorId: inst.id,
@@ -878,6 +1208,9 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
             endTime: evalResult.endTime,
             durationHours,
             timezone: 'Europe/London',
+            availabilityType: windowCheck.availabilityType as 'standard' | 'short_notice_gap' | 'instructor_released',
+            withinSevenDayWindow: windowCheck.withinAdvanceWindow,
+            daysAhead: windowCheck.daysAhead,
             travelEstimatedMinutes: relevantJourney ? relevantJourney.estimatedMinutes : null,
             safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
             requiredBufferMinutes: relevantJourney ? relevantJourney.requiredBufferMinutes : null,
@@ -899,8 +1232,25 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       }
     }
 
+    const hasShortNoticeRelease = config.slotOverrides.some(
+      (o) => o.mode === 'open' && o.date >= todayUk && o.date < standardBookingStartsDate
+    );
+    const effectiveBlockedReason =
+      dateBlockedReason || (slots.length === 0 ? withinWindowReason : null);
+
     res.json({
       date,
+      todayUk,
+      standardBookingStartsDate,
+      advanceNoticeDays: config.advanceNoticeDays,
+      autoReleaseShortNoticeEmptySlots: config.autoReleaseShortNoticeEmptySlots,
+      hasShortNoticeRelease,
+      workingHours: {
+        earliestStartTime: config.earliestStartTime,
+        latestFinishTime: config.latestFinishTime,
+      },
+      dateBlocked: Boolean(effectiveBlockedReason),
+      dateBlockedReason: effectiveBlockedReason,
       postcode: normalizedPostcode,
       timezone: 'Europe/London',
       safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
@@ -987,6 +1337,7 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       transmission,
       focusTopic,
       overrideUnverified,
+      overrideAvailability,
     } = parsed.data;
     const postcode = normalizeUkPostcode(parsed.data.postcode);
     const cleanDropoffPc = dropoffPostcode ? normalizeUkPostcode(dropoffPostcode) : undefined;
@@ -995,6 +1346,30 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
     if (sess.user.role === 'instructor' && sess.user.instructorId && instructorId !== sess.user.instructorId) {
       res.status(403).json({ error: 'Instructors may only create lessons in their own diary.' });
       return;
+    }
+
+    if (!isBlockOrBreak) {
+      const config = loadSchedulingConfig();
+      const windowCheck = evaluateBookingWindow({
+        config,
+        instructorId,
+        date,
+        time,
+        durationHours,
+        allowInstructorOverride: Boolean(overrideAvailability),
+      });
+      if (!windowCheck.allowed) {
+        helpers.appendAudit(
+          'diary.availability_rule_blocked',
+          sess.user.role,
+          `${instructorId} ${date} ${time} (${windowCheck.blockCode})`
+        );
+        res.status(windowCheck.blockCode === 'outside_working_hours' || windowCheck.blockCode === 'past_date' ? 400 : 409).json({
+          error: windowCheck.reason || 'Slot violates working hours or availability rules.',
+          windowCheck,
+        });
+        return;
+      }
     }
 
     const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
@@ -1115,6 +1490,25 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
 
     let evaluation = null;
     if (scheduleChanged) {
+      const isBlockOrBreak = nextLesson.entryType === 'block' || nextLesson.entryType === 'break';
+      if (!isBlockOrBreak) {
+        const config = loadSchedulingConfig();
+        const windowCheck = evaluateBookingWindow({
+          config,
+          instructorId: nextLesson.instructorId,
+          date: nextLesson.date,
+          time: nextLesson.time,
+          durationHours: nextLesson.durationHours,
+          allowInstructorOverride: Boolean(parsed.data.overrideAvailability),
+        });
+        if (!windowCheck.allowed) {
+          res.status(windowCheck.blockCode === 'outside_working_hours' || windowCheck.blockCode === 'past_date' ? 400 : 409).json({
+            error: windowCheck.reason || 'Updated slot violates working hours or availability rules.',
+            windowCheck,
+          });
+          return;
+        }
+      }
       evaluation = await evaluateSmartSlot({
         lessons,
         instructorId: nextLesson.instructorId,

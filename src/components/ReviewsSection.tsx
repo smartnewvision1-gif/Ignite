@@ -634,6 +634,7 @@ export function ReviewsSection({
                             src={review.photoDataUrl}
                             alt={`Driving test pass photo for ${review.reviewerName} with Ignite Driving Academy`}
                             loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
                           />
                         </button>

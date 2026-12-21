@@ -77,20 +77,19 @@ Social Channels:
 - Three pillars: Client-Centered Coaching, Skills for Life, Structured Lessons aligned with all 27 DVSA Ready to Pass? skills.
 - Recommended session length: 2 hours (allows full travel time to Bayton Road test routes and roundabouts plus structured feedback).
 
-=== PRICING & PACKAGES (GBP — PAID IN FULL UPFRONT, NO INSTALMENTS) ===
+=== PRICING & PACKAGES (GBP) ===
 - Single Lessons: 1 hr £${settings.defaultHourlyRate}.00 | 1.5 hrs £52.00 | 2 hrs £65.00 (recommended; saves £3 vs two 1-hr lessons).
 - Prepaid Block Bookings (best value per hour): 5 hrs £160.00 (£32/hr) | 10 hrs £310.00 (£31/hr, save £3/hr) | 20 hrs £600.00 (£30/hr, save £4/hr).
 - ${studentPromoNote}
 - Hot Offers: Taster Session (1.5 hrs) £45.00 (was £54) | Beginner Package (3.5 hrs: 2 hrs + 1.5 hrs + Mock Test Slot) £90.00 (was £120, save £30) | Bank Holiday Deal (10 hrs) £300.00 (limited seasonal allocation).
-- Intensive Courses: 10 hrs £440.00 | 20 hrs £840.00 | 30 hrs £1,260.00 | 40 hrs £1,600.00.
+- Intensive Courses: 10 hrs £440.00 | 20 hrs £840.00 | 30 hrs £1,260.00 | 40 hrs £1,600.00 (pay in full OR split into 2 equal payments: 50% deposit to reserve dates, 50% before day 1).
 - Test Day Car Hire (STRICTLY existing Ignite Driving Academy learners only; DVSA test fee NOT included): 2 hrs £65.00 | 2.5 hrs £82.00 (recommended).
-- Payment policy: Paid in full upfront — NO instalments. Credit card charges may apply for all payment methods.
+- Payment policy: Single lessons & blocks are paid upfront. Intensive courses may be split into 2 equal payments (50% deposit / 50% before day 1). Credit card charges may apply for all payment methods.
 
 === BOOKING, REFUND, CANCELLATION & SAFETY POLICIES ===
 - 3-day payment policy: Booking requests are provisional and NOT confirmed or guaranteed until paid. Automated email reminders are sent at 5 days, 3 days (payment deadline), and 48 hours prior.
-- 14-day full refund guarantee: Full refund within 14 days of purchase on unused lessons or eligible packages, subject to Terms & Conditions and statutory consumer rights. Ignite Driving Academy is the contracting supplier responsible for advance payments and refunds.
-- 24+ hours' notice: Free cancellation, full refund, or free reschedule (call or WhatsApp ${settings.phoneNumber}).
-- Under 24 hours' notice / no-show: Full charge for the entire lesson duration, NO refund. Absent from the agreed Coventry pick-up point for 15 minutes counts as a missed lesson. Genuine verified emergencies (sudden illness, bereavement) may be waived.
+- 14-day cancellation right: You can cancel your booking or package within 14 days of purchase and receive a refund of any lessons not yet taken. If you ask us to start lessons within the 14 days, we deduct the proportionate cost of lessons already delivered (e.g. 2 hrs of a 10-hr block → refund the remaining 8 hrs at the block rate). Refunds go to your original payment method within 14 days of cancellation.
+- Changing or cancelling a lesson: Give at least 24 hours' notice to change, refund or credit a lesson. Under 24 hours' notice, or if you aren't at the pick-up point within 15 minutes of the agreed time, the full lesson fee is charged. We may waive this for genuine emergencies. To cancel, message or call ${settings.phoneNumber}.
 - Fitness & eligibility: Valid UK provisional licence, read number plate at 20 metres (wearing glasses/lenses if required), safe driving footwear, and fit to drive (no alcohol, drugs, impairing medication, or severe fatigue).
 - Learner Photography, Videos & Promotional Content: Entirely voluntary. Separate permission is required before publishing identifiable pass/milestone photos or videos on our website, social media, business profiles, or promotional materials. Declining never affects lessons or bookings. Learners under 18 require permission from a parent or legal guardian, taking account of the young person's understanding and wishes. Permission may be withdrawn at any time; we will take reasonable steps to remove content from channels under our control (cannot guarantee removal of copies shared/republished by third parties). Handled as personal data under UK data protection legislation.
 - Learners Portal: Free account on ${settings.canonicalUrl || 'www.ignitedrivingacademy.com'} (or book.ignitedrivingacademy.com) shows hours booked/remaining, completed lessons, paid email receipts, live 27-skill DVSA progress scores, and refund requests.
@@ -200,18 +199,18 @@ PICK-UP & TEST CENTRES:
 OFFERINGS: ${activeModes || 'Manual dual-control, Intensive courses'}. ${automaticNote}
 Method: Client-Centered Coaching, Skills for Life, 27 DVSA skills. 2-hr lessons recommended.
 
-PRICES (GBP, paid in full upfront, NO instalments; credit card charges may apply):
+PRICES (GBP; single lessons & blocks paid upfront; intensive courses may be split into 2 equal 50/50 payments; credit card charges may apply):
 - Single: 1hr £${settings.defaultHourlyRate} | 1.5hr £52 | 2hr £65 (recommended)
 - Blocks: 5hr £160 (£32/hr) | 10hr £310 (£31/hr) | 20hr £600 (£30/hr)
 - ${promoNote}
 - Offers: Taster 1.5hr £45 | Beginner Package (3.5hr + mock slot) £90 (was £120) | Bank Holiday 10hr £300
-- Intensive: 10hr £440 | 20hr £840 | 30hr £1,260 | 40hr £1,600
+- Intensive: 10hr £440 | 20hr £840 | 30hr £1,260 | 40hr £1,600 (pay in full or 50% deposit + 50% before day 1)
 - Test Day Car Hire (existing Ignite learners ONLY, DVSA fee excluded): 2hr £65 | 2.5hr £82
 
 POLICIES:
 - 3-day payment deadline: provisional until paid; reminders at 5 days, 3 days, 48h prior.
-- 14-day full refund guarantee on unused lessons/eligible packages (subject to T&Cs).
-- 24h+ notice: free cancel/reschedule/refund. Under 24h/no-show (15 min absent): full charge, no refund (verified emergencies may be waived).
+- 14-day cancellation right: cancel within 14 days of purchase for a refund of unused lessons (if started within 14 days, proportionate deduction for delivered lessons, refunded to original payment method within 14 days).
+- 24h+ notice: free cancel/reschedule/refund. Under 24h or not at pick-up within 15 min: full fee charged (genuine emergencies may be waived).
 - Need valid UK provisional licence, read plate at 20m, safe footwear, fit to drive.
 - Photos/videos: Entirely voluntary; separate permission required (parent/guardian permission + learner's wishes for under 18s); declining never affects lessons; withdraw anytime (reasonable steps to remove from our channels; handled under UK GDPR).
 - Portal: ${settings.canonicalUrl || 'www.ignitedrivingacademy.com'} (/book or book.ignitedrivingacademy.com).
@@ -252,6 +251,11 @@ export function matchInstantConciergeAnswer(settings: SiteSettings, rawQuery: st
     return `Hi! I'm Alisha from Ignite Driving Academy in Coventry. I can help straight away with lesson prices, CV1–CV6 pick-up areas, refunds, cancellations, or booking with ${settings.leadInstructorName}. What would you like to know?`;
   }
 
+  // Exact/core quick prompt: Cancellation, 14-day refund & payment policy (check before pricing so "split an intensive payment" gets the policy answer)
+  if (/cancel|refund|14[\s-]*day|24[\s-]*h|payment|instalment|installment|split|deposit|no[\s-]*show|late|deadline|3[\s-]*day/i.test(q)) {
+    return `Single lessons and blocks are paid upfront, while intensive courses can be paid in full or split into 2 equal payments (50% deposit to reserve dates, 50% before day 1). You can cancel your booking or package within 14 days of purchase for a refund of any unused lessons (if lessons start within 14 days, we deduct the proportionate cost of lessons already delivered, e.g. 2 hrs of a 10-hr block refunds 8 hrs at the block rate) — refunded to your original payment method within 14 days. Give at least 24 hours' notice to change, refund or credit a lesson; under 24 hours or not at pick-up within 15 minutes is charged in full (genuine emergencies may be waived). To cancel, message or call ${phone}.`;
+  }
+
   // Exact/core quick prompt: Pricing & block deals
   if (
     /lesson prices|block deals|how much|prices?|pricing|cost|taster|beginner package|intensive|test day car hire|tariff|fee/i.test(q) &&
@@ -260,20 +264,15 @@ export function matchInstantConciergeAnswer(settings: SiteSettings, rawQuery: st
     const promoLine = settings.studentDiscountEnabled
       ? ` A ${settings.discountPct}% verified-student block discount is currently active (code ${settings.promoCode}, valid Student ID required).`
       : '';
-    return `Single lessons (CV1–CV6 pick-up, paid upfront): 1 hr £${hourly}, 1.5 hrs £52, 2 hrs £65 (recommended). Block bookings: 5 hrs £160, 10 hrs £310 (save £3/hr), 20 hrs £600 (save £4/hr). Offers: 1.5-hr Taster £45, Beginner Package (3.5 hrs + mock slot) £90 (was £120), Bank Holiday 10 hrs £300. Intensive courses: 10 hrs £440, 20 hrs £840, 30 hrs £1,260, 40 hrs £1,600. Test day car hire (existing Ignite pupils only): 2 hrs £65, 2.5 hrs £82.${promoLine} Book online at ${siteUrl} or call/WhatsApp ${phone}.`;
+    return `Single lessons (CV1–CV6 pick-up, paid upfront): 1 hr £${hourly}, 1.5 hrs £52, 2 hrs £65 (recommended). Block bookings: 5 hrs £160, 10 hrs £310 (save £3/hr), 20 hrs £600 (save £4/hr). Offers: 1.5-hr Taster £45, Beginner Package (3.5 hrs + mock slot) £90 (was £120), Bank Holiday 10 hrs £300. Intensive courses (pay in full or 50/50 split): 10 hrs £440, 20 hrs £840, 30 hrs £1,260, 40 hrs £1,600. Test day car hire (existing Ignite pupils only): 2 hrs £65, 2.5 hrs £82.${promoLine} Book online at ${siteUrl} or call/WhatsApp ${phone}.`;
   }
 
   // Exact/core quick prompt: Postcodes & coverage (CV1–CV6 vs Warwick/Nuneaton)
   if (
     /postcode|pick\s*-?\s*up|cover|cv[1-6]|warwick|nuneaton|leamington|earlsdon|tile\s*hill|canley|cheylesmore|allesley|coundon|binley|walsgrave|bedworth|area/i.test(q) &&
-    !/roundabout|island|route\s+tip|lane/i.test(q)
+    !/roundabout|island|route\s+tip|lane|hill|stall|clutch|nervous|anxiety|advice|tip|junction|traffic|speed|park|manoeuvr|mirror|signal/i.test(q)
   ) {
     return `All lessons start with door-to-door pick-up strictly in Coventry CV1–CV6 (including Earlsdon, Tile Hill, Canley, Cheylesmore, Allesley, Coundon, Binley, Walsgrave, City Centre, and Warwick University). We take learners from Coventry to Warwick (Wedgnock House DTC) and Nuneaton (Vernons Lane DTC) for route practice and practical tests only — there is no pick-up in Warwick, Nuneaton, or Leamington Spa. Call or WhatsApp ${phone} to check availability.`;
-  }
-
-  // Exact/core quick prompt: Cancellation, 14-day refund & payment policy
-  if (/cancel|refund|14[\s-]*day|24[\s-]*h|payment|instalment|installment|no[\s-]*show|late|deadline|3[\s-]*day/i.test(q)) {
-    return `All lessons are paid in full upfront (no instalments) and booking requests stay provisional until paid, with reminders at 5 days, 3 days (payment deadline), and 48 hours prior. Unused lessons or eligible packages qualify for a full refund within 14 days of purchase (subject to terms). Cancelling 24+ hours before is free with a full refund or reschedule; inside 24 hours or being absent 15 minutes from pick-up incurs the full lesson charge (genuine emergencies may be waived). Call/WhatsApp ${phone} for help.`;
   }
 
   // Exact/core quick prompt: Bayton Road practical test & Show Me / Tell Me overview

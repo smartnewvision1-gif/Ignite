@@ -283,7 +283,7 @@ describe('Express central backend enterprise integration suite', () => {
         Authorization: `Bearer ${instToken}`,
       },
       body: JSON.stringify({
-        date: '2026-12-22',
+        date: '2026-12-29',
         time: '10:00',
         durationHours: 2,
         studentId: 'stu-2',
@@ -303,7 +303,7 @@ describe('Express central backend enterprise integration suite', () => {
         Authorization: `Bearer ${instToken}`,
       },
       body: JSON.stringify({
-        date: '2026-12-22',
+        date: '2026-12-29',
         time: '11:00',
         durationHours: 1,
         studentId: 'stu-2',
@@ -417,8 +417,40 @@ describe('Express central backend enterprise integration suite', () => {
     expect(pinRes.status).toBe(200);
     const { token: staffToken } = (await pinRes.json()) as { token: string };
 
-    // Create a provisional booking whose lesson starts in ~36 hours (triggers all 3 overdue/due stages: 5d, 3d deadline, 48h)
+    // Public booking inside 7 days (e.g., ~36 hours ahead) MUST be rejected by default
     const upcomingDate = new Date(Date.now() + 36 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const blockedShortNoticeRes = await fetch(`${baseUrl}/api/checkout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        packageId: 'block5',
+        transmission: 'Manual',
+        name: 'Provisional Learner',
+        email: 'provisional@example.com',
+        postcode: 'CV3 5RF',
+        lessonDate: upcomingDate,
+      }),
+    });
+    expect(blockedShortNoticeRes.status).toBe(409);
+
+    // Instructor explicitly releases that short-notice slot so the 3-day payment reminder flow can be verified
+    const releaseRes = await fetch(`${baseUrl}/api/diary/slot-overrides`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${staffToken}`,
+      },
+      body: JSON.stringify({
+        instructorId: 'inst-1',
+        date: upcomingDate,
+        time: '10:00',
+        durationHours: 2,
+        mode: 'open',
+        note: 'Test release for reminder cadence check',
+      }),
+    });
+    expect(releaseRes.status).toBe(201);
+
     const provisionalRes = await fetch(`${baseUrl}/api/checkout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

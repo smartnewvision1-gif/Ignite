@@ -56,11 +56,21 @@ interface TravelPreviewState {
   conflictType?: string;
 }
 
-const START_TIME_OPTIONS = [
-  '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
-  '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30',
-  '16:00', '16:30', '17:00', '17:30', '18:00',
-];
+function buildStartOptions(earliest: string, latestFinish: string, durationHours: number): string[] {
+  const toMin = (t: string) => {
+    const [h, m] = t.split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+  const fromMin = (mins: number) =>
+    `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  const startMin = toMin(earliest);
+  const maxStart = toMin(latestFinish) - Math.round(durationHours * 60);
+  const list: string[] = [];
+  for (let m = startMin; m <= maxStart; m += 30) {
+    list.push(fromMin(m));
+  }
+  return list;
+}
 
 type CheckoutStep = 'details' | 'receipt';
 
@@ -91,6 +101,21 @@ export function CheckoutModal({
   const [lessonTime, setLessonTime] = useState(initialLessonTime || '');
   const [instructorId, setInstructorId] = useState(initialInstructorId || '');
   const [travelPreview, setTravelPreview] = useState<TravelPreviewState>({ loading: false });
+  const [schedPolicy, setSchedPolicy] = useState<{
+    earliestStartTime: string;
+    latestFinishTime: string;
+    advanceNoticeDays: number;
+    standardBookingStartsDate: string;
+    autoReleaseShortNoticeEmptySlots: boolean;
+    hasShortNoticeRelease: boolean;
+  }>({
+    earliestStartTime: '09:00',
+    latestFinishTime: '19:00',
+    advanceNoticeDays: 7,
+    standardBookingStartsDate: '',
+    autoReleaseShortNoticeEmptySlots: false,
+    hasShortNoticeRelease: false,
+  });
   const [claimStudentDiscount, setClaimStudentDiscount] = useState(false);
   const [studentVerificationRef, setStudentVerificationRef] = useState('');
   const [promoInput, setPromoInput] = useState('');
@@ -100,6 +125,7 @@ export function CheckoutModal({
   const [error, setError] = useState<string | null>(null);
   const [honeypot, setHoneypot] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [intensivePaymentPlan, setIntensivePaymentPlan] = useState<'full' | 'split2'>('full');
   const [receipt, setReceipt] = useState<BookingRecord | null>(null);
 
   const availableTransmissions: TransmissionType[] = [
@@ -128,8 +154,24 @@ export function CheckoutModal({
       setConfirmIgniteLearner(false);
       setAcceptedTerms(false);
       setHoneypot('');
+      setIntensivePaymentPlan('full');
       setError(null);
       setReceipt(null);
+      fetch('/api/scheduling/config')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((cfg) => {
+          if (cfg && typeof cfg.earliestStartTime === 'string') {
+            setSchedPolicy({
+              earliestStartTime: cfg.earliestStartTime,
+              latestFinishTime: cfg.latestFinishTime,
+              advanceNoticeDays: cfg.advanceNoticeDays ?? 7,
+              standardBookingStartsDate: cfg.standardBookingStartsDate || '',
+              autoReleaseShortNoticeEmptySlots: cfg.autoReleaseShortNoticeEmptySlots === true,
+              hasShortNoticeRelease: Boolean(cfg.hasShortNoticeRelease),
+            });
+          }
+        })
+        .catch(() => {});
     }
   }, [
     open,
@@ -151,6 +193,7 @@ export function CheckoutModal({
 
   const selectedPkg = ALL_LESSON_PACKAGES.find((p) => p.id === packageId) || LESSON_PACKAGES[1];
   const isTestHire = selectedPkg.group === 'test_hire';
+  const isIntensivePkg = selectedPkg.group === 'intensive';
   const promoEligible = Boolean(settings.studentDiscountEnabled && selectedPkg.promoEligible);
   const cleanEmailTrim = sanitizeEmail(email);
   const hasStudentVerification =
@@ -283,6 +326,18 @@ export function CheckoutModal({
     }
     if (cleanPickupAddress.length < 4) {
       setError('Enter the complete pickup street address (house number & road) for accurate travel-time scheduling.');
+      return;
+    }
+    if (
+      lessonDate &&
+      schedPolicy.standardBookingStartsDate &&
+      !schedPolicy.autoReleaseShortNoticeEmptySlots &&
+      !schedPolicy.hasShortNoticeRelease &&
+      lessonDate < schedPolicy.standardBookingStartsDate
+    ) {
+      setError(
+        `Online bookings are only available after ${schedPolicy.advanceNoticeDays} full days from today (earliest date: ${schedPolicy.standardBookingStartsDate}).`
+      );
       return;
     }
     if (isTestHire && !confirmIgniteLearner) {
@@ -545,6 +600,15 @@ export function CheckoutModal({
                   </label>
                   <input
                     type="date"
+                    min={
+                      !schedPolicy.autoReleaseShortNoticeEmptySlots &&
+                      !schedPolicy.hasShortNoticeRelease &&
+                      (!initialLessonDate ||
+                        !schedPolicy.standardBookingStartsDate ||
+                        initialLessonDate >= schedPolicy.standardBookingStartsDate)
+                        ? schedPolicy.standardBookingStartsDate || undefined
+                        : undefined
+                    }
                     value={lessonDate}
                     onChange={(e) => setLessonDate(e.target.value)}
                     className="w-full min-h-[44px] px-3 py-2 text-base border border-slate-300 rounded-lg"
@@ -555,7 +619,7 @@ export function CheckoutModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">
-                    Preferred start time (optional)
+                    Preferred start time (optional · {schedPolicy.earliestStartTime}–{schedPolicy.latestFinishTime})
                   </label>
                   <select
                     value={lessonTime}
@@ -566,12 +630,29 @@ export function CheckoutModal({
                     className="w-full min-h-[44px] px-3 py-2 text-base bg-white border border-slate-300 rounded-lg"
                   >
                     <option value="">Arrange later (TBC)</option>
-                    {START_TIME_OPTIONS.map((t) => (
+                    {buildStartOptions(
+                      schedPolicy.earliestStartTime,
+                      schedPolicy.latestFinishTime,
+                      selectedPkg.hours <= 2.5 ? selectedPkg.hours : 2
+                    ).map((t) => (
                       <option key={t} value={t}>
                         {t}
                       </option>
                     ))}
                   </select>
+                  {schedPolicy.standardBookingStartsDate && (
+                    <p className="text-[12px] text-slate-600 mt-1">
+                      {schedPolicy.autoReleaseShortNoticeEmptySlots ? (
+                        <>
+                          Standard booking starts <strong>{schedPolicy.standardBookingStartsDate}</strong> ({schedPolicy.advanceNoticeDays}-day rolling rule). Within {schedPolicy.advanceNoticeDays} days, empty travel-safe gaps only.
+                        </>
+                      ) : (
+                        <>
+                          No immediate availability — online bookings start <strong>{schedPolicy.standardBookingStartsDate}</strong> ({schedPolicy.advanceNoticeDays} full days from today).
+                        </>
+                      )}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">
@@ -637,9 +718,11 @@ export function CheckoutModal({
                 </div>
                 <div className="sm:col-span-2">
                   <div className="px-3 py-2.5 text-[13px] bg-[#F7F8FB] border border-slate-200 rounded-lg text-slate-600 leading-[1.5]">
-                    {promoEligible
-                      ? `Best value per hour (Save £3/hr on 10 hrs · Save £4/hr on 20 hrs). Promotional ${settings.discountPct}% verified student offer is enabled below.`
-                      : 'Best value per hour (Save £3/hr on 10 hrs · Save £4/hr on 20 hrs) · Paid in full upfront.'}
+                    {isIntensivePkg
+                      ? 'Intensive courses can be paid in full or split into 2 equal payments (50% deposit to reserve dates, 50% balance before day 1).'
+                      : promoEligible
+                        ? `Best value per hour (Save £3/hr on 10 hrs · Save £4/hr on 20 hrs). Promotional ${settings.discountPct}% verified student offer is enabled below.`
+                        : 'Best value per hour (Save £3/hr on 10 hrs · Save £4/hr on 20 hrs) · 14-day cancellation right on unused hours.'}
                   </div>
                 </div>
               </div>
@@ -721,28 +804,55 @@ export function CheckoutModal({
                     <span className="font-mono tabular-nums">−£{discountAmount.toFixed(2)}</span>
                   </div>
                 )}
+                {isIntensivePkg && (
+                  <div className="py-2.5 border-t border-slate-200 space-y-2">
+                    <p className="text-[13px] font-semibold text-slate-800">Intensive payment option</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIntensivePaymentPlan('full')}
+                        className={`min-h-[44px] px-3 py-2 rounded-lg text-[13px] font-semibold border text-left transition-colors ${
+                          intensivePaymentPlan === 'full'
+                            ? 'border-[#1B43B8] bg-[#EEF2FC] text-[#0A1B4D]'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        Pay in full (£{totalAmount.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIntensivePaymentPlan('split2')}
+                        className={`min-h-[44px] px-3 py-2 rounded-lg text-[13px] font-semibold border text-left transition-colors ${
+                          intensivePaymentPlan === 'split2'
+                            ? 'border-[#1B43B8] bg-[#EEF2FC] text-[#0A1B4D]'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        Split into 2 payments (£{(totalAmount / 2).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} deposit)
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <div className="flex justify-between font-semibold text-slate-900 pt-2 border-t border-slate-200">
-                  <span>Total paid in full (no instalments)</span>
+                  <span>
+                    {isIntensivePkg && intensivePaymentPlan === 'split2'
+                      ? '50% deposit now (remaining 50% before day 1)'
+                      : 'Total due'}
+                  </span>
                   <span className="font-mono tabular-nums text-base">
-                    £{totalAmount.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    £{(isIntensivePkg && intensivePaymentPlan === 'split2' ? totalAmount / 2 : totalAmount).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
                 <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-[13px] text-slate-700 leading-[1.5] space-y-1 mt-2">
-                  <p className="font-bold text-[#040C2B]">How our 3-day payment policy confirms your booking:</p>
+                  <p className="font-bold text-[#040C2B]">Booking, 14-day refund &amp; 24-hour notice rules:</p>
                   <p>
-                    • Submit anytime without immediate payment — your slot stays <strong>provisional</strong> and is
-                    not confirmed until paid.
+                    • Submit anytime without immediate payment — your slot stays <strong>provisional</strong> until confirmed by payment (reminders at <strong>5 days</strong>, <strong>3 days deadline</strong>, and <strong>48 hours prior</strong>).
                   </p>
                   <p>
-                    • Automated email reminders fire at <strong>5 days</strong>,{' '}
-                    <strong>3 days (payment deadline)</strong>, and <strong>48 hours prior</strong>.
+                    • <strong>14-day cancellation right:</strong> Cancel within 14 days for a refund of unused lessons (if lessons start within 14 days, we deduct only the proportionate cost of lessons taken). Refunds return within 14 days.
                   </p>
                   <p>
-                    • Confirmed bookings cancelled <strong>24+ hours ahead</strong> receive a{' '}
-                    <strong>full refund or free reschedule</strong>.
-                  </p>
-                  <p>
-                    • <strong>Late cancellation inside 24 hours:</strong> full charge for the entire duration of the lesson, No Refund.
+                    • <strong>Changing or cancelling:</strong> Give at least <strong>24 hours&apos; notice</strong> to change, refund or credit a lesson. Under 24 hours&apos; notice or not at pick-up within 15 minutes = full lesson fee (genuine emergencies may be waived). To cancel, message or call {settings.phoneNumber}.
                   </p>
                 </div>
                 <p className="text-[13px] font-medium text-amber-900 pt-1 leading-[1.5]">
@@ -764,7 +874,18 @@ export function CheckoutModal({
                       Ignite Driving Academy learners only:
                     </span>{' '}
                     I confirm I am a current active Ignite Driving Academy learner, leaving close to the test
-                    centre (2hrs min), and my instructor has approved my test date, time, and test readiness.
+                    centre (2hrs min), and my instructor has approved my test date, time, and test readiness (see{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onOpenLegalDoc('terms');
+                      }}
+                      className="font-semibold text-[#1B43B8] hover:underline"
+                    >
+                      Section 8 of our Terms &amp; Conditions
+                    </button>
+                    ).
                   </span>
                 </label>
               )}

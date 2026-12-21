@@ -32,7 +32,12 @@ import {
   normalizeUkPostcode,
   SAFETY_ALLOWANCE_MINUTES,
 } from './server/travelScheduler.ts';
-import type { FinancialEntry, GoogleReviewItem, Instructor, LessonSlot, SiteSettings, Student } from './src/types';
+import {
+  DEFAULT_SCHEDULING_CONFIG,
+  evaluateBookingWindow,
+  normalizeSchedulingConfig,
+} from './server/availabilityRules.ts';
+import type { FinancialEntry, GoogleReviewItem, Instructor, LessonSlot, SchedulingConfig, SiteSettings, Student } from './src/types';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -121,7 +126,7 @@ function createRateLimiter(windowMs: number, maxRequests: number, label = 'reque
   };
 }
 
-const apiRateLimiter = createRateLimiter(60_000, 60, 'requests');
+const apiRateLimiter = createRateLimiter(60_000, 120, 'requests');
 const aiAgentRateLimiter = createRateLimiter(60_000, 20, 'AI agent requests');
 const checkoutRateLimiter = createRateLimiter(60_000, 20, 'checkout attempts');
 const enquiryRateLimiter = createRateLimiter(60_000, 15, 'enquiries');
@@ -1504,8 +1509,42 @@ export async function createApp() {
     let travelBufferMinutes: number | undefined;
     let travelSource: string | undefined;
     let scheduledSlotId: string | undefined;
-    const hasConcreteDateTime = /^\d{4}-\d{2}-\d{2}$/.test(cleanLessonDate) && /^\d{2}:\d{2}$/.test(cleanLessonTime);
+    const hasConcreteDate = /^\d{4}-\d{2}-\d{2}$/.test(cleanLessonDate);
+    const hasConcreteDateTime = hasConcreteDate && /^\d{2}:\d{2}$/.test(cleanLessonTime);
     const firstSessionHours = pkg.hours <= 2.5 ? pkg.hours : 2;
+
+    let availabilityType: string | undefined;
+    const schedConfig = normalizeSchedulingConfig(
+      dbRepo.getCollection<Partial<SchedulingConfig>>('scheduling_config', DEFAULT_SCHEDULING_CONFIG)
+    );
+
+    // Enforce rolling 7-day advance rule & blocked dates even if learner enters a date without picking a start time
+    if (hasConcreteDate && !hasConcreteDateTime) {
+      const dateOnlyCheck = evaluateBookingWindow({
+        config: schedConfig,
+        instructorId: assignedInstId,
+        date: cleanLessonDate,
+        time: schedConfig.earliestStartTime,
+        durationHours: firstSessionHours,
+      });
+      const hasInstructorReleaseOnDate = schedConfig.slotOverrides.some(
+        (o) => o.instructorId === assignedInstId && o.date === cleanLessonDate && o.mode === 'open'
+      );
+      if (!dateOnlyCheck.allowed && !(dateOnlyCheck.blockCode === 'within_7_day_window' && hasInstructorReleaseOnDate)) {
+        appendAudit(
+          'booking.availability_rule_blocked',
+          'public',
+          `${cleanLessonDate} TBC · ${dateOnlyCheck.blockCode || 'blocked'}`
+        );
+        const status = dateOnlyCheck.blockCode === 'past_date' ? 400 : 409;
+        res.status(status).json({
+          error: dateOnlyCheck.reason || 'Selected date is not available for online booking.',
+          windowCheck: dateOnlyCheck,
+        });
+        return;
+      }
+      availabilityType = dateOnlyCheck.availabilityType;
+    }
 
     if (hasConcreteDateTime) {
       if (cleanPickupAddress.length < 4) {
@@ -1514,6 +1553,31 @@ export async function createApp() {
         });
         return;
       }
+
+      // Enforce rolling 7-day rule, summer working hours (09:00–19:00), blocked dates, and instructor slot closures on the server
+      const windowCheck = evaluateBookingWindow({
+        config: schedConfig,
+        instructorId: assignedInstId,
+        date: cleanLessonDate,
+        time: cleanLessonTime,
+        durationHours: firstSessionHours,
+      });
+      if (!windowCheck.allowed) {
+        appendAudit(
+          'booking.availability_rule_blocked',
+          'public',
+          `${cleanLessonDate} ${cleanLessonTime} · ${windowCheck.blockCode || 'blocked'}`
+        );
+        const status =
+          windowCheck.blockCode === 'outside_working_hours' || windowCheck.blockCode === 'past_date' ? 400 : 409;
+        res.status(status).json({
+          error: windowCheck.reason || 'Selected date or time is not available for online booking.',
+          windowCheck,
+        });
+        return;
+      }
+      availabilityType = windowCheck.availabilityType;
+
       const existingLessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
       const slotEval = await evaluateSmartSlot({
         lessons: existingLessons,
@@ -1714,6 +1778,7 @@ export async function createApp() {
       lessonTime: cleanLessonTime || undefined,
       instructorId: assignedInstId,
       scheduledSlotId,
+      availabilityType,
       travelEstimatedMinutes,
       travelBufferMinutes,
       safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
@@ -2344,7 +2409,7 @@ export async function createApp() {
       'You are Alisha, the friendly, fast, calm AI assistant for Ignite Driving Academy in Coventry, UK.',
       'Use ONLY the verified facts below. Never invent emails, opening hours, diary slots, prices, or inactive discounts.',
       'Reply in 2–4 concise, plain-text British English sentences (no markdown headings or code fences) unless a full list is requested.',
-      `Uphold Coventry CV1–CV6 pick-up only, upfront payment (no instalments), 3-day payment deadline, 14-day refund guarantee, and 24-hour notice. For live booking, direct to ${liveSettings.canonicalUrl || 'www.ignitedrivingacademy.com'} or call/WhatsApp ${liveSettings.phoneNumber}.`,
+      `Uphold Coventry CV1–CV6 pick-up only, upfront payment for single lessons/blocks, 2 equal 50/50 payments available on intensive courses, 3-day payment deadline, 14-day cancellation right (proportionate refund of unused lessons if started within 14 days), and 24-hour notice (15-min pickup window). For live booking, direct to ${liveSettings.canonicalUrl || 'www.ignitedrivingacademy.com'} or call/WhatsApp ${liveSettings.phoneNumber}.`,
       knowledge,
     ].join('\n\n');
 
@@ -2376,8 +2441,13 @@ export async function createApp() {
       }
 
       let clientClosed = false;
-      req.on('close', () => {
-        clientClosed = true;
+      // Listen on `res` (NOT `req`): in Node.js HTTP/1.1, `req`'s close event fires as soon
+      // as the POST JSON body finishes being parsed by express.json(), which previously
+      // suppressed every SSE chunk and prevented `res.end()` from running.
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          clientClosed = true;
+        }
       });
 
       const writeEvent = (payload: Record<string, unknown>) => {
@@ -2386,28 +2456,39 @@ export async function createApp() {
         }
       };
 
+      const runStreamWithModel = async (
+        model: string,
+        onDelta: (chunk: string) => void
+      ): Promise<string> => {
+        const stream = await ai.interactions.create({
+          model,
+          input: inputPrompt,
+          system_instruction: systemInstruction,
+          generation_config: { thinking_level: 'minimal', max_output_tokens: 600 },
+          stream: true,
+          store: false,
+        });
+        let collected = '';
+        for await (const event of stream) {
+          if (clientClosed) break;
+          if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+            collected += event.delta.text;
+            onDelta(event.delta.text);
+          }
+        }
+        return collected;
+      };
+
       try {
         let activeModel = CHAT_FAST_MODEL;
         let sentAnyText = false;
         let fullText = '';
 
         try {
-          const stream = await ai.interactions.create({
-            model: activeModel,
-            input: inputPrompt,
-            system_instruction: systemInstruction,
-            generation_config: { thinking_level: 'minimal', max_output_tokens: 220 },
-            stream: true,
-            store: false,
+          fullText = await runStreamWithModel(activeModel, (chunk) => {
+            sentAnyText = true;
+            writeEvent({ delta: chunk });
           });
-          for await (const event of stream) {
-            if (clientClosed) break;
-            if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
-              sentAnyText = true;
-              fullText += event.delta.text;
-              writeEvent({ delta: event.delta.text });
-            }
-          }
         } catch (primaryErr) {
           const rawMsg = primaryErr instanceof Error ? primaryErr.message : '';
           const isAuthOrQuota =
@@ -2418,22 +2499,10 @@ export async function createApp() {
             rawMsg.includes('429');
           if (sentAnyText || clientClosed || isAuthOrQuota) throw primaryErr;
           activeModel = FAST_AGENT_MODEL;
-          const fallbackStream = await ai.interactions.create({
-            model: activeModel,
-            input: inputPrompt,
-            system_instruction: systemInstruction,
-            generation_config: { thinking_level: 'minimal', max_output_tokens: 220 },
-            stream: true,
-            store: false,
+          fullText = await runStreamWithModel(activeModel, (chunk) => {
+            sentAnyText = true;
+            writeEvent({ delta: chunk });
           });
-          for await (const event of fallbackStream) {
-            if (clientClosed) break;
-            if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
-              sentAnyText = true;
-              fullText += event.delta.text;
-              writeEvent({ delta: event.delta.text });
-            }
-          }
         }
 
         if (!clientClosed) {
@@ -2443,12 +2512,14 @@ export async function createApp() {
             saveCache(fullText, activeModel);
             writeEvent({ done: true, model: activeModel });
           }
-          res.end();
         }
       } catch (err) {
         if (!clientClosed) {
           const formatted = formatGeminiError(err, CHAT_FAST_MODEL);
           writeEvent({ error: formatted.message });
+        }
+      } finally {
+        if (!res.writableEnded) {
           res.end();
         }
       }
@@ -2463,7 +2534,7 @@ export async function createApp() {
           model: activeModel,
           input: inputPrompt,
           system_instruction: systemInstruction,
-          generation_config: { thinking_level: 'minimal', max_output_tokens: 220 },
+          generation_config: { thinking_level: 'minimal', max_output_tokens: 600 },
           store: false,
         });
       } catch (primaryErr) {
@@ -2480,7 +2551,7 @@ export async function createApp() {
           model: activeModel,
           input: inputPrompt,
           system_instruction: systemInstruction,
-          generation_config: { thinking_level: 'minimal', max_output_tokens: 220 },
+          generation_config: { thinking_level: 'minimal', max_output_tokens: 600 },
           store: false,
         });
       }

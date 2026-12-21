@@ -336,7 +336,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     renderBody: () => `
       ${renderPriceTable(
         'Intensive Course Packages (Manual · Coventry CV1–CV6)',
-        'All intensive courses are paid in full upfront (no instalments) and covered by our 14-day refund policy on unused hours.',
+        'Intensive courses can be paid in full or split into 2 equal payments (50% deposit to reserve dates, 50% balance before day 1), covered by our 14-day cancellation right on unused hours.',
         INTENSIVE_PACKAGES
       )}
       <section class="grid-2">

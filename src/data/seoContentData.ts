@@ -135,7 +135,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
       {
         heading: 'Typical lesson prices at Ignite Driving Academy (Coventry)',
         paragraphs: [
-          'Understanding the true cost of learning to drive starts with transparent hourly rates and no surprise add-ons. At Ignite Driving Academy, all tuition starts in Coventry (CV1–CV6 pick-up only) and is paid in full upfront with no instalments.',
+          'Understanding the true cost of learning to drive starts with transparent hourly rates and no surprise add-ons. At Ignite Driving Academy, all tuition starts in Coventry (CV1–CV6 pick-up only). Single lessons and blocks are paid upfront, while intensive courses can be paid in full or split into two equal payments.',
         ],
         bullets: [
           'Single lessons: 1 hour £34.00 | 1.5 hours £52.00 | 2 hours £65.00 (recommended — saves £3 vs two 1-hour lessons).',

@@ -56,15 +56,15 @@ export function FaqSection({
     {
       id: 'faq-refunds',
       category: 'Refunds & Notice',
-      question: 'What is Ignite Driving Academy’s 14-day full refund guarantee?',
+      question: 'What is Ignite Driving Academy’s 14-day cancellation right?',
       answer:
-        'Ignite Driving Academy offers a full refund within 14 days of purchase on any unused driving lessons or eligible packages, subject to Terms & Conditions and statutory consumer rights. Ignite Driving Academy acts as the contracting supplier for lessons and blocks bought through this website.',
+        "You can cancel your booking or package within 14 days of purchase and receive a refund of any lessons not yet taken. If you ask us to start lessons within the 14 days, we'll deduct the proportionate cost of lessons already delivered. For example, if you take 2 hours of a 10-hour block, we refund the remaining 8 hours at the block rate. Refunds go to your original payment method within 14 days of your cancellation. (14-day full refund guarantee on unused lessons.)",
     },
     {
       id: 'faq-cancellation',
       category: 'Refunds & Notice',
-      question: 'What is the 24-hour cancellation and missed-lesson policy?',
-      answer: `Confirmed bookings cancelled 24+ hours ahead receive a full refund or free reschedule (call or WhatsApp ${settings.phoneNumber}). Late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund. Being absent from the agreed Coventry pickup point for 15 minutes also counts as a missed lesson (genuine verified emergencies may be waived).`,
+      question: 'How do I change or cancel a lesson?',
+      answer: `Give at least 24 hours' notice to change, refund or credit a lesson. Under 24 hours' notice, or if you aren't at the pick-up point within 15 minutes of the agreed time, the full lesson fee is charged. We may waive this for genuine emergencies. To cancel, message or call ${settings.phoneNumber}.`,
     },
     {
       id: 'faq-prices',

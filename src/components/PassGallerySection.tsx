@@ -361,6 +361,7 @@ export function PassGallerySection({
                                 src={mediaUrl}
                                 alt={`${post.learnerName} — ${post.resultBadge} at ${post.testCentre}`}
                                 loading="lazy"
+                                decoding="async"
                                 className="w-full h-full object-contain transition-transform duration-500 group-hover:scale-[1.02]"
                               />
                             </button>

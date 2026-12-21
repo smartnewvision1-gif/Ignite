@@ -54,6 +54,40 @@ interface AvailabilitySlot {
   travelEstimatedMinutes?: number | null;
   safetyAllowanceMinutes?: number;
   travelSource?: string | null;
+  availabilityType?: 'standard' | 'short_notice_gap' | 'instructor_released';
+  withinSevenDayWindow?: boolean;
+  daysAhead?: number;
+}
+
+interface AvailabilityMeta {
+  todayUk?: string;
+  standardBookingStartsDate?: string;
+  advanceNoticeDays?: number;
+  autoReleaseShortNoticeEmptySlots?: boolean;
+  hasShortNoticeRelease?: boolean;
+  workingHours?: {
+    earliestStartTime: string;
+    latestFinishTime: string;
+    latestStartTime?: string;
+  };
+  dateBlocked?: boolean;
+  dateBlockedReason?: string | null;
+}
+
+function getDefaultUkDatePlusDays(days: number): string {
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const parts = formatter.formatToParts(new Date());
+  const y = Number(parts.find((p) => p.type === 'year')?.value || '2026');
+  const m = Number(parts.find((p) => p.type === 'month')?.value || '1');
+  const d = Number(parts.find((p) => p.type === 'day')?.value || '1');
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
 }
 
 interface PortalInstructorSummary {
@@ -132,13 +166,14 @@ export function CustomerBookingPortal({
   const slotTransOptions: TransmissionType[] =
     enabledSlotTransmissions.length > 0 ? enabledSlotTransmissions : ['Manual'];
 
-  // Live availability finder
-  const [slotDate, setSlotDate] = useState(() => new Date().toISOString().slice(0, 10));
+  // Live availability finder (defaults to rolling 7 full days from UK today)
+  const [slotDate, setSlotDate] = useState(() => getDefaultUkDatePlusDays(7));
   const [slotTransmission, setSlotTransmission] = useState<TransmissionType>(() => slotTransOptions[0]);
   const [slotHours, setSlotHours] = useState<number>(2);
   const [slotPostcode, setSlotPostcode] = useState('CV1 2GT');
   const [slotAddress, setSlotAddress] = useState('');
   const [availableSlots, setAvailableSlots] = useState<AvailabilitySlot[]>([]);
+  const [availMeta, setAvailMeta] = useState<AvailabilityMeta | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
 
   useEffect(() => {
@@ -185,8 +220,32 @@ export function CustomerBookingPortal({
       if (slotAddress.trim()) qs.set('address', slotAddress.trim());
       const res = await fetch(getApiUrl(`/api/diary/availability?${qs.toString()}`));
       if (!res.ok) return;
-      const data = (await res.json()) as { slots: AvailabilitySlot[] };
+      const data = (await res.json()) as {
+        slots: AvailabilitySlot[];
+        todayUk?: string;
+        standardBookingStartsDate?: string;
+        advanceNoticeDays?: number;
+        autoReleaseShortNoticeEmptySlots?: boolean;
+        hasShortNoticeRelease?: boolean;
+        workingHours?: {
+          earliestStartTime: string;
+          latestFinishTime: string;
+          latestStartTime?: string;
+        };
+        dateBlocked?: boolean;
+        dateBlockedReason?: string | null;
+      };
       setAvailableSlots(data.slots || []);
+      setAvailMeta({
+        todayUk: data.todayUk,
+        standardBookingStartsDate: data.standardBookingStartsDate,
+        advanceNoticeDays: data.advanceNoticeDays,
+        autoReleaseShortNoticeEmptySlots: data.autoReleaseShortNoticeEmptySlots,
+        hasShortNoticeRelease: data.hasShortNoticeRelease,
+        workingHours: data.workingHours,
+        dateBlocked: data.dateBlocked,
+        dateBlockedReason: data.dateBlockedReason,
+      });
     } finally {
       setLoadingSlots(false);
     }
@@ -680,6 +739,11 @@ export function CustomerBookingPortal({
                   <input
                     type="date"
                     aria-label="Lesson date"
+                    min={
+                      !availMeta?.autoReleaseShortNoticeEmptySlots && !availMeta?.hasShortNoticeRelease
+                        ? availMeta?.standardBookingStartsDate || getDefaultUkDatePlusDays(availMeta?.advanceNoticeDays ?? 7)
+                        : undefined
+                    }
                     value={slotDate}
                     onChange={(e) => setSlotDate(e.target.value)}
                     className="min-h-[44px] px-3 py-2 text-[13px] font-mono border border-slate-300 rounded-lg bg-white"
@@ -728,14 +792,34 @@ export function CustomerBookingPortal({
                 />
               </div>
               <p className="text-[12px] text-slate-600">
-                Location-based travel time + 5 min safety allowance is calculated automatically between consecutive lessons (no fixed 25-min gap).
+                Working hours{' '}
+                <strong className="font-mono text-slate-800">
+                  {availMeta?.workingHours?.earliestStartTime || '09:00'}–{availMeta?.workingHours?.latestFinishTime || '19:00'}
+                </strong>{' '}
+                · Online bookings start{' '}
+                <strong className="font-mono text-slate-800">
+                  {availMeta?.standardBookingStartsDate || getDefaultUkDatePlusDays(availMeta?.advanceNoticeDays ?? 7)}
+                </strong>{' '}
+                ({availMeta?.advanceNoticeDays ?? 7} full days from today){' '}
+                {availMeta?.autoReleaseShortNoticeEmptySlots
+                  ? '· Empty travel-safe gaps within 7 days enabled'
+                  : '· No immediate availability unless released by the instructor'}{' '}
+                · Travel time + 5 min safety allowance calculated automatically.
               </p>
+
+              {availMeta?.dateBlocked && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900">
+                  {availMeta.dateBlockedReason || 'This date is currently blocked by the instructor.'}
+                </div>
+              )}
 
               {loadingSlots ? (
                 <p className="text-base text-slate-600 py-4">Checking instructor diary availability…</p>
               ) : availableSlots.length === 0 ? (
                 <p className="text-base text-slate-600 py-4">
-                  No open slots left for that date/transmission/location filter. Try another date or call {settings.phoneNumber}.
+                  {availMeta?.dateBlocked
+                    ? 'No online slots are available on this blocked date. Please choose another date.'
+                    : `No open slots left for that date/transmission/location filter. Try another date or call ${settings.phoneNumber}.`}
                 </p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -748,6 +832,13 @@ export function CustomerBookingPortal({
                         <p className="text-base font-bold text-slate-900 font-mono tabular-nums">
                           {slot.date} · {slot.time} ({slot.durationHours}h)
                         </p>
+                        {slot.withinSevenDayWindow && (
+                          <p className="text-[11px] font-semibold text-amber-800 mt-0.5">
+                            {slot.availabilityType === 'instructor_released'
+                              ? 'Instructor released'
+                              : 'Short-notice empty slot'}
+                          </p>
+                        )}
                         <p className="text-[13px] font-medium text-[#1B43B8] truncate">{slot.instructorName}</p>
                         <p className="text-[13px] text-slate-600 truncate">{slot.vehicle}</p>
                         {typeof slot.travelEstimatedMinutes === 'number' &&
@@ -1075,6 +1166,11 @@ export function CustomerBookingPortal({
                       <input
                         type="date"
                         aria-label="Lesson date"
+                        min={
+                          !availMeta?.autoReleaseShortNoticeEmptySlots && !availMeta?.hasShortNoticeRelease
+                            ? availMeta?.standardBookingStartsDate || getDefaultUkDatePlusDays(availMeta?.advanceNoticeDays ?? 7)
+                            : undefined
+                        }
                         value={slotDate}
                         onChange={(e) => setSlotDate(e.target.value)}
                         className="min-h-[44px] px-3 py-2 text-[13px] font-mono border border-slate-300 rounded-lg bg-white"
@@ -1122,13 +1218,32 @@ export function CustomerBookingPortal({
                     />
                   </div>
                   <p className="text-[12px] text-slate-600">
-                    Location-based travel time + 5 min safety allowance is calculated automatically between lessons (no fixed 25-min gap).
+                    Working hours{' '}
+                    <strong className="font-mono text-slate-800">
+                      {availMeta?.workingHours?.earliestStartTime || '09:00'}–{availMeta?.workingHours?.latestFinishTime || '19:00'}
+                    </strong>{' '}
+                    · Online bookings start{' '}
+                    <strong className="font-mono text-slate-800">
+                      {availMeta?.standardBookingStartsDate || getDefaultUkDatePlusDays(availMeta?.advanceNoticeDays ?? 7)}
+                    </strong>{' '}
+                    ({availMeta?.advanceNoticeDays ?? 7} full days from today){' '}
+                    {availMeta?.autoReleaseShortNoticeEmptySlots
+                      ? '· Empty travel-safe gaps within 7 days enabled'
+                      : '· No immediate availability unless released by the instructor'}{' '}
+                    · Travel time + 5 min safety allowance calculated automatically.
                   </p>
+                  {availMeta?.dateBlocked && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900">
+                      {availMeta.dateBlockedReason || 'This date is currently blocked by the instructor.'}
+                    </div>
+                  )}
                   {loadingSlots ? (
                     <p className="text-base text-slate-600 py-4">Checking instructor diary availability…</p>
                   ) : availableSlots.length === 0 ? (
                     <p className="text-base text-slate-600 py-4">
-                      No open slots left for that date/transmission/location filter. Try another date or call {settings.phoneNumber}.
+                      {availMeta?.dateBlocked
+                        ? 'No online slots are available on this blocked date. Please choose another date.'
+                        : `No open slots left for that date/transmission/location filter. Try another date or call ${settings.phoneNumber}.`}
                     </p>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1141,6 +1256,13 @@ export function CustomerBookingPortal({
                             <p className="text-base font-bold text-slate-900 font-mono tabular-nums">
                               {slot.date} · {slot.time} ({slot.durationHours}h)
                             </p>
+                            {slot.withinSevenDayWindow && (
+                              <p className="text-[11px] font-semibold text-amber-800 mt-0.5">
+                                {slot.availabilityType === 'instructor_released'
+                                  ? 'Instructor released'
+                                  : 'Short-notice empty slot'}
+                              </p>
+                            )}
                             <p className="text-[13px] font-medium text-[#1B43B8] truncate">{slot.instructorName}</p>
                             <p className="text-[13px] text-slate-600 truncate">{slot.vehicle}</p>
                             {typeof slot.travelEstimatedMinutes === 'number' &&

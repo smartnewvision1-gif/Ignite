@@ -67,8 +67,10 @@ export function AiConciergeDrawer({
   const [voiceMode, setVoiceMode] = useState<'off' | 'browser' | 'gemini'>('off');
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const latestMsgRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -85,11 +87,21 @@ export function AiConciergeDrawer({
         (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition
     );
 
+  // Scroll to the start of the newest assistant answer (so the top of long answers is never
+  // hidden under the header), or to the bottom when the user sends a message / loading starts.
   useEffect(() => {
-    if (open && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    if (!open || !scrollRef.current) return;
+    const last = messages[messages.length - 1];
+    if (last?.role === 'assistant' && last.id !== 'welcome' && latestMsgRef.current) {
+      latestMsgRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const msgTop = latestMsgRef.current.offsetTop;
+      if (scrollRef.current.scrollTop > msgTop - 12) {
+        scrollRef.current.scrollTop = Math.max(0, msgTop - 12);
+      }
+      return;
     }
-  }, [open, messages, loading]);
+    scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  }, [open, messages.length, loading]);
 
   useEffect(() => {
     return () => {
@@ -188,6 +200,7 @@ export function AiConciergeDrawer({
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
     setDraft('');
+    setShowSuggestions(false);
     setError(null);
     setLoading(true);
 
@@ -234,15 +247,10 @@ export function AiConciergeDrawer({
           }
         };
 
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const frames = buffer.split('\n\n');
-          buffer = frames.pop() || '';
-          for (const frame of frames) {
+        const processFrames = (rawFrames: string[]) => {
+          for (const frame of rawFrames) {
             const line = frame
-              .split('\n')
+              .split(/\r?\n/)
               .find((l) => l.startsWith('data:'));
             if (!line) continue;
             const rawJson = line.slice(5).trim();
@@ -259,6 +267,21 @@ export function AiConciergeDrawer({
               appendDelta(payload.delta);
             }
           }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) {
+            buffer += decoder.decode();
+            if (buffer.trim()) {
+              processFrames(buffer.split(/\r?\n\r?\n/));
+            }
+            break;
+          }
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() || '';
+          processFrames(frames);
         }
 
         if (streamError && !fullReply.trim()) {
@@ -367,15 +390,15 @@ export function AiConciergeDrawer({
 
       {open && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-900/40"
+          className="fixed inset-0 z-[70] flex justify-end bg-slate-900/50 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
           aria-label="Ask Alisha — AI Chatbot & Voice Assistant"
         >
           <div className="flex-1" onClick={onClose} />
-          <div className="w-full max-w-md bg-white h-full flex flex-col border-l border-slate-200 shadow-2xl">
+          <div className="w-full max-w-md bg-white h-[100dvh] max-h-[100dvh] flex flex-col border-l border-slate-200 shadow-2xl overflow-hidden">
             {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4 bg-[#0A1B4D] text-white border-b border-[#F2C144]/35">
+            <div className="shrink-0 flex items-center justify-between px-4 sm:px-5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3 bg-[#0A1B4D] text-white border-b border-[#F2C144]/35">
               <div>
                 <h2 className="text-base font-bold text-white flex items-center gap-2">
                   <span>Alisha</span>
@@ -431,10 +454,10 @@ export function AiConciergeDrawer({
             </div>
 
             {/* Quick contact bar */}
-            <div className="px-4 py-2 bg-[#F7F8FB] border-b border-slate-200 flex items-center gap-2">
+            <div className="shrink-0 px-3 sm:px-4 py-1.5 bg-[#F7F8FB] border-b border-slate-200 flex items-center gap-2">
               <a
                 href={phoneHref}
-                className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#0A1B4D] bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+                className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#0A1B4D] bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
               >
                 <Phone className="w-3.5 h-3.5 text-[#1B43B8]" aria-hidden="true" />
                 Call {settings.phoneNumber}
@@ -443,7 +466,7 @@ export function AiConciergeDrawer({
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
+                className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
               >
                 <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
                 WhatsApp
@@ -451,25 +474,32 @@ export function AiConciergeDrawer({
             </div>
 
             {/* Messages */}
-            <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-              {messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
+            <div
+              ref={scrollRef}
+              className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-3 bg-white"
+            >
+              {messages.map((msg, idx) => {
+                const isLatest = idx === messages.length - 1;
+                return (
                   <div
-                    className={`max-w-[85%] px-4 py-3 rounded-xl text-base leading-[1.5] whitespace-pre-line ${
-                      msg.role === 'user'
-                        ? 'bg-[#1B43B8] text-white'
-                        : 'bg-slate-100 text-slate-800 border border-slate-200/70'
-                    }`}
+                    key={msg.id}
+                    ref={isLatest ? latestMsgRef : undefined}
+                    className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
-                    {msg.text}
+                    <div
+                      className={`max-w-[92%] sm:max-w-[88%] px-4 py-3 rounded-2xl text-[15px] leading-[1.55] whitespace-pre-line break-words [overflow-wrap:anywhere] shadow-2xs ${
+                        msg.role === 'user'
+                          ? 'bg-[#1B43B8] text-white'
+                          : 'bg-[#F1F5F9] text-[#0F172A] border border-slate-300/80'
+                      }`}
+                    >
+                      {msg.text}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {loading && messages[messages.length - 1]?.role !== 'assistant' && (
-                <div className="flex items-center gap-2 text-[13px] text-slate-600">
+                <div className="flex items-center gap-2 text-[14px] font-medium text-[#0A1B4D] bg-[#F1F5F9] border border-slate-200 rounded-xl px-4 py-3 w-fit">
                   <Loader2 className="w-4 h-4 animate-spin text-[#1B43B8]" aria-hidden="true" />
                   Alisha is replying…
                 </div>
@@ -485,24 +515,60 @@ export function AiConciergeDrawer({
                 </button>
               )}
               {error && (
-                <p className="text-[13px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                <p className="text-[13px] font-medium text-red-800 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
                   {error}
                 </p>
               )}
+              <div className="h-2" aria-hidden="true" />
             </div>
 
-            {/* Quick Prompts */}
-            <div className="px-4 pt-2.5 pb-2.5 border-t border-slate-100 flex flex-wrap gap-1.5 bg-[#FAFBFD]">
-              {QUICK_PROMPTS.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => sendMessage(q)}
-                  className="text-[12px] font-medium text-left px-3 py-1.5 bg-white border border-slate-200 hover:border-[#1B43B8]/40 hover:bg-[#EEF2FC] text-slate-700 rounded-lg transition-colors"
-                >
-                  {q}
-                </button>
-              ))}
+            {/* Quick Prompts — full list before first question, compact toggle once chatting so answers stay completely clear */}
+            <div className="shrink-0 px-3 sm:px-4 py-2 border-t border-slate-200 bg-[#FAFBFD]">
+              {messages.length <= 1 || showSuggestions ? (
+                <div className="space-y-1.5">
+                  {messages.length > 1 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-[12px] font-semibold text-slate-600">Suggested questions</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowSuggestions(false)}
+                        className="text-[12px] font-semibold text-[#1B43B8] hover:underline"
+                      >
+                        Hide
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_PROMPTS.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => sendMessage(q)}
+                        className="text-[12px] font-medium text-left px-2.5 py-1.5 bg-white border border-slate-300 hover:border-[#1B43B8]/50 hover:bg-[#EEF2FC] text-slate-800 rounded-lg transition-colors"
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSuggestions(true)}
+                    className="text-[12px] font-semibold text-[#1B43B8] hover:text-[#0A1B4D] bg-white border border-slate-200 rounded-md px-2.5 py-1 transition-colors"
+                  >
+                    Suggested questions
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetChat}
+                    className="text-[12px] font-medium text-slate-600 hover:text-slate-900"
+                  >
+                    New chat
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Input */}
@@ -511,7 +577,7 @@ export function AiConciergeDrawer({
                 e.preventDefault();
                 sendMessage(draft);
               }}
-              className="p-4 border-t border-slate-200 flex items-center gap-2 bg-white"
+              className="shrink-0 px-3 sm:px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 flex items-center gap-2 bg-white"
             >
               <button
                 type="button"

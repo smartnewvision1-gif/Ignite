@@ -8,6 +8,7 @@ import {
   CalendarClock,
   Car,
   Check,
+  ChevronDown,
   ClipboardList,
   Clock,
   Download,
@@ -168,6 +169,11 @@ export function PublicWebsite({
   const [postcodeSubmittedError, setPostcodeSubmittedError] = useState(false);
   const [transmission, setTransmission] = useState<TransmissionType>(() => availableTransmissions[0]);
   const [downloadedPlatform, setDownloadedPlatform] = useState<string | null>(null);
+  const [openResources, setOpenResources] = useState<{
+    roundabouts: boolean;
+    practicalTest: boolean;
+    theory: boolean;
+  }>({ roundabouts: false, practicalTest: false, theory: false });
 
   useEffect(() => {
     if (!availableTransmissions.includes(transmission)) {
@@ -800,13 +806,13 @@ export function PublicWebsite({
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
               <div className="max-w-2xl space-y-2.5">
                 <p className="eyebrow-luxury text-[#AD7508]">
-                  Lessons start in Coventry (CV1–CV6 pick-up only) · Paid in full upfront
+                  Lessons start in Coventry (CV1–CV6 pick-up only) · Split payment on intensives
                 </p>
                 <h2 className="text-3xl sm:text-4xl md:text-[2.75rem] font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
                   Transparent Pricing
                 </h2>
                 <p className="text-base text-slate-600 leading-[1.55]">
-                  Clear rates with no hidden fees. All lessons paid in full upfront. 14-day refund on unused hours.
+                  Clear rates with no hidden fees. Single lessons &amp; blocks paid upfront; intensive courses can be split into 2 equal payments. 14-day cancellation right on unused hours.
                 </p>
               </div>
 
@@ -825,9 +831,12 @@ export function PublicWebsite({
               )}
             </div>
 
-            {/* Quick 4-Card Transparent Pricing Summary */}
+            {/* Quick 4-Card Transparent Pricing Summary (Swipeable on Mobile) */}
             <div className="mb-12">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <p className="sm:hidden text-[12px] font-semibold uppercase tracking-[0.05em] text-[#1B43B8] mb-2">
+                Swipe cards to compare →
+              </p>
+              <div className="flex overflow-x-auto snap-x snap-mandatory gap-4 pb-3 -mx-4 px-4 sm:mx-0 sm:px-0 sm:pb-0 sm:overflow-visible sm:grid sm:grid-cols-2 lg:grid-cols-4">
                 {([
                   {
                     id: 'single1',
@@ -869,7 +878,7 @@ export function PublicWebsite({
                         promoApplied: effectivePromoActive && card.id === 'block10',
                       })
                     }
-                    className={`text-left rounded-2xl p-5 transition-all flex flex-col justify-between gap-3 ${
+                    className={`min-w-[78%] sm:min-w-0 shrink-0 snap-start text-left rounded-2xl p-5 transition-all flex flex-col justify-between gap-3 ${
                       card.featured
                         ? 'bg-gradient-to-br from-[#0B1F5C] to-[#050E2B] text-white border-2 border-[#F2C144]/75 shadow-[0_18px_40px_-16px_rgba(6,17,51,0.55)] hover:translate-y-[-2px]'
                         : 'luxury-light-card luxury-card-hover text-[#061133]'
@@ -930,114 +939,49 @@ export function PublicWebsite({
               }`}
             >
               {/* Column 1: Single Lessons */}
-              <div className="luxury-light-card luxury-card-hover rounded-2xl overflow-hidden flex flex-col">
-                <div className="bg-gradient-to-br from-[#0B1F5C] to-[#050E2B] text-white px-6 py-5 border-b border-[#F2C144]/25">
-                  <p className="font-mono text-[13px] uppercase tracking-[0.05em] text-[#FAE392] mb-1">
-                    01 · Pay as you learn
+              <div className="bg-white border border-slate-200 shadow-sm rounded-2xl overflow-hidden flex flex-col">
+                <div className="bg-gradient-to-br from-[#0B1F5C] to-[#050E2B] text-white px-6 py-5 border-b border-[#F2C144]/35">
+                  <p className="font-mono text-[12px] font-semibold uppercase tracking-[0.06em] text-[#FAE392] mb-1">
+                    Pay as you learn
                   </p>
-                  <h3 className="font-display text-xl font-bold tracking-tight">Single Lessons</h3>
-                  <p className="text-sm text-slate-300 mt-0.5 leading-[1.5]">Pay per session · 2 hrs lesson recommended</p>
-                </div>
-                <div className="divide-y divide-slate-100 flex-1 flex flex-col">
-                  {SINGLE_LESSON_PACKAGES.map((pkg) => (
-                    <div
-                      key={pkg.id}
-                      className={`p-6 flex-1 flex items-center justify-between gap-4 transition-colors leading-[1.5] ${
-                        pkg.id === 'single2' ? 'bg-[#FEF8E8]/60 hover:bg-[#FEF8E8]' : 'hover:bg-[#F8F9FD]'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-base font-bold text-[#061133]">
-                          {pkg.name}
-                          {pkg.id === 'single2' && (
-                            <span className="font-mono text-[13px] uppercase tracking-[0.05em] font-bold text-[#AD7508] ml-2">
-                              Recommended
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-sm text-slate-600 mt-0.5">{pkg.audience}</p>
-                        <div className="mt-2.5 flex items-baseline gap-2">
-                          <span className="text-2xl sm:text-[1.7rem] font-extrabold font-mono tabular-nums text-[#061133]">
-                            {formatGbp(pkg.basePrice)}
-                          </span>
-                          {pkg.wasPrice && (
-                            <span className="text-[13px] font-mono tabular-nums text-slate-600 line-through">
-                              Was {formatGbp(pkg.wasPrice)}
-                            </span>
-                          )}
-                        </div>
-                        {pkg.savingsNote && (
-                          <p className="text-sm font-semibold text-emerald-700 mt-0.5">{pkg.savingsNote}</p>
-                        )}
-                      </div>
-                      <div className="flex flex-col items-end shrink-0 gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onOpenCheckout({
-                              packageId: pkg.id,
-                              postcode,
-                              transmission: transmission === 'Intensive' ? defaultLessonTransmission : transmission,
-                              promoApplied: false,
-                            })
-                          }
-                          className="book-btn-flash-amber min-h-[44px] px-5 py-2.5 text-base font-extrabold rounded-xl whitespace-nowrap"
-                        >
-                          Book
-                        </button>
-                        <span className="text-[13px] text-slate-600 text-right">
-                          Free cancellation 24+ hrs before.
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Column 2: Block Bookings */}
-              <div className="gold-rule-top bg-white border border-[#1B43B8]/55 ring-1 ring-[#F2C144]/40 shadow-[0_24px_60px_-24px_rgba(15,39,111,0.34)] luxury-card-hover rounded-2xl overflow-hidden flex flex-col lg:-my-2">
-                <div className="bg-gradient-to-br from-[#1B48CC] via-[#14379E] to-[#0A1E5E] text-white px-6 py-5 border-b border-[#F2C144]/45">
-                  <p className="font-mono text-[13px] uppercase tracking-[0.05em] text-[#FAE392] mb-1">
-                    02 · Best value per hour
-                  </p>
-                  <h3 className="font-display text-xl font-bold tracking-tight">Block Bookings</h3>
-                  <p className="text-sm text-slate-200 mt-0.5 leading-[1.5]">
-                    Best value per hour across 5, 10 &amp; 20-hour packs
+                  <h3 className="font-display text-2xl font-bold tracking-tight">Single lessons</h3>
+                  <p className="text-sm text-slate-200 mt-1 leading-[1.45]">
+                    Pay per session. 2-hour lesson recommended.
                   </p>
                 </div>
-                <div className="divide-y divide-slate-100 flex-1 flex flex-col">
-                  {LESSON_PACKAGES.map((pkg) => {
-                    const price = effectivePrice(pkg);
-                    const perHour = price / pkg.hours;
+                <div className="bg-white flex-1 flex flex-col p-3 gap-2">
+                  {SINGLE_LESSON_PACKAGES.map((pkg) => {
+                    const isRecommended = pkg.id === 'single2';
+                    const singleTitle =
+                      pkg.id === 'single1'
+                        ? '1-hour lesson'
+                        : pkg.id === 'single1_5'
+                          ? '1.5-hour lesson'
+                          : '2-hour lesson';
                     return (
                       <div
                         key={pkg.id}
-                        className={`p-6 flex-1 flex items-center justify-between gap-4 transition-colors leading-[1.5] ${
-                          pkg.featured ? 'bg-[#EEF2FC]/45 hover:bg-[#EEF2FC]/65' : 'hover:bg-[#F8F9FD]'
+                        className={`p-4 sm:p-5 flex-1 flex items-center justify-between gap-4 transition-colors leading-[1.45] rounded-xl ${
+                          isRecommended
+                            ? 'border-2 border-[#E0A92A] bg-[#FFFDF5] shadow-[0_6px_18px_-10px_rgba(224,169,42,0.5)]'
+                            : 'border border-transparent border-b-slate-200 rounded-none last:border-b-0 hover:bg-slate-50/70'
                         }`}
                       >
-                        <div className="min-w-0">
-                          <p className="text-base font-bold text-[#061133]">
-                            {pkg.name}
-                            {pkg.featured && (
-                              <span className="font-mono text-[13px] uppercase tracking-[0.05em] font-bold text-[#AD7508] ml-2">
-                                Most popular
-                              </span>
-                            )}
+                        <div className="min-w-0 space-y-1.5">
+                          <p className="text-lg sm:text-xl font-bold text-[#061133] leading-tight">
+                            {singleTitle}
                           </p>
-                          <p className="text-[13px] text-slate-600 mt-0.5 font-mono tabular-nums">
-                            {formatGbp(Number(perHour.toFixed(2)))}/hr · {blockSavingsLabel(pkg)}
-                          </p>
-                          <div className="mt-2.5 flex items-baseline gap-2">
-                            <span className="text-2xl sm:text-[1.7rem] font-extrabold font-mono tabular-nums text-[#061133]">
-                              £{price.toFixed(2)}
+                          {isRecommended && (
+                            <span className="inline-block rounded-md bg-[#F6E6A9] text-[#5C4100] px-2.5 py-0.5 text-xs font-bold tracking-wide">
+                              Recommended
                             </span>
-                          </div>
-                          <p className="text-sm font-semibold text-slate-700 mt-0.5">
-                            {pkg.savingsNote}
-                          </p>
+                          )}
+                          <p className="text-sm text-slate-600 leading-[1.45]">{pkg.audience}</p>
                         </div>
-                        <div className="flex flex-col items-end shrink-0 gap-1">
+                        <div className="flex flex-col items-end shrink-0 gap-2">
+                          <span className="text-2xl sm:text-[1.75rem] font-extrabold font-mono tabular-nums text-[#061133] leading-none">
+                            {formatGbp(pkg.basePrice)}
+                          </span>
                           <button
                             type="button"
                             onClick={() =>
@@ -1048,13 +992,76 @@ export function PublicWebsite({
                                 promoApplied: false,
                               })
                             }
-                            className="book-lesson-pop min-h-[44px] px-5 py-2.5 text-base font-bold text-white rounded-xl whitespace-nowrap"
+                            className="min-h-[44px] min-w-[96px] px-5 py-2.5 text-base font-bold text-[#061133] bg-[#DFB953] hover:bg-[#D1A93E] rounded-xl transition-colors whitespace-nowrap"
                           >
-                            Book Block
+                            Book
                           </button>
-                          <span className="text-[13px] text-slate-600 text-right">
-                            Free cancellation 24+ hrs before.
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Column 2: Block Bookings */}
+              <div className="bg-white border border-slate-200 shadow-sm rounded-2xl overflow-hidden flex flex-col">
+                <div className="bg-gradient-to-br from-[#0B1F5C] to-[#050E2B] text-white px-6 py-5 border-b border-[#F2C144]/35">
+                  <p className="font-mono text-[12px] font-semibold uppercase tracking-[0.06em] text-[#FAE392] mb-1">
+                    Save more per hour
+                  </p>
+                  <h3 className="font-display text-2xl font-bold tracking-tight">Block bookings</h3>
+                  <p className="text-sm text-slate-200 mt-1 leading-[1.45]">
+                    Best value per hour — 5, 10 and 20-hour packs. Save £2 to £4 per hour.
+                  </p>
+                </div>
+                <div className="bg-white flex-1 flex flex-col p-3 gap-2">
+                  {LESSON_PACKAGES.map((pkg) => {
+                    const price = effectivePrice(pkg);
+                    const perHour = price / pkg.hours;
+                    const blockTitle = `${pkg.hours}-hour block`;
+                    return (
+                      <div
+                        key={pkg.id}
+                        className={`p-4 sm:p-5 flex-1 flex items-center justify-between gap-4 transition-colors leading-[1.45] ${
+                          pkg.featured
+                            ? 'bg-[#FFFDF5] border border-[#E0A92A]/55 rounded-xl'
+                            : 'border border-transparent border-b-slate-200 last:border-b-0 hover:bg-slate-50/70'
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-1.5">
+                          <p className="text-lg sm:text-xl font-bold text-[#061133] leading-tight">
+                            {blockTitle}
+                          </p>
+                          {pkg.featured && (
+                            <span className="inline-block rounded-md bg-[#F6E6A9] text-[#5C4100] px-2.5 py-0.5 text-xs font-bold tracking-wide">
+                              Most popular
+                            </span>
+                          )}
+                          <p className="text-sm text-slate-600 leading-[1.45]">
+                            <span className="font-mono tabular-nums font-semibold text-slate-700">
+                              {formatGbp(Number(perHour.toFixed(2)))}/hr
+                            </span>{' '}
+                            · {blockSavingsLabel(pkg)}
+                          </p>
+                        </div>
+                        <div className="flex flex-col items-end shrink-0 gap-2">
+                          <span className="text-2xl sm:text-[1.75rem] font-extrabold font-mono tabular-nums text-[#061133] leading-none">
+                            £{price.toFixed(2)}
                           </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenCheckout({
+                                packageId: pkg.id,
+                                postcode,
+                                transmission: transmission === 'Intensive' ? defaultLessonTransmission : transmission,
+                                promoApplied: false,
+                              })
+                            }
+                            className="min-h-[44px] min-w-[116px] px-5 py-2.5 text-base font-bold text-[#061133] bg-[#DFB953] hover:bg-[#D1A93E] rounded-xl transition-colors whitespace-nowrap"
+                          >
+                            Book block
+                          </button>
                         </div>
                       </div>
                     );
@@ -1064,51 +1071,57 @@ export function PublicWebsite({
 
               {/* Column 3: Hot Offers (controlled by Admin promotional toggles) */}
               {activeHotOffers.length > 0 && (
-                <div className="luxury-light-card luxury-card-hover rounded-2xl overflow-hidden flex flex-col">
+                <div className="bg-white border border-slate-200 shadow-sm rounded-2xl overflow-hidden flex flex-col">
                   <div className="bg-gradient-to-br from-[#0B1F5C] to-[#050E2B] text-white px-6 py-5 border-b border-[#F2C144]/35">
-                    <p className="font-mono text-[13px] uppercase tracking-[0.05em] text-[#FAE392] mb-1">
-                      03 · Limited release
+                    <p className="font-mono text-[12px] font-semibold uppercase tracking-[0.06em] text-[#FAE392] mb-1">
+                      Limited release
                     </p>
-                    <h3 className="font-display text-xl font-bold tracking-tight inline-flex items-center gap-2">
-                      <span>Hot Offers</span>
+                    <h3 className="font-display text-2xl font-bold tracking-tight inline-flex items-center gap-2">
+                      <span>Hot offers</span>
                       <img
                         src={ACADEMY_ASSETS.hotOffersGif}
                         alt="Hot offers animated flame"
                         width={24}
                         height={24}
                         loading="lazy"
+                        decoding="async"
                         className="w-6 h-6 shrink-0"
                       />
                     </h3>
-                    <p className="text-sm text-[#FAE392] mt-0.5">Introductory &amp; limited deals · Paid in full</p>
+                    <p className="text-sm text-slate-200 mt-1 leading-[1.45]">
+                      Introductory and seasonal deals while slots last.
+                    </p>
                   </div>
-                  <div className="divide-y divide-slate-100 flex-1 flex flex-col">
+                  <div className="bg-white flex-1 flex flex-col p-3 gap-2">
                     {activeHotOffers.map((pkg) => (
-                      <div key={pkg.id} className="p-6 flex-1 flex items-center justify-between gap-4 hover:bg-[#F8F9FD] transition-colors leading-[1.5]">
-                        <div className="min-w-0">
-                          <p className="text-base font-bold text-[#061133]">{pkg.name}</p>
-                          <p className="text-sm text-slate-600 mt-0.5">{pkg.subtitle}</p>
-                          <div className="mt-2.5 flex items-baseline gap-2">
-                            <span className="text-2xl sm:text-[1.7rem] font-extrabold font-mono tabular-nums text-[#061133]">
-                              {formatGbp(pkg.basePrice)}
-                            </span>
-                            {pkg.wasPrice && (
-                              <span className="text-[13px] font-mono tabular-nums text-slate-600 line-through">
-                                Was {formatGbp(pkg.wasPrice)}
-                              </span>
-                            )}
-                          </div>
+                      <div
+                        key={pkg.id}
+                        className={`p-4 sm:p-5 flex-1 flex items-center justify-between gap-4 transition-colors leading-[1.45] ${
+                          pkg.id === 'offer_beginner'
+                            ? 'bg-[#FFFDF5] border border-[#E0A92A]/55 rounded-xl'
+                            : 'border border-transparent border-b-slate-200 last:border-b-0 hover:bg-slate-50/70'
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-1.5">
+                          <p className="text-lg sm:text-xl font-bold text-[#061133] leading-tight">
+                            {pkg.name}
+                          </p>
                           {pkg.savingsNote && (
-                            <p
-                              className={`text-sm font-semibold mt-0.5 ${
-                                pkg.id === 'offer_bank_holiday' ? 'text-[#AD7508]' : 'text-emerald-700'
-                              }`}
-                            >
+                            <span className="inline-block rounded-md bg-[#F6E6A9] text-[#5C4100] px-2.5 py-0.5 text-xs font-bold tracking-wide">
                               {pkg.savingsNote}
-                            </p>
+                            </span>
                           )}
+                          <p className="text-sm text-slate-600 leading-[1.45]">{pkg.subtitle}</p>
                         </div>
-                        <div className="flex flex-col items-end shrink-0 gap-1">
+                        <div className="flex flex-col items-end shrink-0 gap-1.5">
+                          <span className="text-2xl sm:text-[1.75rem] font-extrabold font-mono tabular-nums text-[#061133] leading-none">
+                            {formatGbp(pkg.basePrice)}
+                          </span>
+                          {pkg.wasPrice && (
+                            <span className="text-[12px] font-mono tabular-nums text-slate-500 line-through leading-none">
+                              Was {formatGbp(pkg.wasPrice)}
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() =>
@@ -1119,13 +1132,10 @@ export function PublicWebsite({
                                 promoApplied: false,
                               })
                             }
-                            className="book-btn-flash-dark min-h-[44px] px-5 py-2.5 text-base font-bold rounded-xl whitespace-nowrap"
+                            className="min-h-[44px] min-w-[96px] mt-0.5 px-5 py-2.5 text-base font-bold text-[#061133] bg-[#DFB953] hover:bg-[#D1A93E] rounded-xl transition-colors whitespace-nowrap"
                           >
                             Claim
                           </button>
-                          <span className="text-[13px] text-slate-600 text-right">
-                            Free cancellation 24+ hrs before.
-                          </span>
                         </div>
                       </div>
                     ))}
@@ -1192,19 +1202,26 @@ export function PublicWebsite({
               </div>
             </div>
 
-            <div className="text-sm text-slate-600 mt-6 pt-4 border-t border-slate-200/80 space-y-2 leading-[1.5]">
+            <div className="text-sm text-slate-600 mt-6 pt-4 border-t border-slate-200/80 space-y-2.5 leading-[1.5]">
               <p>
-                <strong className="text-[#061133]">14-Day Refund Guarantee:</strong> Ignite Driving Academy offers a full refund within 14 days of purchase on unused lessons or eligible packages (subject to Terms &amp; Conditions and statutory consumer rights) and acts as contracting supplier responsible for advance payments and refunds.
+                <strong className="text-[#061133]">14-Day Cancellation Right:</strong> You can cancel your booking or package within 14 days of purchase and receive a refund of any lessons not yet taken. If you ask us to start lessons within the 14 days, we&apos;ll deduct the proportionate cost of lessons already delivered (e.g. if you take 2 hours of a 10-hour block, we refund the remaining 8 hours at the block rate). Refunds go to your original payment method within 14 days of your cancellation.
               </p>
               <p>
-                <strong className="text-[#061133]">Cancellation &amp; No-Show Policy:</strong> Free cancellation 24+ hrs before (full refund or free reschedule). Late cancellation inside 24 hours (full charge for the entire duration of the lesson, No Refund).{' '}
+                <strong className="text-[#061133]">Changing or cancelling a lesson:</strong> Give at least 24 hours&apos; notice to change, refund or credit a lesson. Under 24 hours&apos; notice, or if you aren&apos;t at the pick-up point within 15 minutes of the agreed time, the full lesson fee is charged. We may waive this for genuine emergencies. To cancel, message or call{' '}
+                <a href={phoneHref} className="font-mono font-semibold text-[#1B43B8] hover:underline">
+                  {settings.phoneNumber}
+                </a>
+                .
+              </p>
+              <p>
+                <strong className="text-[#061133]">Fitness, Eyesight &amp; Photography Policies:</strong> Learners must bring a valid UK provisional licence, read a number plate at 20 metres (wearing glasses/lenses if needed), wear suitable footwear, and be fit to drive. Pass/milestone photography is entirely voluntary and only published with separate permission (parent/guardian permission for under-18s).{' '}
                 <span className="font-semibold text-slate-900">Credit card charges may apply for all payment methods.</span>{' '}
                 <button
                   type="button"
                   onClick={() => onOpenLegalDoc('terms')}
                   className="min-h-[44px] inline-flex items-center text-base text-[#1B43B8] font-semibold underline underline-offset-2 hover:text-[#0A1B4D]"
                 >
-                  Read full Refund &amp; Cancellation Terms
+                  Read full Terms, Refund &amp; Safety Policies
                 </button>
               </p>
             </div>
@@ -1217,21 +1234,24 @@ export function PublicWebsite({
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl mb-12 space-y-2.5">
               <p className="eyebrow-luxury text-[#1B43B8]">
-                Fast-track crash courses · Paid in full upfront, no instalments
+                Fast-track crash courses · Pay in full or split into 2 payments (50/50)
               </p>
               <h2 className="text-3xl sm:text-4xl md:text-[2.65rem] font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
                 Intensive Course Prices.
               </h2>
               <p className="text-base text-slate-600 leading-[1.5] pt-1">
-                All intensive courses start in Coventry (pick-up Coventry CV1–CV6 only). Dedicated one-to-one training around Coventry, plus we can take you to Warwick (Wedgnock House) and Nuneaton for practice and practical tests only — no pick-up from Warwick or Nuneaton.
+                All intensive courses start in Coventry (pick-up Coventry CV1–CV6 only). Spread the cost easily: pay in full or split into two equal payments (50% deposit to reserve your dates, 50% balance before day 1).
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 items-stretch">
+            <p className="sm:hidden text-[12px] font-semibold uppercase tracking-[0.05em] text-[#1B43B8] mb-2">
+              Swipe intensive packages →
+            </p>
+            <div className="flex overflow-x-auto snap-x snap-mandatory gap-4 pb-3 -mx-4 px-4 sm:mx-0 sm:px-0 sm:pb-0 sm:overflow-visible sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-6 items-stretch">
               {INTENSIVE_PACKAGES.map((pkg) => (
                 <div
                   key={pkg.id}
-                  className={`rounded-2xl p-6 sm:p-7 flex flex-col justify-between luxury-card-hover leading-[1.5] ${
+                  className={`min-w-[82%] sm:min-w-0 shrink-0 snap-start rounded-2xl p-6 sm:p-7 flex flex-col justify-between luxury-card-hover leading-[1.5] ${
                     pkg.featured
                       ? 'ignite-obsidian-band gold-rule-top text-white border border-[#F2C144]/50 shadow-[0_26px_58px_-22px_rgba(4,10,29,0.68)]'
                       : 'luxury-light-card text-slate-900'
@@ -1322,7 +1342,7 @@ export function PublicWebsite({
               ))}
             </div>
             <p className="text-sm text-slate-600 mt-6 leading-[1.5]">
-              All intensive courses are paid in full upfront.{' '}
+              Intensive courses can be paid in full or split into 2 equal payments (50% deposit to lock dates, 50% balance before day 1).{' '}
               <span className="font-semibold text-slate-900">Credit card charges may apply for all payment methods.</span>
             </p>
           </div>
@@ -1447,11 +1467,127 @@ export function PublicWebsite({
           onOpenCustomerPortal={onOpenCustomerPortal}
         />
 
-        {/* Coventry, Exhall, Bedworth & Nuneaton Roundabout Satellite Guide */}
-        {settings.showRoundaboutsGuide !== false && <RoundaboutsGuide />}
+        {/* Coventry Resource Hub — Deep Educational Guides in Collapsible Accordions */}
+        <section id="resource-hub" className="py-12 md:py-16 border-t border-slate-200/80 bg-[#F6F7FB]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="max-w-2xl space-y-1.5">
+                <p className="eyebrow-luxury text-[#1B43B8]">
+                  Coventry Learning Resource Hub
+                </p>
+                <h2 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.025em] text-[#061133]">
+                  Local Roundabouts, Test Guide &amp; Theory Practice
+                </h2>
+                <p className="text-base text-slate-600">
+                  Open only the guides you need to keep this page fast and focused — or jump straight to{' '}
+                  <a href="#test-centre" className="font-semibold text-[#1B43B8] hover:underline">
+                    Coventry test centre (Bayton Road) map
+                  </a>{' '}
+                  and{' '}
+                  <a href="#areas" className="font-semibold text-[#1B43B8] hover:underline">
+                    CV1–CV6 pick-up areas
+                  </a>
+                  .
+                </p>
+              </div>
+            </div>
 
-        {/* How the UK Practical Driving Test Works + Official 21 Show Me, Tell Me Q&As */}
-        {settings.showPracticalTestGuide !== false && <PracticalTestGuideSection />}
+            <div className="space-y-3">
+              {settings.showRoundaboutsGuide !== false && (
+                <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    aria-expanded={openResources.roundabouts}
+                    onClick={() => setOpenResources((prev) => ({ ...prev, roundabouts: !prev.roundabouts }))}
+                    className="w-full min-h-[56px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F7F8FB] transition-colors"
+                  >
+                    <div>
+                      <p className="text-base font-bold text-[#061133]">
+                        Coventry, Exhall, Bedworth &amp; Nuneaton Roundabout Aerial Guide
+                      </p>
+                      <p className="text-[13px] text-slate-600">
+                        Interactive satellite &amp; road maps for Longford Island, Blue Ribbon, Coton Arches &amp; more.
+                      </p>
+                    </div>
+                    <ChevronDown
+                      className={`w-5 h-5 text-[#1B43B8] shrink-0 transition-transform ${
+                        openResources.roundabouts ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {openResources.roundabouts && (
+                    <div className="border-t border-slate-200">
+                      <RoundaboutsGuide />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {settings.showPracticalTestGuide !== false && (
+                <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    aria-expanded={openResources.practicalTest}
+                    onClick={() => setOpenResources((prev) => ({ ...prev, practicalTest: !prev.practicalTest }))}
+                    className="w-full min-h-[56px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F7F8FB] transition-colors"
+                  >
+                    <div>
+                      <p className="text-base font-bold text-[#061133]">
+                        How the UK Practical Test Works + 21 Show Me, Tell Me Q&amp;As
+                      </p>
+                      <p className="text-[13px] text-slate-600">
+                        Full ~40-min test timeline, 4 manoeuvres, exact examiner wordings &amp; self-test quiz mode.
+                      </p>
+                    </div>
+                    <ChevronDown
+                      className={`w-5 h-5 text-[#1B43B8] shrink-0 transition-transform ${
+                        openResources.practicalTest ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {openResources.practicalTest && (
+                    <div className="border-t border-slate-200">
+                      <PracticalTestGuideSection />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {settings.showTheorySimulator && (
+                <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    aria-expanded={openResources.theory}
+                    onClick={() => setOpenResources((prev) => ({ ...prev, theory: !prev.theory }))}
+                    className="w-full min-h-[56px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F7F8FB] transition-colors"
+                  >
+                    <div>
+                      <p className="text-base font-bold text-[#061133]">
+                        Interactive DVLA Theory Test &amp; Hazard Perception Simulator
+                      </p>
+                      <p className="text-[13px] text-slate-600">
+                        Practise multiple-choice questions and hazard awareness directly on the site.
+                      </p>
+                    </div>
+                    <ChevronDown
+                      className={`w-5 h-5 text-[#1B43B8] shrink-0 transition-transform ${
+                        openResources.theory ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {openResources.theory && (
+                    <div className="border-t border-slate-200">
+                      <TheoryTestSimulator />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
 
         {/* Official Examiner's Marking Sheet (Form DL25) Visual Photo & Scoring Breakdown */}
         {settings.showExaminerSheet !== false && <ExaminerMarkingSheetSection />}
@@ -1475,9 +1611,6 @@ export function PublicWebsite({
           staffUnlocked={staffUnlocked}
           onOpenGalleryAdmin={onOpenGalleryAdmin}
         />
-
-        {/* Interactive DVLA Theory Test & Hazard Perception Simulator */}
-        {settings.showTheorySimulator && <TheoryTestSimulator />}
 
         {/* Built-In AI Tools */}
         <AiToolsHub

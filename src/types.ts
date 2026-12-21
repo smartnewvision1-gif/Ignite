@@ -189,6 +189,29 @@ export interface LessonSlot {
   trafficNoticeMessage?: string;
 }
 
+export interface SlotOverrideRecord {
+  id: string;
+  instructorId: string;
+  date: string;
+  time: string;
+  durationHours: number;
+  mode: 'open' | 'closed';
+  note?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface SchedulingConfig {
+  earliestStartTime: string;
+  latestFinishTime: string;
+  advanceNoticeDays: number;
+  autoReleaseShortNoticeEmptySlots: boolean;
+  blockedDates: string[];
+  slotOverrides: SlotOverrideRecord[];
+  updatedAt: string;
+  updatedBy?: string;
+}
+
 export interface FinancialEntry {
   id: string;
   date: string;

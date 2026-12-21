@@ -117,7 +117,7 @@ describe('CustomerBookingPortal UI & availability finder', () => {
 
     expect(screen.getByText(/Where do Ignite Driving Academy driving lessons start\?/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /Refunds & Notice/i }));
-    expect(screen.getByText(/14-day full refund guarantee/i)).toBeInTheDocument();
+    expect(screen.getByText(/14-day cancellation right/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Open Learners Portal/i }));
     expect(onOpenCustomerPortal).toHaveBeenCalledTimes(1);

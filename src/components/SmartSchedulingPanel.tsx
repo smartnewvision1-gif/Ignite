@@ -102,7 +102,34 @@ export function SmartSchedulingPanel({
       if (!res.ok) {
         throw new Error(data.error || 'Could not load travel-time schedule analysis.');
       }
-      setReport(data as SmartScheduleResponse);
+      if (Array.isArray(data.reports)) {
+        const matched =
+          data.reports.find((r: SmartScheduleResponse) => r.instructorId === activeInstId) ||
+          data.reports[0];
+        if (matched) {
+          setReport({
+            ...matched,
+            safetyAllowanceMinutes: data.safetyAllowanceMinutes ?? 5,
+            suggestedTrafficMessage: data.suggestedTrafficMessage || '',
+            liveApiConfigured: Boolean(data.liveMapsConfigured),
+          });
+        } else {
+          setReport({
+            date,
+            instructorId: activeInstId,
+            instructorName: instructors.find((i) => i.id === activeInstId)?.name || 'Instructor',
+            safetyAllowanceMinutes: data.safetyAllowanceMinutes ?? 5,
+            suggestedTrafficMessage: data.suggestedTrafficMessage || '',
+            legs: [],
+            availableNextBookingTime: '09:00',
+            conflictCount: 0,
+            trafficAlertCount: 0,
+            liveApiConfigured: Boolean(data.liveMapsConfigured),
+          });
+        }
+      } else {
+        setReport(data as SmartScheduleResponse);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach scheduling service.');
     } finally {

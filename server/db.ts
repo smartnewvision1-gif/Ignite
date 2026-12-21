@@ -82,7 +82,8 @@ export type WorkspaceCollectionKey =
   | 'notificationRules'
   | 'devices'
   | 'notifications'
-  | 'checklist';
+  | 'checklist'
+  | 'scheduling_config';
 
 const configuredDbPath = process.env.DATABASE_PATH?.trim() || path.join('data', 'ignite.db');
 const resolvedDbPath = path.isAbsolute(configuredDbPath)

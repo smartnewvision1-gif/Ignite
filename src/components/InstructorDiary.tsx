@@ -16,6 +16,7 @@ import {
 import type { Instructor, LessonSlot, Student, TransmissionType, WorkspaceView } from '../types';
 import { sanitizeInput } from '../lib/sanitize';
 import { SmartSchedulingPanel } from './SmartSchedulingPanel';
+import { AvailabilityRulesPanel } from './AvailabilityRulesPanel';
 import { WorkspaceShell } from './WorkspaceShell';
 
 const SUGGESTED_TRAFFIC_DELAY_MESSAGE =
@@ -88,6 +89,7 @@ export function InstructorDiary({
   const [newDropoffAddress, setNewDropoffAddress] = useState('');
   const [newDropoffPostcode, setNewDropoffPostcode] = useState('');
   const [newTopic, setNewTopic] = useState('');
+  const [overrideAvailability, setOverrideAvailability] = useState(false);
   const [slotConflictError, setSlotConflictError] = useState<string | null>(null);
   const [submittingSlot, setSubmittingSlot] = useState(false);
 
@@ -224,6 +226,7 @@ export function InstructorDiary({
       entryType: newEntryType,
       transmission: (isBreakOrBlock ? 'Manual' : stu!.transmission) as TransmissionType,
       focusTopic,
+      ...(overrideAvailability ? { overrideAvailability: true } : {}),
     };
 
     setSubmittingSlot(true);
@@ -261,6 +264,7 @@ export function InstructorDiary({
       setNewDropoffAddress('');
       setNewDropoffPostcode('');
       setNewTopic('');
+      setOverrideAvailability(false);
       setShowAddSlot(false);
       setRefreshKey((k) => k + 1);
     } catch {
@@ -520,6 +524,14 @@ export function InstructorDiary({
           }}
         />
 
+        {/* Rolling 7-Day Rule, Working Hours (09:00–19:00), Blocked Dates & Slot Releases */}
+        <AvailabilityRulesPanel
+          staffToken={staffToken}
+          instructors={instructors}
+          defaultDate={selectedDate}
+          onConfigChanged={() => setRefreshKey((k) => k + 1)}
+        />
+
         {slotConflictError && !showAddSlot && (
           <div className="text-sm text-rose-900 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 flex items-center justify-between gap-2">
             <span>{slotConflictError}</span>
@@ -679,6 +691,19 @@ export function InstructorDiary({
                 onChange={(e) => setNewTopic(e.target.value)}
                 className="sm:col-span-2 lg:col-span-3 px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
+              {newEntryType === 'lesson' && (
+                <label className="sm:col-span-2 lg:col-span-3 flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={overrideAvailability}
+                    onChange={(e) => setOverrideAvailability(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>
+                    Authorise exception override (allow outside working hours or blocked date — overlap &amp; travel checks still apply)
+                  </span>
+                </label>
+              )}
             </div>
 
             {slotConflictError && (
