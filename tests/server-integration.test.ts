@@ -702,13 +702,18 @@ describe('Express central backend enterprise integration suite', () => {
     });
     expect(duplicateTap.status).toBe(429);
 
-    // Expanded sitemap contains dedicated deep-link URLs and lastmod tags
+    // Clean-URL sitemap contains zero query-string duplicates and valid lastmod tags
     const sitemapXml = fs.readFileSync(path.resolve(process.cwd(), 'public', 'sitemap.xml'), 'utf8');
-    expect(sitemapXml).toContain('?section=pricing');
-    expect(sitemapXml).toContain('?section=bayton-road-test-centre');
-    expect(sitemapXml).toContain('?section=roundabouts');
-    expect(sitemapXml).toContain('?section=guides');
-    expect(sitemapXml).toContain('?guide=how-much-do-driving-lessons-cost-coventry');
+    expect(sitemapXml).not.toContain('?section=');
+    expect(sitemapXml).not.toContain('?guide=');
+    expect(sitemapXml).not.toContain('?policy=');
+    expect(sitemapXml).toContain('/driving-lessons-coventry');
+    expect(sitemapXml).toContain('/driving-instructor-coventry');
+    expect(sitemapXml).toContain('/intensive-driving-courses-coventry');
+    expect(sitemapXml).toContain('/driving-lesson-prices-coventry');
+    expect(sitemapXml).toContain('/driving-test-preparation-coventry');
+    expect(sitemapXml).toContain('/coventry-areas-covered');
+    expect(sitemapXml).toContain('/coventry-driving-guides');
     expect(sitemapXml).toContain('<lastmod>2026-12-20</lastmod>');
   });
 
@@ -799,6 +804,142 @@ describe('Express central backend enterprise integration suite', () => {
       if (prev === undefined) delete process.env.MAINTENANCE_MODE;
       else process.env.MAINTENANCE_MODE = prev;
     }
+  });
+
+  it('serves every clean-URL sitemap page with unique SEO metadata, valid JSON-LD, 301 trailing-slash redirect, consistent AI files, and auth/MFA lockout', async () => {
+    const sitemapXml = fs.readFileSync(path.resolve(process.cwd(), 'public', 'sitemap.xml'), 'utf8');
+    const locs = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    expect(locs.length).toBeGreaterThanOrEqual(11);
+    for (const loc of locs) {
+      expect(loc).not.toContain('?');
+    }
+
+    const titles = new Set<string>();
+    const descriptions = new Set<string>();
+    const canonicals = new Set<string>();
+
+    for (const loc of locs) {
+      const urlPath = new URL(loc).pathname;
+      if (urlPath === '/') continue;
+      const res = await fetch(`${baseUrl}${urlPath}`);
+      expect(res.status, `Expected HTTP 200 for ${urlPath}`).toBe(200);
+      expect(res.headers.get('content-type') || '').toContain('text/html');
+      expect(res.headers.get('x-robots-tag') || '').toContain('index, follow');
+
+      const html = await res.text();
+      const titleMatch = html.match(/<title>([^<]+)<\/title>/);
+      const descMatch = html.match(/<meta name="description" content="([^"]+)"/);
+      const canonMatch = html.match(/<link rel="canonical" href="([^"]+)"/);
+      const h1Matches = html.match(/<h1[^>]*>/g) || [];
+      const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+
+      expect(titleMatch?.[1], `Missing <title> on ${urlPath}`).toBeTruthy();
+      expect(descMatch?.[1], `Missing meta description on ${urlPath}`).toBeTruthy();
+      expect(canonMatch?.[1], `Canonical mismatch on ${urlPath}`).toBe(loc);
+      expect(h1Matches.length, `Expected single <h1> on ${urlPath}`).toBe(1);
+      expect(titles.has(titleMatch![1]), `Duplicate title on ${urlPath}`).toBe(false);
+      expect(descriptions.has(descMatch![1]), `Duplicate description on ${urlPath}`).toBe(false);
+      expect(canonicals.has(canonMatch![1]), `Duplicate canonical on ${urlPath}`).toBe(false);
+      titles.add(titleMatch![1]);
+      descriptions.add(descMatch![1]);
+      canonicals.add(canonMatch![1]);
+
+      expect(html).not.toMatch(/Ignite.{0,20}London|East Sussex/i);
+      expect(ldMatch?.[1], `Missing JSON-LD on ${urlPath}`).toBeTruthy();
+      const parsedLd = JSON.parse(ldMatch![1]) as { '@graph': Array<Record<string, unknown>> };
+      expect(Array.isArray(parsedLd['@graph'])).toBe(true);
+      const rawLd = JSON.stringify(parsedLd);
+      expect(rawLd).not.toContain('aggregateRating');
+      expect(rawLd).not.toContain('openingHoursSpecification');
+      if (urlPath === '/driving-lesson-prices-coventry') {
+        expect(html).toContain('£90.00');
+        expect(html).toContain('was £120.00');
+        expect(html).not.toContain('was £180');
+      }
+    }
+
+    // Trailing slash 301 redirect
+    const slashRes = await fetch(`${baseUrl}/driving-lessons-coventry/`, { redirect: 'manual' });
+    expect(slashRes.status).toBe(301);
+    expect(slashRes.headers.get('location')).toBe('/driving-lessons-coventry');
+
+    // AI visibility files & robots consistency
+    const llms = fs.readFileSync(path.resolve(process.cwd(), 'public', 'llms.txt'), 'utf8');
+    const llmsFull = fs.readFileSync(path.resolve(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
+    const aiInfoRaw = fs.readFileSync(path.resolve(process.cwd(), 'public', 'ai-info.json'), 'utf8');
+    const robotsTxt = fs.readFileSync(path.resolve(process.cwd(), 'public', 'robots.txt'), 'utf8');
+    const aiInfo = JSON.parse(aiInfoRaw) as {
+      lastUpdated: string;
+      teachingMethod: { automaticOnlineBookingEnabled: boolean };
+      pricingGBP: { hotOffers: Array<{ name: string; price: number; was?: number }> };
+      landingPages: string[];
+    };
+
+    expect(llms).toContain('0786 66 77 66 7');
+    expect(llms).toContain('was £120.00');
+    expect(llmsFull).toContain('2026-12-20');
+    expect(llmsFull).not.toContain('was £180');
+    expect(llmsFull).not.toContain('both modern dual-control Manual and Automatic cars are available');
+    expect(aiInfo.lastUpdated).toBe('2026-12-20');
+    expect(aiInfo.teachingMethod.automaticOnlineBookingEnabled).toBe(false);
+    const beginnerOffer = aiInfo.pricingGBP.hotOffers.find((o) => o.name.includes('Beginner'));
+    expect(beginnerOffer?.price).toBe(90);
+    expect(beginnerOffer?.was).toBe(120);
+    expect(aiInfo.landingPages.length).toBe(locs.length);
+
+    const userAgentBlocks = robotsTxt.split(/User-agent:/).slice(1);
+    expect(userAgentBlocks.length).toBeGreaterThanOrEqual(10);
+    for (const block of userAgentBlocks) {
+      expect(block).toContain('Disallow: /api/');
+      expect(block).toContain('Disallow: /access/');
+      expect(block).toContain('Disallow: /staging/');
+    }
+
+    // Security check: MFA 5-attempt lockout returns HTTP 429 on 6th attempt
+    const secReg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '203.0.113.77',
+      },
+      body: JSON.stringify({
+        email: 'mfa.lockout@example.com',
+        password: 'StrongPassword99!',
+        fullName: 'MFA Test Learner',
+      }),
+    });
+    expect(secReg.status).toBe(201);
+    const { token: secToken } = (await secReg.json()) as { token: string };
+
+    const enrollRes = await fetch(`${baseUrl}/api/auth/mfa/enroll`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${secToken}` },
+    });
+    expect(enrollRes.status).toBe(200);
+
+    for (let i = 0; i < 5; i++) {
+      const badMfa = await fetch(`${baseUrl}/api/auth/mfa/verify`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': '203.0.113.77',
+          Authorization: `Bearer ${secToken}`,
+        },
+        body: JSON.stringify({ code: '000000' }),
+      });
+      expect(badMfa.status).toBe(401);
+    }
+
+    const lockedMfa = await fetch(`${baseUrl}/api/auth/mfa/verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '203.0.113.77',
+        Authorization: `Bearer ${secToken}`,
+      },
+      body: JSON.stringify({ code: '000000' }),
+    });
+    expect(lockedMfa.status).toBe(429);
   });
 });
 

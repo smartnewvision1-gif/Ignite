@@ -3,62 +3,84 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /access/
+Disallow: /staging/
 
 # OpenAI Search & Assistant Crawlers
 User-agent: OAI-SearchBot
 Allow: /
 Disallow: /api/
 Disallow: /access/
+Disallow: /staging/
 
 User-agent: ChatGPT-User
 Allow: /
 Disallow: /api/
 Disallow: /access/
+Disallow: /staging/
 
 User-agent: GPTBot
 Allow: /
 Disallow: /api/
 Disallow: /access/
+Disallow: /staging/
 
 # Google Search & Gemini / AI Overviews
 User-agent: Googlebot
 Allow: /
 Disallow: /api/
 Disallow: /access/
+Disallow: /staging/
 
 User-agent: Google-Extended
 Allow: /
 Disallow: /api/
+Disallow: /access/
+Disallow: /staging/
 
-# Perplexity, Anthropic Claude, Apple & Bing Copilot Search Crawlers
+# Perplexity, Anthropic Claude, Apple, Bing & DuckDuckGo Search Crawlers
 User-agent: PerplexityBot
 Allow: /
 Disallow: /api/
+Disallow: /access/
+Disallow: /staging/
 
 User-agent: ClaudeBot
 Allow: /
 Disallow: /api/
+Disallow: /access/
+Disallow: /staging/
 
 User-agent: Claude-Web
 Allow: /
 Disallow: /api/
+Disallow: /access/
+Disallow: /staging/
 
 User-agent: Applebot
 Allow: /
 Disallow: /api/
+Disallow: /access/
+Disallow: /staging/
 
 User-agent: Applebot-Extended
 Allow: /
 Disallow: /api/
+Disallow: /access/
+Disallow: /staging/
 
 User-agent: Bingbot
 Allow: /
 Disallow: /api/
+Disallow: /access/
+Disallow: /staging/
 
 User-agent: DuckAssistBot
 Allow: /
 Disallow: /api/
+Disallow: /access/
+Disallow: /staging/
 
 Sitemap: https://www.ignitedrivingacademy.com/sitemap.xml
 # LLMs Summary: https://www.ignitedrivingacademy.com/llms.txt
 # LLMs Extended: https://www.ignitedrivingacademy.com/llms-full.txt
+# Structured Entity Feed: https://www.ignitedrivingacademy.com/ai-info.json

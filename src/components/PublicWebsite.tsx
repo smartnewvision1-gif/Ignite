@@ -1786,11 +1786,30 @@ export function PublicWebsite({
                 <button type="button" onClick={() => onOpenLegalDoc('cookies')} className="min-h-[44px] inline-flex items-center text-base hover:text-white transition-colors">
                   Cookie Policy
                 </button>
+                <a href="/learner-photography-policy" className="min-h-[44px] inline-flex items-center text-base hover:text-white transition-colors">
+                  Learner Photography Policy
+                </a>
               </div>
               <p className="text-xs text-slate-300 mt-3">
                 Credit card charges may apply for all payment methods.
               </p>
             </div>
+          </div>
+        </div>
+        <div className="border-t border-white/10">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-300">
+            <span className="font-mono uppercase tracking-[0.05em] text-[#FAE392] font-semibold">
+              Coventry Pages:
+            </span>
+            <a href="/driving-lessons-coventry" className="hover:text-white transition-colors">Driving Lessons Coventry</a>
+            <a href="/driving-instructor-coventry" className="hover:text-white transition-colors">Driving Instructor</a>
+            <a href="/intensive-driving-courses-coventry" className="hover:text-white transition-colors">Intensive Courses</a>
+            <a href="/nervous-drivers-coventry" className="hover:text-white transition-colors">Nervous Drivers</a>
+            <a href="/driving-lesson-prices-coventry" className="hover:text-white transition-colors">Lesson Prices</a>
+            <a href="/coventry-roundabout-guides" className="hover:text-white transition-colors">Roundabout Guides</a>
+            <a href="/driving-test-preparation-coventry" className="hover:text-white transition-colors">Test Preparation</a>
+            <a href="/coventry-areas-covered" className="hover:text-white transition-colors">Areas Covered</a>
+            <a href="/coventry-driving-guides" className="hover:text-white transition-colors">Driving Guides</a>
           </div>
         </div>
         <div className="border-t border-white/10">

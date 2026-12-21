@@ -21,6 +21,11 @@ import {
   buildConciseConciergeContext,
   type AutomationAgentId,
 } from './server/academyKnowledge.ts';
+import {
+  SEO_LANDING_PAGE_MAP,
+  renderNotFoundHtml,
+  renderSeoLandingPageHtml,
+} from './server/seoLandingPages.ts';
 import type { FinancialEntry, GoogleReviewItem, Instructor, SiteSettings, Student } from './src/types';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -114,6 +119,7 @@ const apiRateLimiter = createRateLimiter(60_000, 60, 'requests');
 const aiAgentRateLimiter = createRateLimiter(60_000, 20, 'AI agent requests');
 const checkoutRateLimiter = createRateLimiter(60_000, 20, 'checkout attempts');
 const enquiryRateLimiter = createRateLimiter(60_000, 15, 'enquiries');
+const authRateLimiter = createRateLimiter(15 * 60_000, 12, 'authentication attempts');
 
 const recentSubmissionMap = new Map<string, number>();
 
@@ -1175,6 +1181,7 @@ export async function createApp() {
     extractBearerToken,
     appendAudit,
     cleanText,
+    authRateLimiter,
   });
 
   app.get('/api/health', (_req, res) => {
@@ -2511,7 +2518,7 @@ export async function createApp() {
   });
 
   // 2. AI Marketing Engine
-  app.post('/api/ai/marketing', async (req, res) => {
+  app.post('/api/ai/marketing', aiAgentRateLimiter, async (req, res) => {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
@@ -2556,7 +2563,7 @@ export async function createApp() {
   });
 
   // 3. AI Smart Scheduler
-  app.post('/api/ai/scheduler', async (req, res) => {
+  app.post('/api/ai/scheduler', aiAgentRateLimiter, async (req, res) => {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
@@ -2623,7 +2630,7 @@ export async function createApp() {
   });
 
   // 4. AI Test-Readiness Predictor
-  app.post('/api/ai/readiness', async (req, res) => {
+  app.post('/api/ai/readiness', aiAgentRateLimiter, async (req, res) => {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
@@ -2678,7 +2685,7 @@ Provide a realistic overall readiness score (0-100), readinessBand (e.g. "Test R
   });
 
   // 5. AI Lesson Coach
-  app.post('/api/ai/lesson-coach', async (req, res) => {
+  app.post('/api/ai/lesson-coach', aiAgentRateLimiter, async (req, res) => {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
@@ -2725,7 +2732,7 @@ Provide a realistic overall readiness score (0-100), readinessBand (e.g. "Test R
   });
 
   // 6. AI DVSA 27 Skills & Topics Progress Feedback
-  app.post('/api/ai/dvsa-skills-feedback', async (req, res) => {
+  app.post('/api/ai/dvsa-skills-feedback', aiAgentRateLimiter, async (req, res) => {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
@@ -2851,6 +2858,32 @@ Return warm, practical, accurate UK driving feedback with:
     });
   });
 
+  // Genuine, independently indexable clean-URL SEO landing pages (zero JS required to crawl)
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next();
+      return;
+    }
+    const rawPath = req.path || '/';
+    if (rawPath.length > 1 && rawPath.endsWith('/')) {
+      const stripped = rawPath.replace(/\/+$/, '').toLowerCase();
+      if (SEO_LANDING_PAGE_MAP.has(stripped)) {
+        res.redirect(301, stripped);
+        return;
+      }
+    }
+    const page = SEO_LANDING_PAGE_MAP.get(rawPath.toLowerCase());
+    if (!page) {
+      next();
+      return;
+    }
+    res.status(200);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(renderSeoLandingPageHtml(page));
+  });
+
   if (process.env.NODE_ENV !== 'production' && !process.env.VITEST) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -2860,6 +2893,14 @@ Return warm, practical, accurate UK driving feedback with:
     app.use(vite.middlewares);
   } else if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(__dirname, 'dist');
+    const knownSpaRoutes = new Set([
+      '/',
+      '/index.html',
+      '/book',
+      '/staging',
+      '/access/ignite-owner-7m4x9k',
+      '/access/ignite-staff-3p8w2q',
+    ]);
     app.use(
       express.static(distDir, {
         setHeaders: (res, filePath) => {
@@ -2874,9 +2915,17 @@ Return warm, practical, accurate UK driving feedback with:
         },
       })
     );
-    app.get('*', (_req, res) => {
-      res.setHeader('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.get('*', (req, res) => {
+      const normalized = (req.path || '/').replace(/\/+$/, '').toLowerCase() || '/';
+      if (knownSpaRoutes.has(normalized)) {
+        res.setHeader('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
+        res.sendFile(path.join(distDir, 'index.html'));
+        return;
+      }
+      res.status(404);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('X-Robots-Tag', 'noindex, follow');
+      res.send(renderNotFoundHtml(req.path || '/'));
     });
   }
 

@@ -23,6 +23,7 @@ export interface RouteHelpers {
   extractBearerToken: (req: express.Request) => string | null;
   appendAudit: (action: string, actor: string, ref: string) => void;
   cleanText: (value: unknown, maxLen?: number) => string;
+  authRateLimiter?: express.RequestHandler;
 }
 
 const registerSchema = z.object({
@@ -203,6 +204,9 @@ function computeInstructorFinancialSummary(
 }
 
 export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelpers) {
+  const authLimiter: express.RequestHandler = helpers.authRateLimiter || ((_req, _res, next) => next());
+  const mfaFailures = new Map<string, { count: number; lockedUntil: number }>();
+
   function resolveSession(req: express.Request) {
     const token = helpers.extractBearerToken(req);
     if (!token) return null;
@@ -260,7 +264,7 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
     });
   });
 
-  app.post('/api/auth/register', (req, res) => {
+  app.post('/api/auth/register', authLimiter, (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration details.' });
@@ -322,7 +326,7 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
     res.status(201).json({ token: session.token, user });
   });
 
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', authLimiter, (req, res) => {
     const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
     const lock = dbRepo.getLoginFailure(ip);
     if (lock && lock.lockedUntil > Date.now()) {
@@ -338,15 +342,27 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       return;
     }
 
+    const emailKey = `email:${parsed.data.email.trim().toLowerCase().slice(0, 96)}`;
+    const emailLock = dbRepo.getLoginFailure(emailKey);
+    if (emailLock && emailLock.lockedUntil > Date.now()) {
+      res.status(429).json({
+        error: 'Too many failed sign-in attempts for this account. Please wait 15 minutes and try again.',
+      });
+      return;
+    }
+
     const stored = entDb.getUserByEmail(parsed.data.email);
     if (!stored || !entDb.verifyPassword(parsed.data.password, stored.passwordSalt, stored.passwordHash)) {
-      const count = (lock?.count || 0) + 1;
-      dbRepo.upsertLoginFailure(ip, count, count >= 5 ? Date.now() + 15 * 60 * 1000 : 0);
+      const ipCount = (lock?.count || 0) + 1;
+      const emailCount = (emailLock?.count || 0) + 1;
+      dbRepo.upsertLoginFailure(ip, ipCount, ipCount >= 5 ? Date.now() + 15 * 60 * 1000 : 0);
+      dbRepo.upsertLoginFailure(emailKey, emailCount, emailCount >= 5 ? Date.now() + 15 * 60 * 1000 : 0);
       res.status(401).json({ error: 'Invalid email address or password.' });
       return;
     }
 
     dbRepo.clearLoginFailure(ip);
+    dbRepo.clearLoginFailure(emailKey);
     const mfaVerified = !stored.mfaEnabled;
     const session = entDb.createUserSession(stored.id, mfaVerified);
     helpers.appendAudit('auth.login', stored.role, stored.email);
@@ -388,10 +404,17 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
     res.json({ secret, otpauthUri });
   });
 
-  app.post('/api/auth/mfa/verify', (req, res) => {
+  app.post('/api/auth/mfa/verify', authLimiter, (req, res) => {
     const sess = resolveSession(req);
     if (!sess || sess.kind !== 'user') {
       res.status(401).json({ error: 'Sign in with an individual user account first.' });
+      return;
+    }
+    const failRecord = mfaFailures.get(sess.user.id);
+    if (failRecord && failRecord.lockedUntil > Date.now()) {
+      res.status(429).json({
+        error: 'Too many invalid authenticator attempts. Please wait 15 minutes and try again.',
+      });
       return;
     }
     const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
@@ -401,9 +424,21 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       return;
     }
     if (!verifyTotpCode(stored.totpSecret, code)) {
+      const nextCount = (failRecord && failRecord.lockedUntil <= Date.now() ? failRecord.count : 0) + 1;
+      mfaFailures.set(sess.user.id, {
+        count: nextCount,
+        lockedUntil: nextCount >= 5 ? Date.now() + 15 * 60 * 1000 : 0,
+      });
+      if (mfaFailures.size > 2000) {
+        const now = Date.now();
+        for (const [k, v] of mfaFailures.entries()) {
+          if (v.lockedUntil > 0 && v.lockedUntil <= now) mfaFailures.delete(k);
+        }
+      }
       res.status(401).json({ error: 'Invalid 6-digit authenticator code.' });
       return;
     }
+    mfaFailures.delete(sess.user.id);
     entDb.saveUserTotpSecret(stored.id, stored.totpSecret, true);
     entDb.markSessionMfaVerified(sess.token);
     helpers.appendAudit('auth.mfa_verified', stored.role, stored.email);

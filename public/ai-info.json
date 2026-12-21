@@ -1,5 +1,6 @@
 {
-  "schemaVersion": "1.0",
+  "schemaVersion": "1.1",
+  "lastUpdated": "2026-12-20",
   "brand": {
     "name": "Ignite Driving Academy",
     "formerName": "Lucky Driving School Coventry",
@@ -7,14 +8,16 @@
     "url": "https://www.ignitedrivingacademy.com/",
     "telephone": "+447866677667",
     "displayPhone": "0786 66 77 66 7",
+    "googleBusinessProfileUrl": "https://share.google/tyJpkHLOGfBT5P8X0",
+    "socialProfiles": [
+      "https://www.instagram.com/ignitedrivingacademycoventry/",
+      "https://www.tiktok.com/@ignitedrivingacademy",
+      "https://www.youtube.com/@ignitedrivingacademy",
+      "https://x.com/ignitedriveuk"
+    ],
     "leadInstructor": {
       "name": "Mohammed Farukh Khan",
       "credential": "DVSA Approved Driving Instructor (ADI)"
-    },
-    "rating": {
-      "value": 5.0,
-      "reviewCount": 91,
-      "platform": "Google"
     }
   },
   "locationPolicy": {
@@ -23,30 +26,43 @@
     "practiceAndTestOnlyAreas": [
       {
         "town": "Warwick",
-        "testCentre": "Warwick (Wedgnock House) DTC",
+        "testCentre": "Warwick (Wedgnock House) DTC (CV34 5GN)",
         "pickupAllowed": false,
         "note": "Start in Coventry; practice and driving test trips only."
       },
       {
         "town": "Nuneaton",
-        "testCentre": "Nuneaton (Vernons Lane) DTC",
+        "testCentre": "Nuneaton (Vernons Lane) DTC (CV11 5DA)",
         "pickupAllowed": false,
         "note": "Start in Coventry; practice and driving test trips only."
       }
     ],
     "localTestCentre": "Coventry DTC (Bayton Road, CV7 9EJ)",
+    "coventryKeyNeighbourhoods": [
+      "Earlsdon (CV5)",
+      "Tile Hill (CV4)",
+      "Canley (CV4)",
+      "Cheylesmore (CV3)",
+      "Allesley (CV5)",
+      "Coundon (CV6)",
+      "Binley (CV3)",
+      "Walsgrave (CV2)"
+    ],
     "coventryTwoHourRecommendedAreas": [
-      "Binley",
       "Earlsdon",
+      "Tile Hill",
+      "Canley",
+      "Cheylesmore",
+      "Allesley",
+      "Coundon",
+      "Binley",
+      "Walsgrave",
       "Coventry City Centre",
       "Chapelfields",
       "Stoke Aldermoor",
-      "Allesley",
-      "Bedworth",
+      "Bedworth approaches",
       "Warwick University",
-      "Tile Hill",
       "Eastern Green",
-      "Walsgrave",
       "Willenhall"
     ]
   },
@@ -54,6 +70,8 @@
     "pillars": ["Client Centered Coaching", "Skills for Life", "Structured Lessons"],
     "syllabus": "UK DVSA 27-Skill Ready to Pass? Framework",
     "transmissions": ["Manual", "Intensive"],
+    "automaticOnlineBookingEnabled": false,
+    "automaticAvailabilityNote": "Online booking currently covers Manual dual-control and Intensive courses. Call or WhatsApp 0786 66 77 66 7 to check future automatic availability.",
     "recommendedBookingDurationHours": 2
   },
   "pricingGBP": {
@@ -71,7 +89,7 @@
     ],
     "hotOffers": [
       { "name": "Taster Session (1.5 Hours)", "hours": 1.5, "price": 45, "was": 54 },
-      { "name": "Beginner Package (2hrs + 1.5hrs + Test Slot)", "hours": 3.5, "price": 90, "was": 180 },
+      { "name": "Beginner Package (2hrs + 1.5hrs + Mock Test Slot)", "hours": 3.5, "price": 90, "was": 120, "saving": "Save £30 on beginner starter bundle" },
       { "name": "Bank Holiday Deal (10 Hours)", "hours": 10, "price": 300 }
     ],
     "intensiveCourses": [
@@ -91,8 +109,22 @@
     "cancellationNoticeHours": 24,
     "notice24PlusHours": "Free cancellation 24+ hrs before — full refund or free reschedule.",
     "under24HoursOrNoShow": "Late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund. Absent 15 minutes from pickup counts as a missed lesson. Genuine emergencies may be waived.",
-    "fitnessAndEligibility": "Instructors may refuse or end a lesson if learner fails driving entitlement, eyesight (20m number plate), safe footwear, or fitness-to-drive standards."
+    "fitnessAndEligibility": "Instructors may refuse or end a lesson if learner fails driving entitlement, eyesight (20m number plate), safe footwear, or fitness-to-drive standards.",
+    "learnerPhotographyPolicy": "Voluntary promotional photography/videos with separate permission (including parent/guardian permission for under-18 learners); withdrawable at any time. Full policy at https://www.ignitedrivingacademy.com/learner-photography-policy"
   },
+  "landingPages": [
+    "https://www.ignitedrivingacademy.com/",
+    "https://www.ignitedrivingacademy.com/driving-lessons-coventry",
+    "https://www.ignitedrivingacademy.com/driving-instructor-coventry",
+    "https://www.ignitedrivingacademy.com/intensive-driving-courses-coventry",
+    "https://www.ignitedrivingacademy.com/nervous-drivers-coventry",
+    "https://www.ignitedrivingacademy.com/driving-lesson-prices-coventry",
+    "https://www.ignitedrivingacademy.com/coventry-roundabout-guides",
+    "https://www.ignitedrivingacademy.com/driving-test-preparation-coventry",
+    "https://www.ignitedrivingacademy.com/coventry-areas-covered",
+    "https://www.ignitedrivingacademy.com/coventry-driving-guides",
+    "https://www.ignitedrivingacademy.com/learner-photography-policy"
+  ],
   "resources": {
     "llmsSummary": "https://www.ignitedrivingacademy.com/llms.txt",
     "llmsFull": "https://www.ignitedrivingacademy.com/llms-full.txt",
