@@ -310,6 +310,10 @@ export default function App() {
     postcode: string;
     transmission: TransmissionType;
     promoApplied: boolean;
+    lessonDate?: string;
+    lessonTime?: string;
+    pickupAddress?: string;
+    instructorId?: string;
   }>({
     open: false,
     packageId: 'block10',
@@ -1359,9 +1363,19 @@ export default function App() {
           instructors={instructors}
           students={students}
           lessons={lessons}
-          onAddLesson={(l) => setLessons((prev) => [...prev, { id: `les-${Date.now()}`, ...l }])}
+          onAddLesson={(l) =>
+            setLessons((prev) => [
+              ...prev,
+              'id' in l && typeof l.id === 'string' && l.id
+                ? (l as LessonSlot)
+                : { id: `les-${Date.now()}`, ...l },
+            ])
+          }
           onUpdateLesson={(id, patch) =>
             setLessons((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)))
+          }
+          onDeleteLesson={(id) =>
+            setLessons((prev) => prev.filter((l) => l.id !== id))
           }
           onDispatchAlert={handleDispatchAlert}
           onApplyLessonRecap={handleApplyLessonRecap}
@@ -1463,6 +1477,10 @@ export default function App() {
         initialPostcode={checkoutState.postcode}
         initialTransmission={checkoutState.transmission}
         initialPromoApplied={checkoutState.promoApplied}
+        initialLessonDate={checkoutState.lessonDate}
+        initialLessonTime={checkoutState.lessonTime}
+        initialPickupAddress={checkoutState.pickupAddress}
+        initialInstructorId={checkoutState.instructorId}
         settings={settings}
         onCompleteBooking={handleCompleteBooking}
         onOpenLegalDoc={(doc) => setLegalDocOpen(doc)}

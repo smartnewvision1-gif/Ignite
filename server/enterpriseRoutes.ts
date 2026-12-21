@@ -7,10 +7,20 @@ import * as dbRepo from './db.ts';
 import * as entDb from './enterpriseDb.ts';
 import { buildOtpAuthUri, generateBase32Secret, verifyTotpCode } from './totp.ts';
 import { INITIAL_INSTRUCTORS, INITIAL_SITE_SETTINGS } from '../src/data/seedData.ts';
+import {
+  analyzeInstructorDaySchedule,
+  evaluateSmartSlot,
+  formatMinutesToTime,
+  normalizeUkPostcode,
+  parseTimeMinutes,
+  SAFETY_ALLOWANCE_MINUTES,
+  SUGGESTED_TRAFFIC_DELAY_MESSAGE,
+} from './travelScheduler.ts';
 import type {
   FinancialEntry,
   Instructor,
   LessonSlot,
+  NotificationItem,
   PaymentReminderRecord,
   PaymentReminderStage,
   SiteSettings,
@@ -51,13 +61,53 @@ const createUserSchema = z.object({
 const diarySlotSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: z.string().regex(/^\d{2}:\d{2}$/),
-  durationHours: z.number().min(1).max(6),
+  durationHours: z.number().min(0.5).max(8),
   studentId: z.string().trim().min(1).max(60),
   instructorId: z.string().trim().min(1).max(60),
   pickupAddress: z.string().trim().min(4).max(160),
   postcode: z.string().trim().regex(/^CV[1-6]\s*\d[A-Z]{2}$/i, 'Pick-up postcode must be Coventry CV1–CV6'),
+  dropoffAddress: z.string().trim().max(160).optional(),
+  dropoffPostcode: z
+    .string()
+    .trim()
+    .refine(
+      (v) => !v || /^CV[1-7]\s*\d[A-Z]{2}$/i.test(v) || /^CV[1-7]$/i.test(v),
+      'Drop-off postcode must be a valid Coventry postcode (CV1–CV7).'
+    )
+    .optional(),
+  entryType: z.enum(['lesson', 'block', 'break']).optional(),
   transmission: z.enum(['Manual', 'Automatic', 'Intensive']),
   focusTopic: z.string().trim().max(160).optional(),
+  overrideUnverified: z.boolean().optional(),
+});
+
+const diarySlotPatchSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  time: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  durationHours: z.number().min(0.5).max(8).optional(),
+  pickupAddress: z.string().trim().min(4).max(160).optional(),
+  postcode: z.string().trim().regex(/^CV[1-6]\s*\d[A-Z]{2}$/i, 'Pick-up postcode must be Coventry CV1–CV6').optional(),
+  dropoffAddress: z.string().trim().max(160).optional(),
+  dropoffPostcode: z.string().trim().max(12).optional(),
+  focusTopic: z.string().trim().max(160).optional(),
+  status: z.enum(['Scheduled', 'En Route', 'Completed', 'Cancelled']).optional(),
+  entryType: z.enum(['lesson', 'block', 'break']).optional(),
+  overrideUnverified: z.boolean().optional(),
+});
+
+const schedulingEstimateSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  time: z.string().regex(/^\d{2}:\d{2}$/),
+  durationHours: z.number().min(1).max(6).default(2),
+  pickupAddress: z.string().trim().min(4, 'Enter the full pickup street address.').max(160),
+  postcode: z.string().trim().regex(/^CV[1-6]\s?\d[A-Z]{2}$/i, 'Enter a full Coventry pickup postcode (CV1–CV6, e.g. CV1 2GT).'),
+  transmission: z.enum(['Manual', 'Automatic', 'Intensive']).optional(),
+  instructorId: z.string().trim().max(60).optional(),
+});
+
+const trafficDelaySchema = z.object({
+  message: z.string().trim().min(10).max(500).optional(),
+  estimatedDelayMinutes: z.number().int().min(1).max(120).optional(),
 });
 
 const refundRequestSchema = z.object({
@@ -679,14 +729,97 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
     res.json({ ...full, roleScope: sess.user.role });
   });
 
-  app.get('/api/diary/availability', (req, res) => {
+  // Public travel-time estimate preview for checkout & booking portal (no secrets exposed)
+  app.post('/api/scheduling/estimate', async (req, res) => {
+    const parsed = schedulingEstimateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Enter a valid date, time, address, and CV1–CV6 postcode.' });
+      return;
+    }
+
+    const { date, time, durationHours, pickupAddress, transmission, instructorId } = parsed.data;
+    const postcode = normalizeUkPostcode(parsed.data.postcode);
+    const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
+    const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+
+    const eligibleInstructors = instructors.filter((inst) => {
+      if (instructorId && inst.id !== instructorId) return false;
+      if (
+        transmission &&
+        transmission !== 'Intensive' &&
+        !inst.transmission.toLowerCase().includes(transmission.toLowerCase())
+      ) {
+        return false;
+      }
+      return inst.status !== 'Suspended' && inst.status !== 'Paused';
+    });
+
+    if (eligibleInstructors.length === 0) {
+      res.status(404).json({ error: 'No matching instructor available for that transmission.' });
+      return;
+    }
+
+    let firstConflictEvaluation = null;
+    for (const inst of eligibleInstructors) {
+      const evaluation = await evaluateSmartSlot({
+        lessons,
+        instructorId: inst.id,
+        date,
+        time,
+        durationHours,
+        pickupAddress: helpers.cleanText(pickupAddress, 150),
+        pickupPostcode: postcode,
+      });
+      if (evaluation.available) {
+        res.json({
+          available: true,
+          instructorId: inst.id,
+          instructorName: inst.name,
+          safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
+          evaluation,
+        });
+        return;
+      }
+      if (!firstConflictEvaluation) {
+        firstConflictEvaluation = { instructorId: inst.id, instructorName: inst.name, evaluation };
+      }
+    }
+
+    const status = firstConflictEvaluation?.evaluation.conflict?.type === 'travel_api_unavailable' ? 503 : 200;
+    res.status(status).json({
+      available: false,
+      instructorId: firstConflictEvaluation?.instructorId,
+      instructorName: firstConflictEvaluation?.instructorName,
+      safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
+      evaluation: firstConflictEvaluation?.evaluation,
+    });
+  });
+
+  app.get('/api/diary/availability', async (req, res) => {
     const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
       ? req.query.date
       : new Date().toISOString().slice(0, 10);
     const durationHours = Math.min(4, Math.max(1, Number(req.query.hours || 2)));
     const transmissionFilter = typeof req.query.transmission === 'string' ? req.query.transmission : '';
+    const requestedPostcodeRaw = typeof req.query.postcode === 'string' ? req.query.postcode.trim() : '';
+    const requestedAddressRaw = typeof req.query.address === 'string' ? helpers.cleanText(req.query.address, 140) : '';
+    const filterInstructorId = typeof req.query.instructorId === 'string' ? req.query.instructorId.trim() : '';
+
+    const normalizedPostcode =
+      requestedPostcodeRaw && /^CV[1-6](?:\s?\d[A-Z]{2})?$/i.test(requestedPostcodeRaw)
+        ? normalizeUkPostcode(requestedPostcodeRaw)
+        : 'CV1 2GT';
+
     const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
-    const candidateTimes = ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00'];
+    const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+
+    // Dynamic 30-minute candidate grid (zero universal fixed 25-min gap!)
+    const candidateTimes = [
+      '08:00', '08:30', '09:00', '09:30', '10:00', '10:30',
+      '11:00', '11:30', '12:00', '12:30', '13:00', '13:30',
+      '14:00', '14:30', '15:00', '15:30', '16:00', '16:30',
+      '17:00', '17:30', '18:00',
+    ];
 
     const slots: Array<{
       instructorId: string;
@@ -694,11 +827,29 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       vehicle: string;
       date: string;
       time: string;
+      endTime: string;
       durationHours: number;
       timezone: 'Europe/London';
+      travelEstimatedMinutes: number | null;
+      safetyAllowanceMinutes: number;
+      requiredBufferMinutes: number | null;
+      travelSource: string | null;
+      trafficAware: boolean;
+    }> = [];
+
+    const blockedSlots: Array<{
+      instructorId: string;
+      instructorName: string;
+      time: string;
+      reason: string;
+      conflictType: string;
+      earliestAvailableTime?: string;
+      requiredBufferMinutes: number;
     }> = [];
 
     for (const inst of instructors) {
+      if (filterInstructorId && inst.id !== filterInstructorId) continue;
+      if (inst.status === 'Suspended' || inst.status === 'Paused') continue;
       if (
         transmissionFilter &&
         transmissionFilter !== 'Intensive' &&
@@ -707,24 +858,114 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
         continue;
       }
       for (const time of candidateTimes) {
-        if (!entDb.findDiaryConflict(inst.id, date, time, durationHours)) {
+        const evalResult = await evaluateSmartSlot({
+          lessons,
+          instructorId: inst.id,
+          date,
+          time,
+          durationHours,
+          pickupAddress: requestedAddressRaw,
+          pickupPostcode: normalizedPostcode,
+        });
+        if (evalResult.available) {
+          const relevantJourney = evalResult.beforeJourney || evalResult.afterJourney;
           slots.push({
             instructorId: inst.id,
             instructorName: inst.name,
             vehicle: inst.vehicle,
             date,
             time,
+            endTime: evalResult.endTime,
             durationHours,
             timezone: 'Europe/London',
+            travelEstimatedMinutes: relevantJourney ? relevantJourney.estimatedMinutes : null,
+            safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
+            requiredBufferMinutes: relevantJourney ? relevantJourney.requiredBufferMinutes : null,
+            travelSource: relevantJourney ? relevantJourney.source : null,
+            trafficAware: Boolean(relevantJourney?.trafficAware),
+          });
+        } else if (evalResult.conflict) {
+          blockedSlots.push({
+            instructorId: inst.id,
+            instructorName: inst.name,
+            time,
+            reason: evalResult.conflict.message,
+            conflictType: evalResult.conflict.type,
+            earliestAvailableTime: evalResult.conflict.earliestAvailableTime,
+            requiredBufferMinutes:
+              evalResult.requiredBufferBeforeMinutes || evalResult.requiredBufferAfterMinutes || 0,
           });
         }
       }
     }
 
-    res.json({ date, timezone: 'Europe/London', slots });
+    res.json({
+      date,
+      postcode: normalizedPostcode,
+      timezone: 'Europe/London',
+      safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
+      liveMapsConfigured: Boolean((process.env.GOOGLE_MAPS_API_KEY || '').trim()),
+      slots,
+      blockedSlots,
+    });
   });
 
-  app.post('/api/diary/lessons', (req, res) => {
+  app.get('/api/diary/smart-schedule', async (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+
+    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+      ? req.query.date
+      : new Date().toISOString().slice(0, 10);
+    const requestedInstructorId = typeof req.query.instructorId === 'string' ? req.query.instructorId.trim() : '';
+
+    const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
+    const students = dbRepo.getCollection<Student[]>('students', []);
+    const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+    const studentNames = new Map(students.map((s) => [s.id, s.name]));
+
+    const targetInstructors = instructors.filter((inst) => {
+      if (sess.user.role === 'instructor' && sess.user.instructorId) {
+        return inst.id === sess.user.instructorId;
+      }
+      if (requestedInstructorId && requestedInstructorId !== 'all') {
+        return inst.id === requestedInstructorId;
+      }
+      return true;
+    });
+
+    const reports = [];
+    for (const inst of targetInstructors) {
+      const report = await analyzeInstructorDaySchedule({
+        lessons,
+        instructorId: inst.id,
+        date,
+        studentNames,
+      });
+      const dayEntries = lessons
+        .filter((l) => l.instructorId === inst.id && l.date === date)
+        .sort((a, b) => parseTimeMinutes(a.time) - parseTimeMinutes(b.time));
+      reports.push({
+        instructorId: inst.id,
+        instructorName: inst.name,
+        vehicle: inst.vehicle,
+        date,
+        lessonCount: dayEntries.filter((l) => l.status !== 'Cancelled' && l.entryType !== 'block' && l.entryType !== 'break').length,
+        blockCount: dayEntries.filter((l) => l.status !== 'Cancelled' && (l.entryType === 'block' || l.entryType === 'break')).length,
+        ...report,
+      });
+    }
+
+    res.json({
+      date,
+      safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
+      liveMapsConfigured: Boolean((process.env.GOOGLE_MAPS_API_KEY || '').trim()),
+      suggestedTrafficMessage: SUGGESTED_TRAFFIC_DELAY_MESSAGE,
+      reports,
+    });
+  });
+
+  app.post('/api/diary/lessons', async (req, res) => {
     const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
     if (!sess) return;
     const parsed = diarySlotSchema.safeParse(req.body);
@@ -733,24 +974,59 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       return;
     }
 
-    const { instructorId, date, time, durationHours, studentId, pickupAddress, postcode, transmission, focusTopic } =
-      parsed.data;
+    const {
+      instructorId,
+      date,
+      time,
+      durationHours,
+      studentId,
+      pickupAddress,
+      dropoffAddress,
+      dropoffPostcode,
+      entryType,
+      transmission,
+      focusTopic,
+      overrideUnverified,
+    } = parsed.data;
+    const postcode = normalizeUkPostcode(parsed.data.postcode);
+    const cleanDropoffPc = dropoffPostcode ? normalizeUkPostcode(dropoffPostcode) : undefined;
+    const isBlockOrBreak = entryType === 'block' || entryType === 'break';
 
     if (sess.user.role === 'instructor' && sess.user.instructorId && instructorId !== sess.user.instructorId) {
       res.status(403).json({ error: 'Instructors may only create lessons in their own diary.' });
       return;
     }
 
-    const conflict = entDb.findDiaryConflict(instructorId, date, time, durationHours);
-    if (conflict) {
-      res.status(409).json({
-        error: `Slot conflict in Europe/London: instructor is already booked at ${conflict.time} (${conflict.durationHours}h) on ${conflict.date}.`,
-        conflictId: conflict.id,
+    const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+    const evaluation = await evaluateSmartSlot({
+      lessons,
+      instructorId,
+      date,
+      time,
+      durationHours,
+      pickupAddress: helpers.cleanText(pickupAddress, 150),
+      pickupPostcode: postcode,
+      dropoffAddress: dropoffAddress ? helpers.cleanText(dropoffAddress, 150) : undefined,
+      dropoffPostcode: cleanDropoffPc,
+      allowUnverifiedApiFailure: Boolean(overrideUnverified && (sess.user.role === 'owner' || sess.user.role === 'admin')),
+    });
+
+    if (!evaluation.available && evaluation.conflict) {
+      const httpStatus = evaluation.conflict.type === 'travel_api_unavailable' ? 503 : 409;
+      helpers.appendAudit(
+        httpStatus === 503 ? 'diary.travel_api_blocked' : 'diary.conflict_blocked',
+        sess.user.role,
+        `${instructorId} ${date} ${time} (${evaluation.conflict.type})`
+      );
+      res.status(httpStatus).json({
+        error: evaluation.conflict.message,
+        conflictId: evaluation.conflict.relatedLessonId,
+        conflict: evaluation.conflict,
+        evaluation,
       });
       return;
     }
 
-    const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
     const newLesson: LessonSlot = {
       id: `les-${crypto.randomBytes(4).toString('hex')}`,
       date,
@@ -759,16 +1035,221 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       studentId,
       instructorId,
       pickupAddress: helpers.cleanText(pickupAddress, 150),
-      postcode: postcode.toUpperCase(),
+      postcode,
+      ...(dropoffAddress ? { dropoffAddress: helpers.cleanText(dropoffAddress, 150) } : {}),
+      ...(cleanDropoffPc ? { dropoffPostcode: cleanDropoffPc } : {}),
+      entryType: entryType || 'lesson',
       transmission,
-      focusTopic: helpers.cleanText(focusTopic || 'Structured DVSA coaching', 150),
+      focusTopic: helpers.cleanText(
+        focusTopic || (isBlockOrBreak ? (entryType === 'break' ? 'Instructor break' : 'Unavailable / blocked') : 'Structured DVSA coaching'),
+        150
+      ),
       mockTestDaysAway: null,
       status: 'Scheduled',
       dispatchSent: false,
+      ...(evaluation.beforeJourney
+        ? {
+            travelEstimatedMinutes: evaluation.beforeJourney.estimatedMinutes,
+            travelBufferBeforeMinutes: evaluation.beforeJourney.requiredBufferMinutes,
+            travelSource: evaluation.beforeJourney.source,
+          }
+        : {}),
     };
     dbRepo.saveCollection('lessons', [...lessons, newLesson]);
-    helpers.appendAudit('diary.slot_created', sess.user.role, `${newLesson.id} (${date} ${time})`);
-    res.status(201).json({ lesson: newLesson });
+    helpers.appendAudit(
+      isBlockOrBreak ? 'diary.block_created' : 'diary.slot_created',
+      sess.user.role,
+      `${newLesson.id} (${date} ${time}${newLesson.travelBufferBeforeMinutes ? ` · buffer ${newLesson.travelBufferBeforeMinutes}m` : ''})`
+    );
+    res.status(201).json({ lesson: newLesson, evaluation });
+  });
+
+  app.patch('/api/diary/lessons/:id', async (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+    const parsed = diarySlotPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid lesson update.' });
+      return;
+    }
+
+    const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+    const idx = lessons.findIndex((l) => l.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Lesson slot not found.' });
+      return;
+    }
+    const existing = lessons[idx];
+    if (sess.user.role === 'instructor' && sess.user.instructorId && existing.instructorId !== sess.user.instructorId) {
+      res.status(403).json({ error: 'Instructors may only edit their own lessons.' });
+      return;
+    }
+
+    const nextLesson: LessonSlot = {
+      ...existing,
+      ...(parsed.data.date ? { date: parsed.data.date } : {}),
+      ...(parsed.data.time ? { time: parsed.data.time } : {}),
+      ...(parsed.data.durationHours !== undefined ? { durationHours: parsed.data.durationHours } : {}),
+      ...(parsed.data.pickupAddress ? { pickupAddress: helpers.cleanText(parsed.data.pickupAddress, 150) } : {}),
+      ...(parsed.data.postcode ? { postcode: normalizeUkPostcode(parsed.data.postcode) } : {}),
+      ...(parsed.data.dropoffAddress !== undefined
+        ? { dropoffAddress: helpers.cleanText(parsed.data.dropoffAddress, 150) }
+        : {}),
+      ...(parsed.data.dropoffPostcode !== undefined
+        ? { dropoffPostcode: parsed.data.dropoffPostcode ? normalizeUkPostcode(parsed.data.dropoffPostcode) : undefined }
+        : {}),
+      ...(parsed.data.focusTopic !== undefined ? { focusTopic: helpers.cleanText(parsed.data.focusTopic, 150) } : {}),
+      ...(parsed.data.status ? { status: parsed.data.status } : {}),
+      ...(parsed.data.entryType ? { entryType: parsed.data.entryType } : {}),
+    };
+
+    const scheduleChanged =
+      nextLesson.status !== 'Cancelled' &&
+      (nextLesson.date !== existing.date ||
+        nextLesson.time !== existing.time ||
+        nextLesson.durationHours !== existing.durationHours ||
+        nextLesson.pickupAddress !== existing.pickupAddress ||
+        nextLesson.postcode !== existing.postcode ||
+        nextLesson.dropoffAddress !== existing.dropoffAddress ||
+        nextLesson.dropoffPostcode !== existing.dropoffPostcode);
+
+    let evaluation = null;
+    if (scheduleChanged) {
+      evaluation = await evaluateSmartSlot({
+        lessons,
+        instructorId: nextLesson.instructorId,
+        date: nextLesson.date,
+        time: nextLesson.time,
+        durationHours: nextLesson.durationHours,
+        pickupAddress: nextLesson.pickupAddress,
+        pickupPostcode: nextLesson.postcode,
+        dropoffAddress: nextLesson.dropoffAddress,
+        dropoffPostcode: nextLesson.dropoffPostcode,
+        excludeLessonId: existing.id,
+        allowUnverifiedApiFailure: Boolean(
+          parsed.data.overrideUnverified && (sess.user.role === 'owner' || sess.user.role === 'admin')
+        ),
+      });
+      if (!evaluation.available && evaluation.conflict) {
+        const httpStatus = evaluation.conflict.type === 'travel_api_unavailable' ? 503 : 409;
+        res.status(httpStatus).json({
+          error: evaluation.conflict.message,
+          conflict: evaluation.conflict,
+          evaluation,
+        });
+        return;
+      }
+      if (evaluation.beforeJourney) {
+        nextLesson.travelEstimatedMinutes = evaluation.beforeJourney.estimatedMinutes;
+        nextLesson.travelBufferBeforeMinutes = evaluation.beforeJourney.requiredBufferMinutes;
+        nextLesson.travelSource = evaluation.beforeJourney.source;
+      }
+    }
+
+    const updatedLessons = [...lessons];
+    updatedLessons[idx] = nextLesson;
+    dbRepo.saveCollection('lessons', updatedLessons);
+    helpers.appendAudit(
+      nextLesson.status === 'Cancelled' ? 'diary.lesson_cancelled' : 'diary.lesson_updated',
+      sess.user.role,
+      `${nextLesson.id} (${nextLesson.date} ${nextLesson.time} · ${nextLesson.status})`
+    );
+    res.json({ lesson: nextLesson, evaluation });
+  });
+
+  app.delete('/api/diary/lessons/:id', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+    const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+    const existing = lessons.find((l) => l.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Lesson slot not found.' });
+      return;
+    }
+    if (sess.user.role === 'instructor' && sess.user.instructorId && existing.instructorId !== sess.user.instructorId) {
+      res.status(403).json({ error: 'Instructors may only remove their own slots.' });
+      return;
+    }
+    dbRepo.saveCollection(
+      'lessons',
+      lessons.filter((l) => l.id !== req.params.id)
+    );
+    helpers.appendAudit('diary.slot_deleted', sess.user.role, `${existing.id} (${existing.date} ${existing.time})`);
+    res.json({ ok: true, deletedId: existing.id });
+  });
+
+  app.post('/api/diary/lessons/:id/traffic-delay-alert', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+    const parsed = trafficDelaySchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid traffic delay alert message.' });
+      return;
+    }
+
+    const lessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+    const idx = lessons.findIndex((l) => l.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Lesson slot not found.' });
+      return;
+    }
+    const lesson = lessons[idx];
+    if (sess.user.role === 'instructor' && sess.user.instructorId && lesson.instructorId !== sess.user.instructorId) {
+      res.status(403).json({ error: 'Instructors may only notify learners for their own lessons.' });
+      return;
+    }
+
+    const students = dbRepo.getCollection<Student[]>('students', []);
+    const student = students.find((s) => s.id === lesson.studentId);
+    const messageText = helpers.cleanText(
+      parsed.data.message || SUGGESTED_TRAFFIC_DELAY_MESSAGE,
+      480
+    );
+    const sentAt = new Date().toISOString();
+
+    // IMPORTANT: Never auto-cancel or alter the learner's confirmed appointment time!
+    const updatedLesson: LessonSlot = {
+      ...lesson,
+      trafficNoticeSentAt: sentAt,
+      trafficNoticeMessage: messageText,
+    };
+    const nextLessons = [...lessons];
+    nextLessons[idx] = updatedLesson;
+    dbRepo.saveCollection('lessons', nextLessons);
+
+    const notifications = dbRepo.getCollection<NotificationItem[]>('notifications', []);
+    const notif: NotificationItem = {
+      id: `notif-${crypto.randomBytes(4).toString('hex')}`,
+      category: 'dispatch',
+      title: `Traffic Delay Update — ${student?.name || 'Learner'} (${lesson.time})`,
+      body: `${messageText}${parsed.data.estimatedDelayMinutes ? ` (Est. delay: ~${parsed.data.estimatedDelayMinutes} min)` : ''}`,
+      recipient: `${student?.name || 'Learner'} (${lesson.postcode})`,
+      channels: ['web', 'android', 'ios'],
+      createdAt: formatMinutesToTime(new Date().getHours() * 60 + new Date().getMinutes()),
+      read: false,
+    };
+    dbRepo.saveCollection('notifications', [notif, ...notifications].slice(0, 60));
+
+    helpers.appendAudit(
+      'diary.traffic_delay_notified',
+      sess.user.role,
+      `${lesson.id} (${lesson.date} ${lesson.time})`
+    );
+
+    const rawPhone = (student?.phone || '').replace(/\D/g, '');
+    const waDigits = rawPhone.startsWith('0') ? `44${rawPhone.slice(1)}` : rawPhone;
+    const whatsappUrl = waDigits
+      ? `https://wa.me/${waDigits}?text=${encodeURIComponent(messageText)}`
+      : `https://wa.me/?text=${encodeURIComponent(messageText)}`;
+
+    res.json({
+      ok: true,
+      lesson: updatedLesson,
+      message: messageText,
+      sentAt,
+      whatsappUrl,
+      smsUrl: student?.phone ? `sms:${student.phone.replace(/\s+/g, '')}?body=${encodeURIComponent(messageText)}` : null,
+    });
   });
 
   // --- 4. CMS Draft / Publish / Revision History ---

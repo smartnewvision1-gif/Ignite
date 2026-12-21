@@ -452,6 +452,7 @@ export function findDiaryConflict(
 
   for (const lesson of lessons) {
     if (excludeLessonId && lesson.id === excludeLessonId) continue;
+    if (lesson.status === 'Cancelled') continue;
     if (lesson.instructorId !== instructorId || lesson.date !== date) continue;
     const start = parseTimeMinutes(lesson.time);
     const end = start + Math.round(lesson.durationHours * 60);

@@ -42,11 +42,17 @@ export interface ServerBooking {
   phone: string;
   email: string;
   postcode: string;
+  pickupAddress?: string;
   transmission: string;
   packageId: string;
   packageLabel: string;
   hours: number;
   lessonDate: string;
+  lessonTime?: string;
+  instructorId?: string;
+  travelEstimatedMinutes?: number;
+  travelBufferMinutes?: number;
+  travelSource?: string;
   student: boolean;
   studentVerified: boolean;
   amountPence: number;
@@ -161,6 +167,27 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 `);
+
+function ensureBookingSchedulingColumns(): void {
+  const existingCols = new Set(
+    (db.prepare('PRAGMA table_info(bookings)').all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  const additions: Array<[string, string]> = [
+    ['pickup_address', "TEXT NOT NULL DEFAULT ''"],
+    ['lesson_time', "TEXT NOT NULL DEFAULT ''"],
+    ['instructor_id', "TEXT NOT NULL DEFAULT ''"],
+    ['travel_estimated_minutes', 'INTEGER'],
+    ['travel_buffer_minutes', 'INTEGER'],
+    ['travel_source', 'TEXT'],
+  ];
+  for (const [col, def] of additions) {
+    if (!existingCols.has(col)) {
+      db.exec(`ALTER TABLE bookings ADD COLUMN ${col} ${def}`);
+    }
+  }
+}
+
+ensureBookingSchedulingColumns();
 
 function seedDefaults() {
   const now = new Date().toISOString();
@@ -318,11 +345,17 @@ function mapBookingRow(row: Record<string, unknown>): ServerBooking {
     phone: String(row.phone),
     email: String(row.email),
     postcode: String(row.postcode),
+    ...(row.pickup_address ? { pickupAddress: String(row.pickup_address) } : {}),
     transmission: String(row.transmission),
     packageId: String(row.package_id),
     packageLabel: String(row.package_label),
     hours: Number(row.hours),
     lessonDate: String(row.lesson_date),
+    ...(row.lesson_time ? { lessonTime: String(row.lesson_time) } : {}),
+    ...(row.instructor_id ? { instructorId: String(row.instructor_id) } : {}),
+    ...(row.travel_estimated_minutes != null ? { travelEstimatedMinutes: Number(row.travel_estimated_minutes) } : {}),
+    ...(row.travel_buffer_minutes != null ? { travelBufferMinutes: Number(row.travel_buffer_minutes) } : {}),
+    ...(row.travel_source ? { travelSource: String(row.travel_source) } : {}),
     student: Boolean(Number(row.student)),
     studentVerified: Boolean(Number(row.student_verified)),
     amountPence: Number(row.amount_pence),
@@ -337,21 +370,27 @@ function mapBookingRow(row: Record<string, unknown>): ServerBooking {
 export function insertBooking(b: ServerBooking): void {
   db.prepare(
     `INSERT INTO bookings (
-      id, name, phone, email, postcode, transmission, package_id, package_label,
-      hours, lesson_date, student, student_verified, amount_pence, discount_pence,
-      status, payment_method, stripe_session, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      id, name, phone, email, postcode, pickup_address, transmission, package_id, package_label,
+      hours, lesson_date, lesson_time, instructor_id, travel_estimated_minutes, travel_buffer_minutes, travel_source,
+      student, student_verified, amount_pence, discount_pence, status, payment_method, stripe_session, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     b.id,
     b.name,
     b.phone,
     b.email,
     b.postcode,
+    b.pickupAddress || '',
     b.transmission,
     b.packageId,
     b.packageLabel,
     b.hours,
     b.lessonDate,
+    b.lessonTime || '',
+    b.instructorId || '',
+    b.travelEstimatedMinutes ?? null,
+    b.travelBufferMinutes ?? null,
+    b.travelSource || null,
     b.student ? 1 : 0,
     b.studentVerified ? 1 : 0,
     b.amountPence,

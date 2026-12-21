@@ -173,12 +173,20 @@ export interface LessonSlot {
   instructorId: string;
   pickupAddress: string;
   postcode: string;
+  dropoffAddress?: string;
+  dropoffPostcode?: string;
+  entryType?: 'lesson' | 'block' | 'break';
   transmission: TransmissionType;
   focusTopic: string;
   mockTestDaysAway: number | null;
-  status: 'Scheduled' | 'En Route' | 'Completed';
+  status: 'Scheduled' | 'En Route' | 'Completed' | 'Cancelled';
   dispatchSent: boolean;
   lastRecap?: string;
+  travelEstimatedMinutes?: number;
+  travelBufferBeforeMinutes?: number;
+  travelSource?: string;
+  trafficNoticeSentAt?: string;
+  trafficNoticeMessage?: string;
 }
 
 export interface FinancialEntry {
@@ -357,10 +365,16 @@ export interface BookingRecord {
   email: string;
   phone: string;
   postcode: string;
+  pickupAddress?: string;
   transmission: TransmissionType;
   packageLabel: string;
   hours: number;
   lessonDate: string;
+  lessonTime?: string;
+  instructorId?: string;
+  travelEstimatedMinutes?: number;
+  travelBufferMinutes?: number;
+  travelSource?: string;
   basePrice: number;
   discountAmount: number;
   totalAmount: number;
@@ -379,11 +393,17 @@ export interface ServerBooking {
   phone: string;
   email: string;
   postcode: string;
+  pickupAddress?: string;
   transmission: string;
   packageId: string;
   packageLabel: string;
   hours: number;
   lessonDate: string;
+  lessonTime?: string;
+  instructorId?: string;
+  travelEstimatedMinutes?: number;
+  travelBufferMinutes?: number;
+  travelSource?: string;
   student: boolean;
   studentVerified: boolean;
   amountPence: number;

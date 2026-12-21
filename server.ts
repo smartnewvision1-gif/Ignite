@@ -27,7 +27,12 @@ import {
   renderNotFoundHtml,
   renderSeoLandingPageHtml,
 } from './server/seoLandingPages.ts';
-import type { FinancialEntry, GoogleReviewItem, Instructor, SiteSettings, Student } from './src/types';
+import {
+  evaluateSmartSlot,
+  normalizeUkPostcode,
+  SAFETY_ALLOWANCE_MINUTES,
+} from './server/travelScheduler.ts';
+import type { FinancialEntry, GoogleReviewItem, Instructor, LessonSlot, SiteSettings, Student } from './src/types';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -315,7 +320,10 @@ const serverCheckoutSchema = z
         (v) => /^CV[1-6](?:\s?\d[A-Z]{2})?$/i.test(v.trim()),
         'Pick-up is from Coventry postcodes only (CV1–CV6, e.g. CV1 2GT).'
       ),
+    pickupAddress: z.string().trim().min(4, 'Enter the complete pickup street address.').max(160).optional(),
     lessonDate: z.string().trim().max(24).optional(),
+    lessonTime: z.string().trim().regex(/^\d{2}:\d{2}$/, 'Enter a valid start time (HH:MM).').optional(),
+    instructorId: z.string().trim().max(60).optional(),
     promoCode: z.string().trim().max(24).optional(),
     isStudent: z.boolean().optional(),
     studentVerificationRef: z.string().trim().max(120).optional(),
@@ -1475,8 +1483,75 @@ export async function createApp() {
     const id = `BK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const cleanName = cleanText(parsed.data.name, 80);
     const cleanPhone = cleanText(parsed.data.phone || 'TBC', 24) || 'TBC';
-    const cleanPostcode = cleanText(parsed.data.postcode, 12).toUpperCase();
+    const cleanPostcode = normalizeUkPostcode(cleanText(parsed.data.postcode, 12));
+    const cleanPickupAddress = cleanText(parsed.data.pickupAddress || '', 160);
     const cleanLessonDate = cleanText(parsed.data.lessonDate || 'TBC', 24) || 'TBC';
+    const cleanLessonTime = parsed.data.lessonTime?.trim() || '';
+
+    const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
+    const requestedInst = parsed.data.instructorId
+      ? instructors.find((i) => i.id === parsed.data.instructorId && i.status !== 'Paused' && i.status !== 'Suspended')
+      : undefined;
+    const matchedTransInst =
+      parsed.data.transmission === 'Automatic'
+        ? instructors.find((i) => i.status !== 'Paused' && i.status !== 'Suspended' && i.transmission.toLowerCase().includes('auto'))
+        : instructors.find((i) => i.status !== 'Paused' && i.status !== 'Suspended' && i.transmission.toLowerCase().includes('manual'));
+    const assignedInst = requestedInst || matchedTransInst || instructors[0];
+    const assignedInstId = assignedInst?.id || 'inst-1';
+
+    // Server-side intelligent travel-time validation when a concrete date & start time are chosen
+    let travelEstimatedMinutes: number | undefined;
+    let travelBufferMinutes: number | undefined;
+    let travelSource: string | undefined;
+    let scheduledSlotId: string | undefined;
+    const hasConcreteDateTime = /^\d{4}-\d{2}-\d{2}$/.test(cleanLessonDate) && /^\d{2}:\d{2}$/.test(cleanLessonTime);
+    const firstSessionHours = pkg.hours <= 2.5 ? pkg.hours : 2;
+
+    if (hasConcreteDateTime) {
+      if (cleanPickupAddress.length < 4) {
+        res.status(400).json({
+          error: 'Enter your complete pickup street address so we can calculate the exact travel-time buffer.',
+        });
+        return;
+      }
+      const existingLessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+      const slotEval = await evaluateSmartSlot({
+        lessons: existingLessons,
+        instructorId: assignedInstId,
+        date: cleanLessonDate,
+        time: cleanLessonTime,
+        durationHours: firstSessionHours,
+        pickupAddress: cleanPickupAddress,
+        pickupPostcode: cleanPostcode,
+      });
+
+      if (!slotEval.available) {
+        if (slotEval.conflict?.type === 'travel_api_unavailable') {
+          appendAudit('booking.travel_api_unavailable', 'public', `${cleanLessonDate} ${cleanLessonTime} · ${cleanPostcode}`);
+          res.status(503).json({
+            error: slotEval.conflict.message,
+            conflict: slotEval.conflict,
+          });
+          return;
+        }
+        appendAudit('booking.schedule_conflict', 'public', `${cleanLessonDate} ${cleanLessonTime} · ${cleanPostcode} · ${slotEval.conflict?.type || 'conflict'}`);
+        res.status(409).json({
+          error: slotEval.conflict?.message || 'Selected slot does not leave sufficient travel time between lessons.',
+          conflict: slotEval.conflict,
+        });
+        return;
+      }
+
+      const bindingJourney = slotEval.beforeJourney || slotEval.afterJourney;
+      travelEstimatedMinutes = bindingJourney?.estimatedMinutes ?? 0;
+      travelBufferMinutes = Math.max(
+        slotEval.requiredBufferBeforeMinutes,
+        slotEval.requiredBufferAfterMinutes,
+        bindingJourney?.requiredBufferMinutes ?? SAFETY_ALLOWANCE_MINUTES
+      );
+      travelSource = bindingJourney?.source ?? 'no_adjacent_lesson';
+    }
+
     const stripeKey = process.env.STRIPE_SECRET_KEY?.trim() || '';
 
     let stripeSessionId = `direct_${crypto.randomBytes(6).toString('hex')}`;
@@ -1511,11 +1586,17 @@ export async function createApp() {
       phone: cleanPhone,
       email: cleanEmail,
       postcode: cleanPostcode,
+      pickupAddress: cleanPickupAddress || undefined,
       transmission: parsed.data.transmission,
       packageId: parsed.data.packageId,
       packageLabel: pkg.label,
       hours: pkg.hours,
       lessonDate: cleanLessonDate,
+      lessonTime: cleanLessonTime || undefined,
+      instructorId: assignedInstId,
+      travelEstimatedMinutes,
+      travelBufferMinutes,
+      travelSource,
       student: Boolean(parsed.data.isStudent || promoApplied),
       studentVerified: Boolean(promoApplied && isAcUkEmail),
       amountPence,
@@ -1528,9 +1609,7 @@ export async function createApp() {
 
     dbRepo.insertBooking(record);
 
-    // Sync linked learner record and pending invoice entry into SQLite operational ledger
-    const instructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
-    const assignedInst = instructors[0];
+    // Sync linked learner record, optional diary slot, and pending invoice entry into SQLite operational ledger
     const totalGbp = Number((amountPence / 100).toFixed(2));
     const effectiveRate = pkg.hours > 0 ? Number((totalGbp / pkg.hours).toFixed(2)) : settings.defaultHourlyRate;
     const stuId = `stu-${id}`;
@@ -1545,8 +1624,12 @@ export async function createApp() {
         phone: cleanPhone,
         postcode: cleanPostcode,
         transmission: parsed.data.transmission,
-        instructorId: assignedInst?.id || 'inst-1',
-        nextSlot: cleanLessonDate !== 'TBC' ? `${cleanLessonDate} TBC` : 'Awaiting slot confirmation',
+        instructorId: assignedInstId,
+        nextSlot: hasConcreteDateTime
+          ? `${cleanLessonDate} ${cleanLessonTime}`
+          : cleanLessonDate !== 'TBC'
+            ? `${cleanLessonDate} TBC`
+            : 'Awaiting slot confirmation',
         hoursCompleted: 0,
         hoursBooked: pkg.hours,
         hourlyRate: effectiveRate,
@@ -1559,13 +1642,38 @@ export async function createApp() {
       ...currentStudents,
     ]);
 
+    if (hasConcreteDateTime) {
+      scheduledSlotId = `les-${id}`;
+      const currentLessons = dbRepo.getCollection<LessonSlot[]>('lessons', []);
+      const newSlot: LessonSlot = {
+        id: scheduledSlotId,
+        date: cleanLessonDate,
+        time: cleanLessonTime,
+        durationHours: firstSessionHours,
+        studentId: stuId,
+        instructorId: assignedInstId,
+        pickupAddress: cleanPickupAddress,
+        postcode: cleanPostcode,
+        entryType: 'lesson',
+        transmission: parsed.data.transmission,
+        focusTopic: `${pkg.label} (Provisional online booking)`,
+        mockTestDaysAway: null,
+        status: 'Scheduled',
+        dispatchSent: false,
+        travelEstimatedMinutes,
+        travelBufferBeforeMinutes: travelBufferMinutes,
+        travelSource,
+      };
+      dbRepo.saveCollection('lessons', [...currentLessons, newSlot]);
+    }
+
     const currentFinances = dbRepo.getCollection<FinancialEntry[]>('finances', []);
     dbRepo.saveCollection('finances', [
       {
         id: `fin-${id}`,
         date: now.toISOString().slice(0, 10),
         time: now.toTimeString().slice(0, 5),
-        instructorId: assignedInst?.id || 'inst-1',
+        instructorId: assignedInstId,
         instructorName: assignedInst?.name || settings.leadInstructorName,
         studentId: stuId,
         studentName: cleanName,
@@ -1587,7 +1695,7 @@ export async function createApp() {
     appendAudit(
       'booking.created',
       'public',
-      `${id} · ${pkg.label} · £${totalGbp.toFixed(2)}${stripeKey ? ' · stripe' : ''}`
+      `${id} · ${pkg.label} · £${totalGbp.toFixed(2)}${hasConcreteDateTime ? ` · ${cleanLessonDate} ${cleanLessonTime}` : ''}${stripeKey ? ' · stripe' : ''}`
     );
 
     res.json({
@@ -1601,6 +1709,15 @@ export async function createApp() {
       promoApplied,
       status: record.status,
       paymentMethod: record.paymentMethod,
+      pickupAddress: cleanPickupAddress || undefined,
+      lessonDate: cleanLessonDate,
+      lessonTime: cleanLessonTime || undefined,
+      instructorId: assignedInstId,
+      scheduledSlotId,
+      travelEstimatedMinutes,
+      travelBufferMinutes,
+      safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
+      travelSource,
       stripeSessionId: stripeKey ? stripeSessionId : undefined,
       stripeHostedReady: Boolean(checkoutUrl),
       checkoutUrl,
@@ -2876,6 +2993,75 @@ Return warm, practical, accurate UK driving feedback with:
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
+  });
+
+  // Private owner walkthrough video: Hostinger subdomain upload guide (noindex, not bundled into dist-portals)
+  app.get('/staging/hostinger-guide.mp4', (_req, res) => {
+    const videoPath = path.resolve(__dirname, 'docs', 'hostinger-subdomains-guide.mp4');
+    if (!fs.existsSync(videoPath)) {
+      res.status(404).send('Walkthrough video not found.');
+      return;
+    }
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.sendFile(videoPath);
+  });
+
+  app.get('/staging/hostinger-guide', (_req, res) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Hostinger Subdomain Setup Video | Ignite Driving Academy</title>
+  <style>
+    body{margin:0;background:#040B20;color:#fff;font-family:system-ui,-apple-system,sans-serif;line-height:1.5;}
+    .wrap{max-width:960px;margin:0 auto;padding:24px 16px 48px;}
+    .badge{color:#E5B84B;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;}
+    h1{margin:8px 0 6px;font-size:clamp(22px,4vw,32px);}
+    p.sub{margin:0 0 18px;color:#9FB0D1;font-size:15px;}
+    .player{background:#0B1736;border:1px solid #1F3566;border-radius:16px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.4);}
+    video{display:block;width:100%;height:auto;background:#040B20;}
+    .actions{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 24px;}
+    a.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border-radius:12px;text-decoration:none;font-weight:700;font-size:14px;}
+    .primary{background:#1B43B8;color:#fff;}
+    .secondary{background:#0B1736;color:#E5B84B;border:1px solid #E5B84B;}
+    .card{background:#0B1736;border:1px solid #1F3566;border-radius:14px;padding:18px 20px;}
+    .card h2{margin:0 0 10px;font-size:16px;color:#E5B84B;}
+    .card ol{margin:0;padding-left:20px;color:#E2E8F0;font-size:14px;}
+    .card li{margin:6px 0;}
+    code{font-family:ui-monospace,monospace;color:#93C5FD;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="badge">Ignite Driving Academy · Private Setup Guide</div>
+    <h1>Fix 403 Forbidden on All 5 Subdomains</h1>
+    <p class="sub">53-second HD walkthrough showing where your files are and exactly how to upload them to Hostinger.</p>
+    <div class="player">
+      <video controls playsinline preload="metadata" src="/staging/hostinger-guide.mp4"></video>
+    </div>
+    <div class="actions">
+      <a class="btn primary" href="/staging/hostinger-guide.mp4" download="ignite-hostinger-subdomains-guide.mp4">Download Video (MP4 · 1.6 MB)</a>
+      <a class="btn secondary" href="/staging">Back to Staging Hub</a>
+    </div>
+    <div class="card">
+      <h2>Quick Written Checklist</h2>
+      <ol>
+        <li>Find <code>dist-portals/{book,staff,diary,operations,admin}/</code> in your exported project (keep <code>www</code> untouched for now).</li>
+        <li>In Hostinger hPanel, go to <strong>Websites → Manage → Domains → Subdomains</strong> and note each subdomain's folder path.</li>
+        <li>Open a folder like <code>dist-portals/diary/</code>, select <strong>everything inside it</strong> (not the outer folder), and zip it.</li>
+        <li>In Hostinger File Manager, open that subdomain's <code>public_html</code>, turn on <strong>Show hidden files</strong>, upload the zip, and click <strong>Extract</strong> so <code>index.html</code> and <code>.htaccess</code> sit at the top level.</li>
+        <li>Repeat for all 5 subdomains, confirm <strong>Force HTTPS</strong> is ON, and refresh each URL.</li>
+      </ol>
+    </div>
+  </div>
+</body>
+</html>`);
   });
 
   // Live staging review routes: serves each compiled dist-staging/<portal> bundle independently

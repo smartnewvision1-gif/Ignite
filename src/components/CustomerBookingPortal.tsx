@@ -48,6 +48,12 @@ interface AvailabilitySlot {
   time: string;
   durationHours: number;
   timezone: 'Europe/London';
+  requiredBufferMinutes?: number | null;
+  requiredBufferBeforeMinutes?: number;
+  requiredBufferAfterMinutes?: number;
+  travelEstimatedMinutes?: number | null;
+  safetyAllowanceMinutes?: number;
+  travelSource?: string | null;
 }
 
 interface PortalInstructorSummary {
@@ -80,6 +86,10 @@ interface CustomerPortalProps {
     postcode: string;
     transmission: TransmissionType;
     promoApplied: boolean;
+    lessonDate?: string;
+    lessonTime?: string;
+    pickupAddress?: string;
+    instructorId?: string;
   }) => void;
   onOpenLegalDoc: (doc: LegalDocId) => void;
 }
@@ -126,6 +136,8 @@ export function CustomerBookingPortal({
   const [slotDate, setSlotDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [slotTransmission, setSlotTransmission] = useState<TransmissionType>(() => slotTransOptions[0]);
   const [slotHours, setSlotHours] = useState<number>(2);
+  const [slotPostcode, setSlotPostcode] = useState('CV1 2GT');
+  const [slotAddress, setSlotAddress] = useState('');
   const [availableSlots, setAvailableSlots] = useState<AvailabilitySlot[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
 
@@ -169,6 +181,8 @@ export function CustomerBookingPortal({
         transmission: slotTransmission,
         hours: String(slotHours),
       });
+      if (slotPostcode.trim()) qs.set('postcode', slotPostcode.trim().toUpperCase());
+      if (slotAddress.trim()) qs.set('address', slotAddress.trim());
       const res = await fetch(getApiUrl(`/api/diary/availability?${qs.toString()}`));
       if (!res.ok) return;
       const data = (await res.json()) as { slots: AvailabilitySlot[] };
@@ -176,7 +190,7 @@ export function CustomerBookingPortal({
     } finally {
       setLoadingSlots(false);
     }
-  }, [slotDate, slotTransmission, slotHours]);
+  }, [slotDate, slotTransmission, slotHours, slotPostcode, slotAddress]);
 
   const loadCustomerWorkspace = useCallback(async (token: string) => {
     const res = await fetch(getApiUrl('/api/customer/portal'), {
@@ -695,11 +709,33 @@ export function CustomerBookingPortal({
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  aria-label="Pickup postcode for slot search"
+                  value={slotPostcode}
+                  onChange={(e) => setSlotPostcode(e.target.value.toUpperCase())}
+                  placeholder="e.g. CV1 2GT"
+                  className="min-h-[44px] px-3 py-2 text-[13px] font-mono uppercase border border-slate-300 rounded-lg bg-white"
+                />
+                <input
+                  type="text"
+                  aria-label="Pickup street address for slot search"
+                  value={slotAddress}
+                  onChange={(e) => setSlotAddress(e.target.value)}
+                  placeholder="Street address (e.g. 42 Earlsdon St)"
+                  className="sm:col-span-2 min-h-[44px] px-3 py-2 text-[13px] border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+              <p className="text-[12px] text-slate-600">
+                Location-based travel time + 5 min safety allowance is calculated automatically between consecutive lessons (no fixed 25-min gap).
+              </p>
+
               {loadingSlots ? (
                 <p className="text-base text-slate-600 py-4">Checking instructor diary availability…</p>
               ) : availableSlots.length === 0 ? (
                 <p className="text-base text-slate-600 py-4">
-                  No open slots left for that date/transmission filter. Try another date or call {settings.phoneNumber}.
+                  No open slots left for that date/transmission/location filter. Try another date or call {settings.phoneNumber}.
                 </p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -714,6 +750,13 @@ export function CustomerBookingPortal({
                         </p>
                         <p className="text-[13px] font-medium text-[#1B43B8] truncate">{slot.instructorName}</p>
                         <p className="text-[13px] text-slate-600 truncate">{slot.vehicle}</p>
+                        {typeof slot.travelEstimatedMinutes === 'number' &&
+                          (slot.requiredBufferMinutes || slot.requiredBufferBeforeMinutes || slot.requiredBufferAfterMinutes) ? (
+                          <p className="text-[12px] font-mono text-emerald-700 mt-0.5">
+                            {slot.travelEstimatedMinutes}m drive + {slot.safetyAllowanceMinutes ?? 5}m safety ={' '}
+                            {slot.requiredBufferMinutes || Math.max(slot.requiredBufferBeforeMinutes || 0, slot.requiredBufferAfterMinutes || 0)}m buffer
+                          </p>
+                        ) : null}
                       </div>
                       <div className="flex flex-col items-end gap-1 shrink-0">
                         <button
@@ -721,9 +764,13 @@ export function CustomerBookingPortal({
                           onClick={() =>
                             onOpenCheckout({
                               packageId: slot.durationHours === 1 ? 'single1' : slot.durationHours === 1.5 ? 'single1_5' : 'single2',
-                              postcode,
+                              postcode: slotPostcode.trim() || postcode,
                               transmission: slotTransmission,
                               promoApplied: false,
+                              lessonDate: slot.date,
+                              lessonTime: slot.time,
+                              pickupAddress: slotAddress.trim() || undefined,
+                              instructorId: slot.instructorId,
                             })
                           }
                           className="min-h-[44px] px-4 py-2 text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg whitespace-nowrap"
@@ -1056,11 +1103,32 @@ export function CustomerBookingPortal({
                       </select>
                     </div>
                   </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      type="text"
+                      aria-label="Pickup postcode"
+                      value={slotPostcode}
+                      onChange={(e) => setSlotPostcode(e.target.value.toUpperCase())}
+                      placeholder="e.g. CV1 2GT"
+                      className="min-h-[44px] px-3 py-2 text-[13px] font-mono uppercase border border-slate-300 rounded-lg bg-white"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Pickup street address"
+                      value={slotAddress}
+                      onChange={(e) => setSlotAddress(e.target.value)}
+                      placeholder="Street address (e.g. 42 Earlsdon St)"
+                      className="sm:col-span-2 min-h-[44px] px-3 py-2 text-[13px] border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <p className="text-[12px] text-slate-600">
+                    Location-based travel time + 5 min safety allowance is calculated automatically between lessons (no fixed 25-min gap).
+                  </p>
                   {loadingSlots ? (
                     <p className="text-base text-slate-600 py-4">Checking instructor diary availability…</p>
                   ) : availableSlots.length === 0 ? (
                     <p className="text-base text-slate-600 py-4">
-                      No open slots left for that date/transmission filter. Try another date or call {settings.phoneNumber}.
+                      No open slots left for that date/transmission/location filter. Try another date or call {settings.phoneNumber}.
                     </p>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1075,6 +1143,13 @@ export function CustomerBookingPortal({
                             </p>
                             <p className="text-[13px] font-medium text-[#1B43B8] truncate">{slot.instructorName}</p>
                             <p className="text-[13px] text-slate-600 truncate">{slot.vehicle}</p>
+                            {typeof slot.travelEstimatedMinutes === 'number' &&
+                              (slot.requiredBufferMinutes || slot.requiredBufferBeforeMinutes || slot.requiredBufferAfterMinutes) ? (
+                              <p className="text-[12px] font-mono text-emerald-700 mt-0.5">
+                                {slot.travelEstimatedMinutes}m drive + {slot.safetyAllowanceMinutes ?? 5}m safety ={' '}
+                                {slot.requiredBufferMinutes || Math.max(slot.requiredBufferBeforeMinutes || 0, slot.requiredBufferAfterMinutes || 0)}m buffer
+                              </p>
+                            ) : null}
                           </div>
                           <div className="flex flex-col items-end gap-1 shrink-0">
                             <button
@@ -1082,9 +1157,13 @@ export function CustomerBookingPortal({
                               onClick={() =>
                                 onOpenCheckout({
                                   packageId: slot.durationHours === 1 ? 'single1' : slot.durationHours === 1.5 ? 'single1_5' : 'single2',
-                                  postcode: authUser.postcode || postcode,
+                                  postcode: slotPostcode.trim() || authUser.postcode || postcode,
                                   transmission: slotTransmission,
                                   promoApplied: false,
+                                  lessonDate: slot.date,
+                                  lessonTime: slot.time,
+                                  pickupAddress: slotAddress.trim() || undefined,
+                                  instructorId: slot.instructorId,
                                 })
                               }
                               className="min-h-[44px] px-4 py-2 text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg whitespace-nowrap"

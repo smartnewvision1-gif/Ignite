@@ -45,9 +45,17 @@ import { SocialPassPublisher } from './SocialPassPublisher';
 import { BackendSecurityPanel } from './BackendSecurityPanel';
 import { EnterpriseGovPanel } from './EnterpriseGovPanel';
 import { InstructorEnterpriseDashboard } from './InstructorEnterpriseDashboard';
+import { SmartSchedulingPanel } from './SmartSchedulingPanel';
 import { WorkspaceShell } from './WorkspaceShell';
 
-export type AdminTab = 'editor' | 'instructors' | 'gallery' | 'reviews' | 'security' | 'governance';
+export type AdminTab =
+  | 'editor'
+  | 'scheduling'
+  | 'instructors'
+  | 'gallery'
+  | 'reviews'
+  | 'security'
+  | 'governance';
 
 interface AdminSecurityCenterProps {
   initialTab?: AdminTab;
@@ -611,15 +619,17 @@ export function AdminSecurityCenter({
       breadcrumb={`Admin & Security / ${
         tab === 'editor'
           ? 'Live Website Editor'
-          : tab === 'instructors'
-            ? 'Instructor Fleet & Franchise'
-            : tab === 'gallery'
-              ? 'Pass Gallery & Social Post'
-              : tab === 'reviews'
-                ? 'Reviews & Photo Rebrander'
-                : tab === 'governance'
-                  ? 'Enterprise, CMS & Backups'
-                  : 'Security Hardening'
+          : tab === 'scheduling'
+            ? 'Smart Travel Scheduling'
+            : tab === 'instructors'
+              ? 'Instructor Franchise'
+              : tab === 'gallery'
+                ? 'Pass Gallery & Social Post'
+                : tab === 'reviews'
+                  ? 'Reviews & Photo Rebrander'
+                  : tab === 'governance'
+                    ? 'Enterprise, CMS & Backups'
+                    : 'Security Hardening'
       }`}
       unreadCount={unreadCount}
       onNavigate={onNavigate}
@@ -658,13 +668,23 @@ export function AdminSecurityCenter({
             </button>
             <button
               type="button"
+              onClick={() => setTab('scheduling')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-md whitespace-nowrap ${
+                tab === 'scheduling' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
+              Smart Scheduling
+            </button>
+            <button
+              type="button"
               onClick={() => setTab('instructors')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-md whitespace-nowrap ${
                 tab === 'instructors' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
               }`}
             >
               <Users className="w-3.5 h-3.5" aria-hidden="true" />
-              Instructor Fleet ({instructors.length})
+              Instructors ({instructors.length})
             </button>
             <button
               type="button"
@@ -2162,6 +2182,15 @@ export function AdminSecurityCenter({
               </div>
             </div>
           </div>
+        )}
+
+        {tab === 'scheduling' && (
+          <SmartSchedulingPanel
+            staffToken={staffToken}
+            instructors={instructors}
+            date={lessons[0]?.date || new Date().toISOString().slice(0, 10)}
+            onOpenDiary={() => onNavigate('diary')}
+          />
         )}
 
         {tab === 'governance' && (

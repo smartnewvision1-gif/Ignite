@@ -35,10 +35,32 @@ interface CheckoutModalProps {
   initialPostcode: string;
   initialTransmission: TransmissionType;
   initialPromoApplied: boolean;
+  initialLessonDate?: string;
+  initialLessonTime?: string;
+  initialPickupAddress?: string;
+  initialInstructorId?: string;
   settings: SiteSettings;
   onCompleteBooking: (booking: BookingRecord) => void;
   onOpenLegalDoc: (doc: LegalDocId) => void;
 }
+
+interface TravelPreviewState {
+  loading: boolean;
+  available?: boolean;
+  message?: string;
+  estimatedMinutes?: number;
+  safetyAllowanceMinutes?: number;
+  requiredBufferMinutes?: number;
+  source?: string;
+  trafficAware?: boolean;
+  conflictType?: string;
+}
+
+const START_TIME_OPTIONS = [
+  '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
+  '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30',
+  '16:00', '16:30', '17:00', '17:30', '18:00',
+];
 
 type CheckoutStep = 'details' | 'receipt';
 
@@ -49,6 +71,10 @@ export function CheckoutModal({
   initialPostcode,
   initialTransmission,
   initialPromoApplied,
+  initialLessonDate,
+  initialLessonTime,
+  initialPickupAddress,
+  initialInstructorId,
   settings,
   onCompleteBooking,
   onOpenLegalDoc,
@@ -57,10 +83,14 @@ export function CheckoutModal({
   const [packageId, setPackageId] = useState<LessonPackage['id']>(initialPackageId);
   const [transmission, setTransmission] = useState<TransmissionType>(initialTransmission);
   const [postcode, setPostcode] = useState(initialPostcode || 'CV1 2GT');
+  const [pickupAddress, setPickupAddress] = useState(initialPickupAddress || '');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [lessonDate, setLessonDate] = useState('');
+  const [lessonDate, setLessonDate] = useState(initialLessonDate || '');
+  const [lessonTime, setLessonTime] = useState(initialLessonTime || '');
+  const [instructorId, setInstructorId] = useState(initialInstructorId || '');
+  const [travelPreview, setTravelPreview] = useState<TravelPreviewState>({ loading: false });
   const [claimStudentDiscount, setClaimStudentDiscount] = useState(false);
   const [studentVerificationRef, setStudentVerificationRef] = useState('');
   const [promoInput, setPromoInput] = useState('');
@@ -87,6 +117,11 @@ export function CheckoutModal({
         availableTransmissions.includes(initialTransmission) ? initialTransmission : fallbackTransmission
       );
       setPostcode(initialPostcode || 'CV1 2GT');
+      setPickupAddress(initialPickupAddress || '');
+      setLessonDate(initialLessonDate || '');
+      setLessonTime(initialLessonTime || '');
+      setInstructorId(initialInstructorId || '');
+      setTravelPreview({ loading: false });
       setClaimStudentDiscount(false);
       setStudentVerificationRef('');
       setPromoInput('');
@@ -102,6 +137,10 @@ export function CheckoutModal({
     initialPostcode,
     initialTransmission,
     initialPromoApplied,
+    initialLessonDate,
+    initialLessonTime,
+    initialPickupAddress,
+    initialInstructorId,
     settings.promoCode,
     settings.manualLessonsEnabled,
     settings.automaticLessonsEnabled,
@@ -129,6 +168,91 @@ export function CheckoutModal({
   const cleanWaDigits = settings.phoneNumber.replace(/\D/g, '');
   const waTarget = cleanWaDigits.startsWith('0') ? `44${cleanWaDigits.slice(1)}` : cleanWaDigits;
 
+  async function handleCheckTravelBuffer() {
+    const cleanAddr = sanitizeInput(pickupAddress, 160).trim();
+    const cleanPc = sanitizeInput(postcode, 12).trim().toUpperCase();
+    if (!lessonDate || !lessonTime) {
+      setTravelPreview({
+        loading: false,
+        available: undefined,
+        message: 'Select a preferred start date and start time to check travel buffer against the diary.',
+      });
+      return;
+    }
+    if (!isCoventryPostcode(cleanPc)) {
+      setTravelPreview({
+        loading: false,
+        available: false,
+        message: 'Enter a valid Coventry postcode (CV1–CV6) to calculate travel time.',
+      });
+      return;
+    }
+    if (cleanAddr.length < 4) {
+      setTravelPreview({
+        loading: false,
+        available: false,
+        message: 'Enter the full pickup street address (house number & road name).',
+      });
+      return;
+    }
+    setTravelPreview({ loading: true });
+    try {
+      const durationHours = selectedPkg.hours <= 2.5 ? selectedPkg.hours : 2;
+      const res = await fetch('/api/scheduling/estimate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: lessonDate,
+          time: lessonTime,
+          durationHours,
+          pickupAddress: cleanAddr,
+          postcode: cleanPc,
+          instructorId: instructorId || undefined,
+          transmission,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setTravelPreview({
+          loading: false,
+          available: false,
+          message: data.error || 'Could not calculate travel buffer.',
+        });
+        return;
+      }
+      const evalData = data.evaluation || data;
+      const journey = evalData.beforeJourney || evalData.afterJourney;
+      const est = journey?.estimatedMinutes ?? 0;
+      const reqBuf = Math.max(
+        evalData.requiredBufferBeforeMinutes || 0,
+        evalData.requiredBufferAfterMinutes || 0,
+        journey?.requiredBufferMinutes || 0
+      );
+      const isAvail = Boolean(data.available ?? evalData.available);
+      setTravelPreview({
+        loading: false,
+        available: isAvail,
+        estimatedMinutes: est,
+        safetyAllowanceMinutes: data.safetyAllowanceMinutes ?? 5,
+        requiredBufferMinutes: reqBuf,
+        source: journey?.source,
+        trafficAware: Boolean(journey?.trafficAware),
+        conflictType: evalData.conflict?.type,
+        message: isAvail
+          ? journey
+            ? `Slot available: ${est} min drive + 5 min safety = ${reqBuf} min travel buffer verified.`
+            : 'Slot available — no adjacent conflicting lesson on this day.'
+          : evalData.conflict?.message || 'Insufficient travel time for this slot.',
+      });
+    } catch {
+      setTravelPreview({
+        loading: false,
+        available: false,
+        message: 'Unable to reach travel-time service right now.',
+      });
+    }
+  }
+
   async function handleSubmitCheckout(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -137,6 +261,7 @@ export function CheckoutModal({
     const cleanEmail = sanitizeEmail(email);
     const cleanPhone = sanitizeInput(phone, 24).trim();
     const cleanPostcode = sanitizeInput(postcode, 12).trim().toUpperCase();
+    const cleanPickupAddress = sanitizeInput(pickupAddress, 160).trim();
 
     if (cleanName.length < 2) {
       setError('Enter the learner full name.');
@@ -154,6 +279,10 @@ export function CheckoutModal({
       setError(
         'Pick-up is from Coventry postcodes only (CV1–CV6, e.g. CV1 2GT). We can take you to Warwick or Nuneaton for practice and tests, but there is no pick-up from Warwick or Nuneaton.'
       );
+      return;
+    }
+    if (cleanPickupAddress.length < 4) {
+      setError('Enter the complete pickup street address (house number & road) for accurate travel-time scheduling.');
       return;
     }
     if (isTestHire && !confirmIgniteLearner) {
@@ -192,7 +321,10 @@ export function CheckoutModal({
           email: cleanEmail,
           phone: cleanPhone,
           postcode: cleanPostcode,
+          pickupAddress: cleanPickupAddress,
           lessonDate: lessonDate.trim() || undefined,
+          lessonTime: lessonTime.trim() || undefined,
+          instructorId: instructorId || undefined,
           promoCode: promoEligible && claimStudentDiscount ? promoInput.trim().toUpperCase() || undefined : undefined,
           isStudent: Boolean(promoEligible && claimStudentDiscount),
           studentVerificationRef:
@@ -212,10 +344,16 @@ export function CheckoutModal({
         email: cleanEmail,
         phone: cleanPhone,
         postcode: cleanPostcode,
+        pickupAddress: cleanPickupAddress,
         transmission,
         packageLabel: data.packageLabel,
         hours: data.hours,
         lessonDate: lessonDate.trim() || 'TBC',
+        lessonTime: data.lessonTime || lessonTime.trim() || undefined,
+        instructorId: data.instructorId || undefined,
+        travelEstimatedMinutes: data.travelEstimatedMinutes,
+        travelBufferMinutes: data.travelBufferMinutes,
+        travelSource: data.travelSource,
         basePrice: data.basePrice,
         discountAmount: data.discountAmount,
         totalAmount: data.totalAmount,
@@ -417,13 +555,36 @@ export function CheckoutModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                    Preferred start time (optional)
+                  </label>
+                  <select
+                    value={lessonTime}
+                    onChange={(e) => {
+                      setLessonTime(e.target.value);
+                      setTravelPreview({ loading: false });
+                    }}
+                    className="w-full min-h-[44px] px-3 py-2 text-base bg-white border border-slate-300 rounded-lg"
+                  >
+                    <option value="">Arrange later (TBC)</option>
+                    {START_TIME_OPTIONS.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">
                     Pick-up postcode (Coventry only · CV1–CV6)
                   </label>
                   <input
                     type="text"
                     required
                     value={postcode}
-                    onChange={(e) => setPostcode(e.target.value)}
+                    onChange={(e) => {
+                      setPostcode(e.target.value);
+                      setTravelPreview({ loading: false });
+                    }}
                     placeholder="e.g. CV1 2GT"
                     className="w-full min-h-[44px] px-3 py-2 text-base font-mono uppercase border border-slate-300 rounded-lg"
                   />
@@ -431,10 +592,50 @@ export function CheckoutModal({
                     No pick-up from Warwick or Nuneaton (practice &amp; test from Coventry only).
                   </p>
                 </div>
-                <div>
+                <div className="sm:col-span-2">
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">
-                    Block booking policy
+                    Complete pick-up street address (house no. &amp; road)
                   </label>
+                  <input
+                    type="text"
+                    required
+                    value={pickupAddress}
+                    onChange={(e) => {
+                      setPickupAddress(e.target.value);
+                      setTravelPreview({ loading: false });
+                    }}
+                    placeholder="e.g. 42 Earlsdon Street, Coventry"
+                    className="w-full min-h-[44px] px-3 py-2 text-base border border-slate-300 rounded-lg"
+                  />
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[13px] text-slate-600">
+                      Used to calculate live travel time + 5 min safety allowance between lessons (no fixed 25-min gap).
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleCheckTravelBuffer()}
+                      disabled={travelPreview.loading}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1B43B8] bg-[#EEF2FC] hover:bg-[#dfe7fa] border border-[#1B43B8]/25 rounded-lg whitespace-nowrap"
+                    >
+                      {travelPreview.loading && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                      Check Travel Buffer
+                    </button>
+                  </div>
+                  {travelPreview.message && (
+                    <p
+                      className={`mt-2 px-3 py-2 rounded-lg text-[13px] border ${
+                        travelPreview.available === true
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : travelPreview.available === false
+                            ? 'bg-rose-50 border-rose-200 text-rose-900'
+                            : 'bg-slate-50 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {travelPreview.message}
+                    </p>
+                  )}
+                </div>
+                <div className="sm:col-span-2">
                   <div className="px-3 py-2.5 text-[13px] bg-[#F7F8FB] border border-slate-200 rounded-lg text-slate-600 leading-[1.5]">
                     {promoEligible
                       ? `Best value per hour (Save £3/hr on 10 hrs · Save £4/hr on 20 hrs). Promotional ${settings.discountPct}% verified student offer is enabled below.`
@@ -690,10 +891,30 @@ export function CheckoutModal({
                     {receipt.packageLabel} · {receipt.transmission}
                   </dd>
                 </div>
-                <div className="py-2.5 flex justify-between">
-                  <dt className="text-slate-600">Pickup postcode</dt>
-                  <dd className="font-mono text-slate-900">{receipt.postcode}</dd>
+                <div className="py-2.5 flex justify-between gap-4">
+                  <dt className="text-slate-600">Pickup location</dt>
+                  <dd className="text-right text-slate-900">
+                    {receipt.pickupAddress ? `${receipt.pickupAddress}, ` : ''}
+                    <span className="font-mono">{receipt.postcode}</span>
+                  </dd>
                 </div>
+                {(receipt.lessonDate !== 'TBC' || receipt.lessonTime) && (
+                  <div className="py-2.5 flex justify-between gap-4">
+                    <dt className="text-slate-600">Requested slot</dt>
+                    <dd className="font-mono text-slate-900">
+                      {receipt.lessonDate}
+                      {receipt.lessonTime ? ` · ${receipt.lessonTime}` : ''}
+                    </dd>
+                  </div>
+                )}
+                {typeof receipt.travelBufferMinutes === 'number' && receipt.travelBufferMinutes > 0 && (
+                  <div className="py-2.5 flex justify-between gap-4">
+                    <dt className="text-slate-600">Travel-time buffer</dt>
+                    <dd className="font-mono text-emerald-700 text-right">
+                      {receipt.travelEstimatedMinutes ?? 0}m drive + 5m safety = {receipt.travelBufferMinutes}m
+                    </dd>
+                  </div>
+                )}
                 <div className="py-2.5 flex justify-between">
                   <dt className="text-slate-600">Status</dt>
                   <dd className="font-mono text-[13px] uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
