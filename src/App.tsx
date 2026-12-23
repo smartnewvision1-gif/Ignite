@@ -73,6 +73,7 @@ import {
   PRIVATE_OWNER_ACCESS_PATH,
   resolvePortalTarget,
 } from './lib/portalConfig';
+import { getApiUrl } from './lib/portalConfig';
 
 type WorkspaceCollectionKey =
   | 'settings'
@@ -326,7 +327,7 @@ export default function App() {
     const token = staffTokenRef.current;
     if (!token) return;
     try {
-      await fetch(`/api/admin/workspace/${collection}`, {
+      await fetch(getApiUrl(`/api/admin/workspace/${collection}`), {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -343,7 +344,7 @@ export default function App() {
     const token = tokenOverride ?? staffTokenRef.current;
     if (!token) return;
     try {
-      const res = await fetch('/api/admin/workspace', {
+      const res = await fetch(getApiUrl('/api/admin/workspace'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) return;
@@ -385,7 +386,7 @@ export default function App() {
   // Hydrate public-safe state from SQLite on initial load
   useEffect(() => {
     let active = true;
-    fetch('/api/public/bootstrap')
+    fetch(getApiUrl('/api/public/bootstrap'))
       .then((res) => (res.ok ? res.json() : null))
       .then(
         (
@@ -404,7 +405,7 @@ export default function App() {
               setPromoActive(false);
             }
           }
-          if (Array.isArray(data.reviews)) setReviewsState(data.reviews);
+          if (Array.isArray(data.reviews) && data.reviews.length > 0) setReviewsState(data.reviews);
           if (Array.isArray(data.instructors) && data.instructors.length > 0) {
             setInstructorsState(
               data.instructors.map((inst, idx) => {
@@ -703,7 +704,7 @@ export default function App() {
   async function handleLockStaff() {
     if (staffToken) {
       try {
-        await fetch('/api/staff/lock', {
+        await fetch(getApiUrl('/api/staff/lock'), {
           method: 'POST',
           headers: { Authorization: `Bearer ${staffToken}` },
         });
@@ -807,7 +808,7 @@ export default function App() {
   function handleTogglePromo(active: boolean) {
     setPromoActive(active);
     if (staffToken) {
-      void fetch('/api/admin/promo', {
+      void fetch(getApiUrl('/api/admin/promo'), {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -862,7 +863,7 @@ export default function App() {
     status: 'pending' | 'confirmed' | 'cancelled' | 'completed'
   ) {
     if (!staffToken) return;
-    const res = await fetch(`/api/admin/bookings/${encodeURIComponent(id)}`, {
+    const res = await fetch(getApiUrl(`/api/admin/bookings/${encodeURIComponent(id)}`), {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -877,7 +878,7 @@ export default function App() {
 
   async function handleVerifyBookingStudent(id: string) {
     if (!staffToken) return;
-    const res = await fetch(`/api/admin/bookings/${encodeURIComponent(id)}/verify-student`, {
+    const res = await fetch(getApiUrl(`/api/admin/bookings/${encodeURIComponent(id)}/verify-student`), {
       method: 'POST',
       headers: { Authorization: `Bearer ${staffToken}` },
     });

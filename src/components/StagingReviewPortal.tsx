@@ -14,6 +14,7 @@ import {
   PRIVATE_OWNER_ACCESS_PATH,
   type PortalTarget,
 } from '../lib/portalConfig';
+import { getApiUrl } from '../lib/portalConfig';
 
 interface StagingPortalEntry {
   target: PortalTarget;
@@ -56,7 +57,7 @@ export function StagingReviewPortal({ onNavigatePublic }: StagingReviewPortalPro
   const loadManifest = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/staging/manifest');
+      const res = await fetch(getApiUrl('/api/staging/manifest'));
       if (!res.ok) return;
       const data = (await res.json()) as StagingManifestResponse;
       setManifest(data);

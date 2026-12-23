@@ -13,6 +13,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import type { Instructor } from '../types';
+import { getApiUrl } from '../lib/portalConfig';
 
 export interface SmartScheduleLeg {
   previousLessonId: string;
@@ -95,7 +96,7 @@ export function SmartSchedulingPanel({
     setError(null);
     try {
       const qs = new URLSearchParams({ date, instructorId: activeInstId });
-      const res = await fetch(`/api/diary/smart-schedule?${qs.toString()}`, {
+      const res = await fetch(getApiUrl(`/api/diary/smart-schedule?${qs.toString()}`), {
         headers: { Authorization: `Bearer ${staffToken}` },
       });
       const data = await res.json();

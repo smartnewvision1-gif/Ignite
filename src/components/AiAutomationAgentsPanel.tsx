@@ -14,6 +14,7 @@ import {
   Star,
 } from 'lucide-react';
 import { sanitizeInput } from '../lib/sanitize';
+import { getApiUrl } from '../lib/portalConfig';
 
 type AgentId =
   | 'customer_service'
@@ -291,7 +292,7 @@ export function AiAutomationAgentsPanel() {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch('/api/ai/agent', {
+      const res = await fetch(getApiUrl('/api/ai/agent'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -17,6 +17,7 @@ import {
 import type { LegalDocId, SiteSettings } from '../types';
 import { isCoventryPostcode, isValidEmail, sanitizeInput } from '../lib/sanitize';
 import { SocialLinksRow } from './SocialIcons';
+import { getApiUrl } from '../lib/portalConfig';
 
 interface EnquiryContactSectionProps {
   settings: SiteSettings;
@@ -176,7 +177,7 @@ export function EnquiryContactSection({
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/enquiry', {
+      const res = await fetch(getApiUrl('/api/enquiry'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

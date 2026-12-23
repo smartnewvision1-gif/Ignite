@@ -15,6 +15,7 @@ import {
   DVSA_SKILL_CATEGORIES,
   DVSA_SKILL_LEVELS,
 } from '../data/dvsaSkillsData';
+import { getApiUrl } from '../lib/portalConfig';
 
 interface AiSkillsFeedback {
   readinessVerdict: string;
@@ -157,7 +158,7 @@ export function DvsaSkillsTracker({
     setLoadingAi(true);
     setSentNotice(false);
     try {
-      const res = await fetch('/api/ai/dvsa-skills-feedback', {
+      const res = await fetch(getApiUrl('/api/ai/dvsa-skills-feedback'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

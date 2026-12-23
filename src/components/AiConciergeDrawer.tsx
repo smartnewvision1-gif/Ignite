@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { SiteSettings } from '../types';
 import { sanitizeInput } from '../lib/sanitize';
+import { getApiUrl } from '../lib/portalConfig';
 
 interface ChatMessage {
   id: string;
@@ -157,7 +158,7 @@ export function AiConciergeDrawer({
     }
 
     try {
-      const res = await fetch('/api/ai/voice-tts', {
+      const res = await fetch(getApiUrl('/api/ai/voice-tts'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -205,7 +206,7 @@ export function AiConciergeDrawer({
     setLoading(true);
 
     try {
-      const res = await fetch('/api/ai/concierge', {
+      const res = await fetch(getApiUrl('/api/ai/concierge'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

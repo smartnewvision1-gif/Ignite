@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import { getApiUrl } from '../lib/portalConfig';
 
 interface BackendSecurityPanelProps {
   staffToken: string | null;
@@ -107,7 +108,7 @@ export function BackendSecurityPanel({ staffToken }: BackendSecurityPanelProps) 
     if (!staffToken) return;
     setLoadingSummary(true);
     try {
-      const res = await fetch('/api/admin/audit-log', {
+      const res = await fetch(getApiUrl('/api/admin/audit-log'), {
         headers: { Authorization: `Bearer ${staffToken}` },
       });
       if (res.ok) {
@@ -127,7 +128,7 @@ export function BackendSecurityPanel({ staffToken }: BackendSecurityPanelProps) 
     if (!staffToken) return;
     setTestLoading(scenario);
     try {
-      const res = await fetch('/api/admin/webhook-self-test', {
+      const res = await fetch(getApiUrl('/api/admin/webhook-self-test'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -161,7 +162,7 @@ export function BackendSecurityPanel({ staffToken }: BackendSecurityPanelProps) 
     const key = ids.length > 1 ? 'all' : ids[0];
     setCrewRunning(key);
     try {
-      const res = await fetch('/api/admin/ai-crew/run', {
+      const res = await fetch(getApiUrl('/api/admin/ai-crew/run'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

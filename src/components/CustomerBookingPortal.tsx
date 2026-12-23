@@ -510,17 +510,17 @@ export function CustomerBookingPortal({
         : lessons;
 
   return (
-    <div className="min-h-screen bg-[#F7F8FB] text-slate-900">
-      <header className="sticky top-0 z-30 h-14 max-h-[56px] bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="min-h-screen bg-[#F7F8FB] text-slate-900 pb-24 sm:pb-12">
+      <header className="sticky top-0 z-30 h-14 max-h-[56px] bg-white border-b border-slate-200 px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <button
             type="button"
             onClick={onNavigatePublic}
-            className="min-h-[44px] font-display text-base font-bold tracking-tight text-[#0A1B4D] whitespace-nowrap shrink-0"
+            className="min-h-[44px] font-display text-sm sm:text-base font-bold tracking-tight text-[#0A1B4D] truncate text-left"
           >
             Ignite Learners Portal
           </button>
-          <span className="hidden sm:inline text-[13px] text-slate-600">·</span>
+          <span className="hidden sm:inline text-[13px] text-slate-600 shrink-0">·</span>
           <span className="hidden sm:inline text-[13px] text-slate-600 truncate">
             book.ignitedrivingacademy.com · Coventry CV1–CV6
           </span>
@@ -533,10 +533,11 @@ export function CustomerBookingPortal({
               e.preventDefault();
               onNavigatePublic();
             }}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+            className="min-h-[40px] sm:min-h-[44px] inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-sm sm:text-base font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            Main Website
+            <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="sm:hidden">Home</span>
+            <span className="hidden sm:inline">Main Website</span>
           </a>
           {authUser && (
             <button

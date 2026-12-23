@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { SiteSettings } from '../types';
 import { sanitizeInput } from '../lib/sanitize';
+import { getApiUrl } from '../lib/portalConfig';
 
 type VoiceMode = 'call_sim' | 'ivr_greeting' | 'dvsa_audio' | 'promo_voiceover';
 type VoicePreset = 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
@@ -230,7 +231,7 @@ export function AiVoiceAgentsPanel({ settings }: { settings: SiteSettings }) {
   }
 
   async function synthesizeWithGemini(text: string, downloadName: string) {
-    const res = await fetch('/api/ai/voice-tts', {
+    const res = await fetch(getApiUrl('/api/ai/voice-tts'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -279,7 +280,7 @@ export function AiVoiceAgentsPanel({ settings }: { settings: SiteSettings }) {
     setScriptText('');
 
     try {
-      const res = await fetch('/api/ai/concierge', {
+      const res = await fetch(getApiUrl('/api/ai/concierge'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -18,6 +18,7 @@ import { sanitizeInput } from '../lib/sanitize';
 import { SmartSchedulingPanel } from './SmartSchedulingPanel';
 import { AvailabilityRulesPanel } from './AvailabilityRulesPanel';
 import { WorkspaceShell } from './WorkspaceShell';
+import { getApiUrl } from '../lib/portalConfig';
 
 const SUGGESTED_TRAFFIC_DELAY_MESSAGE =
   "Hi, I'm currently experiencing some unexpected traffic and may be slightly delayed for your lesson. I'll keep you updated. Thank you for your understanding.";
@@ -160,7 +161,7 @@ export function InstructorDiary({
     setSavedNotice(false);
     setLoadingRecap(true);
     try {
-      const res = await fetch('/api/ai/lesson-coach', {
+      const res = await fetch(getApiUrl('/api/ai/lesson-coach'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -233,7 +234,7 @@ export function InstructorDiary({
     try {
       let createdSlot: LessonSlot | null = null;
       if (staffToken) {
-        const res = await fetch('/api/diary/lessons', {
+        const res = await fetch(getApiUrl('/api/diary/lessons'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -293,7 +294,7 @@ export function InstructorDiary({
 
     try {
       if (staffToken) {
-        const res = await fetch(`/api/diary/lessons/${encodeURIComponent(editingLessonId)}`, {
+        const res = await fetch(getApiUrl(`/api/diary/lessons/${encodeURIComponent(editingLessonId)}`), {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
@@ -322,7 +323,7 @@ export function InstructorDiary({
   async function handleQuickStatusChange(lesson: LessonSlot, nextStatus: LessonSlot['status']) {
     if (staffToken) {
       try {
-        const res = await fetch(`/api/diary/lessons/${encodeURIComponent(lesson.id)}`, {
+        const res = await fetch(getApiUrl(`/api/diary/lessons/${encodeURIComponent(lesson.id)}`), {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
@@ -349,7 +350,7 @@ export function InstructorDiary({
   async function handleDeleteLesson(lesson: LessonSlot) {
     if (staffToken) {
       try {
-        const res = await fetch(`/api/diary/lessons/${encodeURIComponent(lesson.id)}`, {
+        const res = await fetch(getApiUrl(`/api/diary/lessons/${encodeURIComponent(lesson.id)}`), {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${staffToken}` },
         });
@@ -379,8 +380,7 @@ export function InstructorDiary({
     const delayMins = Math.max(1, Math.min(120, Number(trafficDelayMinutes) || 10));
     try {
       if (staffToken) {
-        const res = await fetch(
-          `/api/diary/lessons/${encodeURIComponent(trafficLesson.id)}/traffic-delay-alert`,
+        const res = await fetch(getApiUrl(`/api/diary/lessons/${encodeURIComponent(trafficLesson.id)}/traffic-delay-alert`),
           {
             method: 'POST',
             headers: {

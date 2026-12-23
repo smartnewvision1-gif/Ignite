@@ -27,6 +27,7 @@ import {
   sanitizeEmail,
   sanitizeInput,
 } from '../lib/sanitize';
+import { getApiUrl } from '../lib/portalConfig';
 
 interface CheckoutModalProps {
   open: boolean;
@@ -157,7 +158,7 @@ export function CheckoutModal({
       setIntensivePaymentPlan('full');
       setError(null);
       setReceipt(null);
-      fetch('/api/scheduling/config')
+      fetch(getApiUrl('/api/scheduling/config'))
         .then((r) => (r.ok ? r.json() : null))
         .then((cfg) => {
           if (cfg && typeof cfg.earliestStartTime === 'string') {
@@ -241,7 +242,7 @@ export function CheckoutModal({
     setTravelPreview({ loading: true });
     try {
       const durationHours = selectedPkg.hours <= 2.5 ? selectedPkg.hours : 2;
-      const res = await fetch('/api/scheduling/estimate', {
+      const res = await fetch(getApiUrl('/api/scheduling/estimate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -366,7 +367,7 @@ export function CheckoutModal({
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/checkout', {
+      const res = await fetch(getApiUrl('/api/checkout'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -9,6 +9,24 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 
+function loadEnvFile(filename) {
+  const full = path.join(rootDir, filename);
+  if (!fs.existsSync(full)) return;
+  for (const rawLine of fs.readFileSync(full, 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    const val = line.slice(eq + 1).trim().replace(/^(['"])(.*)\1$/, '$2');
+    if (key && !(key in process.env)) {
+      process.env[key] = val;
+    }
+  }
+}
+
+loadEnvFile('.env.local');
+
 const isStaging =
   process.argv.includes('--stage=staging') || process.env.BUILD_STAGE === 'staging';
 
@@ -67,9 +85,19 @@ const PORTALS = [
   },
 ];
 
+function toCspOrigin(raw, fallback) {
+  const val = (raw || '').trim();
+  if (!val) return fallback;
+  try {
+    return new URL(val).origin;
+  } catch {
+    return val.replace(/\/+$/, '');
+  }
+}
+
 function buildHtaccess(noindex, portalTarget) {
-  const apiOrigin = (process.env.VITE_API_BASE_URL || 'https://api.ignitedrivingacademy.com').trim();
-  const supabaseOrigin = (process.env.VITE_SUPABASE_URL || 'https://*.supabase.co').trim();
+  const apiOrigin = toCspOrigin(process.env.VITE_API_BASE_URL, 'https://api.ignitedrivingacademy.com');
+  const supabaseOrigin = toCspOrigin(process.env.VITE_SUPABASE_URL, 'https://*.supabase.co');
   const robotsHeader = noindex ? '\n  Header always set X-Robots-Tag "noindex, nofollow"' : '';
   const httpsRedirect = isStaging
     ? ''

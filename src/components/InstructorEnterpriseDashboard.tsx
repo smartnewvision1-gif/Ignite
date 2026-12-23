@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { FinancialEntry, Instructor, LessonSlot, Student } from '../types';
+import { getApiUrl } from '../lib/portalConfig';
 
 interface InstructorEnterpriseDashboardProps {
   staffToken: string;
@@ -155,7 +156,7 @@ export const InstructorEnterpriseDashboard: React.FC<InstructorEnterpriseDashboa
     setSaving(true);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/admin/instructors', {
+      const res = await fetch(getApiUrl('/api/admin/instructors'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -205,7 +206,7 @@ export const InstructorEnterpriseDashboard: React.FC<InstructorEnterpriseDashboa
     setSaving(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/admin/instructors/${encodeURIComponent(editingInst.id)}`, {
+      const res = await fetch(getApiUrl(`/api/admin/instructors/${encodeURIComponent(editingInst.id)}`), {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -253,8 +254,7 @@ export const InstructorEnterpriseDashboard: React.FC<InstructorEnterpriseDashboa
       if (!Number.isFinite(amountGbp) || amountGbp <= 0) {
         throw new Error('Enter a valid franchise fee payment amount in GBP.');
       }
-      const res = await fetch(
-        `/api/admin/instructors/${encodeURIComponent(paymentModalInst.id)}/franchise-payment`,
+      const res = await fetch(getApiUrl(`/api/admin/instructors/${encodeURIComponent(paymentModalInst.id)}/franchise-payment`),
         {
           method: 'POST',
           headers: {

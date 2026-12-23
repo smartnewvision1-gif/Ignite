@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Delete, KeyRound, Loader2, Lock, X } from 'lucide-react';
+import { getApiUrl } from '../lib/portalConfig';
 
 interface PinUnlockModalProps {
   open: boolean;
@@ -28,17 +29,27 @@ export function PinUnlockModal({ open, onClose, onUnlocked }: PinUnlockModalProp
     setSetupStage('enter');
     setError(null);
 
-    fetch('/api/staff/status')
-      .then((res) => res.json())
+    fetch(getApiUrl('/api/staff/status'))
+      .then(async (res) => {
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) {
+          throw new Error('Staff authentication API is not connected to this domain yet.');
+        }
+        return res.json();
+      })
       .then((data) => {
         if (!active) return;
         setSource(data.mode || 'setup');
         setLockedSeconds(Number(data.lockedSeconds) || 0);
         setMode(data.configured ? 'unlock' : 'setup');
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
-        setError('Unable to reach the authentication server. Please try again.');
+        setError(
+          err instanceof Error && err.message.includes('not connected')
+            ? err.message
+            : 'Unable to reach the authentication server. Please try again.'
+        );
         setMode('unlock');
       });
 
@@ -86,11 +97,15 @@ export function PinUnlockModal({ open, onClose, onUnlocked }: PinUnlockModalProp
       }
       setSubmitting(true);
       try {
-        const res = await fetch('/api/staff/setup', {
+        const res = await fetch(getApiUrl('/api/staff/setup'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ pin, confirmPin }),
         });
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) {
+          throw new Error('Staff authentication API is not connected to this domain yet.');
+        }
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Could not save PIN.');
         setPin('');
@@ -111,11 +126,15 @@ export function PinUnlockModal({ open, onClose, onUnlocked }: PinUnlockModalProp
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/staff/unlock', {
+      const res = await fetch(getApiUrl('/api/staff/unlock'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin }),
       });
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        throw new Error('Staff authentication API is not connected to this domain yet.');
+      }
       const data = await res.json();
       if (!res.ok) {
         if (data.lockedSeconds) setLockedSeconds(Number(data.lockedSeconds));

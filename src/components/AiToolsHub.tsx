@@ -4,6 +4,7 @@ import type { Instructor, SiteSettings, TransmissionType } from '../types';
 import { AiAutomationAgentsPanel } from './AiAutomationAgentsPanel';
 import { AiVoiceAgentsPanel } from './AiVoiceAgentsPanel';
 import { sanitizeInput } from '../lib/sanitize';
+import { getApiUrl } from '../lib/portalConfig';
 
 type ToolTab = 'agents' | 'voice' | 'marketing' | 'scheduler' | 'readiness' | 'coach';
 
@@ -141,7 +142,7 @@ export function AiToolsHub({
     setSchedError(null);
     setSchedLoading(true);
     try {
-      const res = await fetch('/api/ai/scheduler', {
+      const res = await fetch(getApiUrl('/api/ai/scheduler'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -172,7 +173,7 @@ export function AiToolsHub({
     setReadyError(null);
     setReadyLoading(true);
     try {
-      const res = await fetch('/api/ai/readiness', {
+      const res = await fetch(getApiUrl('/api/ai/readiness'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -200,7 +201,7 @@ export function AiToolsHub({
     setCoachError(null);
     setCoachLoading(true);
     try {
-      const res = await fetch('/api/ai/lesson-coach', {
+      const res = await fetch(getApiUrl('/api/ai/lesson-coach'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -225,7 +226,7 @@ export function AiToolsHub({
     setAppliedOg(false);
     setMktLoading(true);
     try {
-      const res = await fetch('/api/ai/marketing', {
+      const res = await fetch(getApiUrl('/api/ai/marketing'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

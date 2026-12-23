@@ -10,6 +10,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import type { Instructor, SlotOverrideRecord } from '../types';
+import { getApiUrl } from '../lib/portalConfig';
 
 interface SchedulingConfigResponse {
   todayUk: string;
@@ -64,7 +65,7 @@ export function AvailabilityRulesPanel({
   const loadConfig = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/scheduling/config');
+      const res = await fetch(getApiUrl('/api/scheduling/config'));
       if (!res.ok) return;
       const data = (await res.json()) as SchedulingConfigResponse;
       setConfig(data);
@@ -93,7 +94,7 @@ export function AvailabilityRulesPanel({
     setSavingRules(true);
     setFeedback(null);
     try {
-      const res = await fetch('/api/scheduling/config', {
+      const res = await fetch(getApiUrl('/api/scheduling/config'), {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -129,7 +130,7 @@ export function AvailabilityRulesPanel({
     if (!staffToken || !newBlockedDate) return;
     setFeedback(null);
     try {
-      const res = await fetch('/api/diary/blocked-dates', {
+      const res = await fetch(getApiUrl('/api/diary/blocked-dates'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -153,7 +154,7 @@ export function AvailabilityRulesPanel({
   async function handleUnblockDate(date: string) {
     if (!staffToken) return;
     setFeedback(null);
-    const res = await fetch(`/api/diary/blocked-dates/${encodeURIComponent(date)}`, {
+    const res = await fetch(getApiUrl(`/api/diary/blocked-dates/${encodeURIComponent(date)}`), {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${staffToken}` },
     });
@@ -170,7 +171,7 @@ export function AvailabilityRulesPanel({
     setBusyOverride(true);
     setFeedback(null);
     try {
-      const res = await fetch('/api/diary/slot-overrides', {
+      const res = await fetch(getApiUrl('/api/diary/slot-overrides'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -209,7 +210,7 @@ export function AvailabilityRulesPanel({
 
   async function handleDeleteOverride(id: string) {
     if (!staffToken) return;
-    const res = await fetch(`/api/diary/slot-overrides/${encodeURIComponent(id)}`, {
+    const res = await fetch(getApiUrl(`/api/diary/slot-overrides/${encodeURIComponent(id)}`), {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${staffToken}` },
     });

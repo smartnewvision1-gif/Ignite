@@ -48,6 +48,7 @@ import { InstructorEnterpriseDashboard } from './InstructorEnterpriseDashboard';
 import { SmartSchedulingPanel } from './SmartSchedulingPanel';
 import { AvailabilityRulesPanel } from './AvailabilityRulesPanel';
 import { WorkspaceShell } from './WorkspaceShell';
+import { getApiUrl } from '../lib/portalConfig';
 
 export type AdminTab =
   | 'editor'
@@ -245,7 +246,7 @@ export function AdminSecurityCenter({
   const loadPaymentReminders = useCallback(async () => {
     if (!staffToken) return;
     try {
-      const res = await fetch('/api/admin/payment-reminders', {
+      const res = await fetch(getApiUrl('/api/admin/payment-reminders'), {
         headers: { Authorization: `Bearer ${staffToken}` },
       });
       if (!res.ok) return;
@@ -271,7 +272,7 @@ export function AdminSecurityCenter({
     setReminderBusy(true);
     setReminderFeedback(null);
     try {
-      const res = await fetch('/api/admin/payment-reminders/run', {
+      const res = await fetch(getApiUrl('/api/admin/payment-reminders/run'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -308,7 +309,7 @@ export function AdminSecurityCenter({
     setScanLoading(true);
     setScanError(null);
     try {
-      const res = await fetch('/api/admin/security-audit', {
+      const res = await fetch(getApiUrl('/api/admin/security-audit'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -488,7 +489,7 @@ export function AdminSecurityCenter({
     setGbpSyncBusy(true);
     setGbpSyncStatus(null);
     try {
-      const res = await fetch('/api/admin/google-reviews/sync', {
+      const res = await fetch(getApiUrl('/api/admin/google-reviews/sync'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -577,7 +578,7 @@ export function AdminSecurityCenter({
       return;
     }
     try {
-      const res = await fetch('/api/staff/change-pin', {
+      const res = await fetch(getApiUrl('/api/staff/change-pin'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
