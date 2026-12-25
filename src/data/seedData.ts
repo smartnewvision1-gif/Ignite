@@ -20,10 +20,10 @@ export const SINGLE_LESSON_PACKAGES: LessonPackage[] = [
     id: 'single1',
     group: 'single',
     name: '1-Hour Single Lesson',
-    subtitle: 'Standard 60-minute Coventry lesson',
+    subtitle: '£36/hr · Pay in full upfront',
     audience: 'Ideal for short assessment, parking brush-up & mock checks (CV1–CV6 pick-up)',
     hours: 1,
-    basePrice: 34,
+    basePrice: 36,
     highlights: [
       'Client centered coaching & 27-skill tracking',
       'Modern dual-control tuition vehicle',
@@ -34,10 +34,10 @@ export const SINGLE_LESSON_PACKAGES: LessonPackage[] = [
     id: 'single1_5',
     group: 'single',
     name: '1.5-Hour Single Lesson',
-    subtitle: '90-minute structured session',
+    subtitle: '£36/hr · 90-minute session',
     audience: 'Balanced route time covering Coventry roundabouts & junctions',
     hours: 1.5,
-    basePrice: 52,
+    basePrice: 54,
     highlights: [
       'Extra route time toward Exhall / Bayton Road',
       'Digital DVSA skill feedback after session',
@@ -48,12 +48,12 @@ export const SINGLE_LESSON_PACKAGES: LessonPackage[] = [
     id: 'single2',
     group: 'single',
     name: '2-Hour Single Lesson',
-    subtitle: '2 hrs lesson recommended',
+    subtitle: '£34/hr · Recommended',
     audience:
       'Covers Bedworth, Warwick University, Tile Hill, Eastern Green, Walsgrave & Willenhall routes thoroughly',
     hours: 2,
-    basePrice: 65,
-    savingsNote: 'Save £3 vs two 1-hour lessons · 2 hrs lesson recommended',
+    basePrice: 68,
+    savingsNote: 'Save £4 vs two 1-hour lessons · Recommended',
     featured: true,
     highlights: [
       '2 hrs lesson recommended for faster steady progress',
@@ -68,14 +68,14 @@ export const LESSON_PACKAGES: LessonPackage[] = [
     id: 'block5',
     group: 'block',
     name: '5-Hour Lesson Block',
-    subtitle: 'Best value per hour',
+    subtitle: '£34/hr · Paid in full upfront',
     audience: 'Ideal short starter or confidence refresher pack (paid in full)',
     hours: 5,
-    basePrice: 160,
-    savingsNote: 'Best value per hour',
+    basePrice: 170,
+    savingsNote: 'Save £2/hr vs 1-hour rate',
     promoEligible: true,
     highlights: [
-      '£32.00/hr rate · 5 hours prepaid upfront',
+      '£34/hr rate · 5 hours prepaid upfront',
       'Structured progression tracked across 27 DVSA skills',
       '14-day full refund guarantee on unused hours',
     ],
@@ -84,15 +84,15 @@ export const LESSON_PACKAGES: LessonPackage[] = [
     id: 'block10',
     group: 'block',
     name: '10-Hour Lesson Block',
-    subtitle: 'Most popular block',
+    subtitle: '£33/hr · Most popular',
     audience: 'Structured 10-hour Coventry & Exhall progression block (paid in full)',
     hours: 10,
-    basePrice: 310,
-    savingsNote: 'Save £3/hr vs single lessons',
+    basePrice: 330,
+    savingsNote: 'Save £3/hr vs 1-hour rate',
     promoEligible: true,
     featured: true,
     highlights: [
-      '£31.00/hr rate · Save £3/hr vs single lessons',
+      '£33/hr rate · Save £3/hr vs 1-hour rate',
       'Structured progression tracked across 27 DVSA skills',
       '14-day full refund guarantee on unused hours',
     ],
@@ -101,18 +101,26 @@ export const LESSON_PACKAGES: LessonPackage[] = [
     id: 'block20',
     group: 'block',
     name: '20-Hour Lesson Block',
-    subtitle: 'Comprehensive test-ready block',
+    subtitle: '£32/hr · Best value',
     audience: 'Full syllabus coverage from foundational controls to mock DL25 tests',
     hours: 20,
-    basePrice: 600,
-    savingsNote: 'Save £4/hr vs single lessons',
+    basePrice: 640,
+    savingsNote: 'Save £4/hr vs 1-hour rate',
     promoEligible: true,
     highlights: [
-      '£30.00/hr rate · Save £4/hr vs single lessons',
+      '£32/hr rate · Save £4/hr vs 1-hour rate',
       'Structured progression tracked across 27 DVSA skills',
       '14-day full refund guarantee on unused hours',
     ],
   },
+];
+
+export const MANUAL_LESSON_PACKAGES: LessonPackage[] = [
+  SINGLE_LESSON_PACKAGES[0], // 1 Hour: £36
+  SINGLE_LESSON_PACKAGES[2], // 2 Hours: £68
+  LESSON_PACKAGES[0],        // 5 Hours: £170
+  LESSON_PACKAGES[1],        // 10 Hours: £330
+  LESSON_PACKAGES[2],        // 20 Hours: £640
 ];
 
 export const HOT_OFFER_PACKAGES: LessonPackage[] = [
@@ -169,57 +177,85 @@ export const INTENSIVE_PACKAGES: LessonPackage[] = [
   {
     id: 'intensive10',
     group: 'intensive',
-    name: '10-Hour Intensive Course',
+    name: '10 Hours Intensive',
+    subtitle: 'Manual · 1-to-1',
     audience: 'Ideal for test-ready or nearly test-ready learners needing focused route polish',
     hours: 10,
-    basePrice: 440,
+    basePrice: 500,
     highlights: [
-      'Condensed over 3–5 days in Coventry',
+      '1-to-1 manual intensive over 3–5 days in Coventry',
       'Bayton Road / Warwick / Nuneaton mock tests',
-      '2 hrs lesson sessions scheduled cleanly',
+      'Practical test fee is not included',
     ],
   },
   {
     id: 'intensive20',
     group: 'intensive',
-    name: '20-Hour Intensive Course',
+    name: '20 Hours Intensive',
+    subtitle: 'Manual · 1-to-1',
     audience: 'For learners already driving junctions & roundabouts wanting a fast pass window',
     hours: 20,
-    basePrice: 840,
+    basePrice: 900,
     featured: true,
     highlights: [
-      'Delivered over 1–2 weeks from Coventry CV1–CV6',
+      '1-to-1 manual intensive over 1–2 weeks from Coventry CV1–CV6',
       'Full reversing manoeuvres & Form DL25 mock runs',
-      'High-frequency coaching with DVSA ADI',
+      'Practical test fee is not included',
     ],
   },
   {
     id: 'intensive30',
     group: 'intensive',
-    name: '30-Hour Intensive Course',
+    name: '30 Hours Intensive',
+    subtitle: 'Manual · 1-to-1',
     audience: 'For part-trained learners building fast confidence across dual carriageways & junctions',
     hours: 30,
-    basePrice: 1260,
+    basePrice: 1300,
     highlights: [
-      'Structured 2–3 week Coventry intensive',
+      '1-to-1 structured 2–3 week Coventry intensive',
       'All 27 DVSA Ready to Pass? skills mastered',
-      'Dual-control tuition vehicle throughout',
+      'Practical test fee is not included',
     ],
   },
   {
     id: 'intensive40',
     group: 'intensive',
-    name: '40-Hour Beginner Intensive',
+    name: '40 Hours Intensive',
+    subtitle: 'Manual · 1-to-1',
     audience: 'Complete beginner A-to-Z accelerated course from cockpit drill to test readiness',
     hours: 40,
-    basePrice: 1600,
+    basePrice: 1700,
     highlights: [
-      'Full 40-hour syllabus from first move-off to mocks',
+      '1-to-1 full 40-hour syllabus from first move-off to mocks',
       'Show Me / Tell Me & independent driving prep',
-      '14-day unused refund protection on advance fees',
+      'Practical test fee is not included',
     ],
   },
 ];
+
+export const DEFAULT_PRICING_OVERRIDES: Partial<Record<LessonPackage['id'], number>> = {
+  single1: 36,
+  single1_5: 54,
+  single2: 68,
+  block5: 170,
+  block10: 330,
+  block20: 640,
+  intensive10: 500,
+  intensive20: 900,
+  intensive30: 1300,
+  intensive40: 1700,
+};
+
+export function getPackagePrice(
+  pkg: Pick<LessonPackage, 'id' | 'basePrice'>,
+  settings?: Pick<SiteSettings, 'pricingOverrides'>
+): number {
+  const override = settings?.pricingOverrides?.[pkg.id];
+  if (typeof override === 'number' && Number.isFinite(override) && override > 0) {
+    return override;
+  }
+  return pkg.basePrice;
+}
 
 export const TEST_DAY_HIRE_PACKAGES: LessonPackage[] = [
   {
@@ -312,7 +348,7 @@ export const INITIAL_SITE_SETTINGS: SiteSettings = {
     webhookUrl: '',
   },
   announcementText:
-    'Coventry CV1–CV6 pick-up only · 2 hrs lesson recommended (£65.00) · Best value per hour on 5, 10 & 20-hour blocks.',
+    'Coventry CV1–CV6 pick-up only · 2 hrs manual lesson recommended (£68) · Save on 5, 10 & 20-hour blocks.',
   showAnnouncementBanner: true,
   studentDiscountEnabled: false,
   promoDealsEnabled: true,
@@ -339,7 +375,7 @@ export const INITIAL_SITE_SETTINGS: SiteSettings = {
   maintenanceMode: false,
   maintenanceMessage:
     "We're currently updating our website and booking subdomains to bring you an even smoother experience. Driving lessons in Coventry, Warwick, Nuneaton & Bedworth continue as normal.",
-  defaultHourlyRate: 34,
+  defaultHourlyRate: 36,
   mockTestIntervalDays: 14,
   canonicalUrl: 'https://www.ignitedrivingacademy.com',
   seoTitle: 'Driving Lessons Coventry | Ignite Driving Academy',
@@ -349,6 +385,15 @@ export const INITIAL_SITE_SETTINGS: SiteSettings = {
   ogDescription:
     'Professional driving lessons in Coventry (CV1–CV6) with a DVSA-approved ADI. Manual tuition, intensive courses & 14-day refund. Call 0786 66 77 66 7.',
   gaMeasurementId: '',
+  businessEmail: 'ignitedrivingacademyy@gmail.com',
+  bankTransferEnabled: true,
+  autoSendBankDetailsOnConfirm: true,
+  bankName: '',
+  bankAccountName: '',
+  bankSortCode: '',
+  bankAccountNumber: '',
+  bankReferenceHint: 'Please use your full name as the payment reference so we can match your payment to your booking.',
+  pricingOverrides: DEFAULT_PRICING_OVERRIDES,
 };
 
 export const INITIAL_INSTRUCTORS: Instructor[] = [
@@ -356,7 +401,7 @@ export const INITIAL_INSTRUCTORS: Instructor[] = [
     id: 'inst-1',
     name: 'Mohammed Farukh Khan',
     adiBadge: 'ADI #881402',
-    grade: 'Top Experienced Approved Driving Instructor',
+    grade: 'DVSA Approved ADI · Registered Pass Plus Instructor · NSPCC Safeguarding Certified',
     zones:
       'CV1, CV2, CV3, CV4, CV5, CV6 · Bedworth, Warwick University, Tile Hill, Eastern Green, Walsgrave, Willenhall',
     transmission: 'Manual & Intensive',
@@ -367,7 +412,7 @@ export const INITIAL_INSTRUCTORS: Instructor[] = [
     passRate: 94,
     rating: 5,
     payrollStatus: 'Paid',
-    email: 'mfkhan2019@gmail.com',
+    email: 'ignitedrivingacademyy@gmail.com',
     phone: '0786 66 77 66 7',
     status: 'Active',
     franchiseModel: 'Independent',

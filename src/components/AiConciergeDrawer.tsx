@@ -15,6 +15,7 @@ import {
 import type { SiteSettings } from '../types';
 import { sanitizeInput } from '../lib/sanitize';
 import { getApiUrl } from '../lib/portalConfig';
+import { matchClientFaqFallback, safeReadJsonResponse } from '../lib/safeJson';
 
 interface ChatMessage {
   id: string;
@@ -167,8 +168,14 @@ export function AiConciergeDrawer({
           style: 'Warm, calm, reassuring British English driving academy receptionist',
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Voice playback unavailable.');
+      const { data, parseError } = await safeReadJsonResponse<{
+        error?: string;
+        audioBase64?: string;
+        mimeType?: string;
+      }>(res);
+      if (!res.ok || parseError || !data?.audioBase64) {
+        throw new Error(data?.error || 'Voice playback unavailable right now.');
+      }
       const binary = atob(data.audioBase64 as string);
       const bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
@@ -285,34 +292,84 @@ export function AiConciergeDrawer({
           processFrames(frames);
         }
 
-        if (streamError && !fullReply.trim()) {
+        const finalReply = fullReply.trim();
+        if (finalReply) {
+          if (voiceMode !== 'off') {
+            void speakReply(finalReply);
+          }
+          return;
+        }
+        const faqFallback = matchClientFaqFallback(settings, text);
+        if (faqFallback) {
+          setMessages((prev) => [
+            ...prev,
+            { id: assistantMsgId, role: 'assistant', text: faqFallback },
+          ]);
+          if (voiceMode !== 'off') {
+            void speakReply(faqFallback);
+          }
+          return;
+        }
+        if (streamError) {
           throw new Error(streamError);
         }
-        const finalReply = fullReply.trim();
-        if (!finalReply) {
-          throw new Error('Could not retrieve reply from Alisha.');
-        }
+        throw new Error(`Alisha couldn't reach the live server right now. Please try again or call/WhatsApp ${settings.phoneNumber}.`);
+      }
+
+      const { data, parseError } = await safeReadJsonResponse<{
+        reply?: string;
+        error?: string;
+      }>(res);
+      const reply = String(data?.reply || '').trim();
+      if (res.ok && !parseError && reply) {
+        setMessages((prev) => [
+          ...prev,
+          { id: assistantMsgId, role: 'assistant', text: reply },
+        ]);
         if (voiceMode !== 'off') {
-          void speakReply(finalReply);
+          void speakReply(reply);
         }
         return;
       }
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not retrieve reply from Alisha.');
-      const reply = String(data.reply || '').trim();
-      setMessages((prev) => [
-        ...prev,
-        { id: assistantMsgId, role: 'assistant', text: reply },
-      ]);
-      if (voiceMode !== 'off' && reply) {
-        void speakReply(reply);
+      // Safe fallback for verified Ignite FAQ questions if proxy/host returns empty or non-JSON body
+      const faqFallback = matchClientFaqFallback(settings, text);
+      if (faqFallback) {
+        setMessages((prev) => [
+          ...prev,
+          { id: assistantMsgId, role: 'assistant', text: faqFallback },
+        ]);
+        if (voiceMode !== 'off') {
+          void speakReply(faqFallback);
+        }
+        return;
       }
+
+      throw new Error(
+        data?.error ||
+          `Alisha couldn't complete that reply right now. Please try again or call/WhatsApp ${settings.phoneNumber}.`
+      );
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
       }
-      setError(err instanceof Error ? err.message : 'Unable to reach Alisha right now.');
+      const faqFallback = matchClientFaqFallback(settings, text);
+      if (faqFallback) {
+        setMessages((prev) => [
+          ...prev,
+          { id: assistantMsgId, role: 'assistant', text: faqFallback },
+        ]);
+        if (voiceMode !== 'off') {
+          void speakReply(faqFallback);
+        }
+        return;
+      }
+      const msg = err instanceof Error ? err.message : '';
+      const friendly =
+        !msg || /json|unexpected end|failed to fetch|network/i.test(msg)
+          ? `Alisha couldn't connect right now. Please try again or call/WhatsApp ${settings.phoneNumber}.`
+          : msg;
+      setError(friendly);
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;
@@ -399,36 +456,38 @@ export function AiConciergeDrawer({
           <div className="flex-1" onClick={onClose} />
           <div className="w-full max-w-md bg-white h-[100dvh] max-h-[100dvh] flex flex-col border-l border-slate-200 shadow-2xl overflow-hidden">
             {/* Header */}
-            <div className="shrink-0 flex items-center justify-between px-4 sm:px-5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3 bg-[#0A1B4D] text-white border-b border-[#F2C144]/35">
-              <div>
-                <h2 className="text-base font-bold text-white flex items-center gap-2">
+            <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 sm:px-5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3 bg-[#0A1B4D] text-white border-b border-[#F2C144]/35">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-white flex items-center gap-2 whitespace-nowrap">
                   <span>Alisha</span>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-[#F2C144]/20 text-[#FAE392] border border-[#F2C144]/35">
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#F2C144]/20 text-[#FAE392] border border-[#F2C144]/35 whitespace-nowrap shrink-0">
                     Chat &amp; Voice
                   </span>
                 </h2>
-                <p className="text-[13px] text-slate-200 mt-0.5">
+                <p className="text-xs text-slate-200 mt-0.5 leading-snug">
                   Coventry CV1–CV6 · Prices · DVSA Test Help
                 </p>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={cycleVoiceMode}
                   title="Toggle spoken replies (Off / Free Browser Voice / Gemini Voice)"
                   aria-label="Toggle voice replies"
-                  className={`px-2.5 h-9 inline-flex items-center gap-1 rounded-lg text-xs font-semibold border transition-colors ${
+                  className={`px-2 h-9 inline-flex items-center gap-1 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
                     voiceMode === 'off'
                       ? 'text-slate-200 border-white/20 hover:bg-white/10'
                       : 'text-[#061133] bg-[#F2C144] border-[#F2C144]'
                   }`}
                 >
                   {voiceMode === 'off' ? (
-                    <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+                    <VolumeX className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   ) : (
-                    <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Volume2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   )}
-                  {voiceMode === 'off' ? 'Muted' : voiceMode === 'browser' ? 'Free Voice' : 'Gemini Voice'}
+                  <span className="whitespace-nowrap">
+                    {voiceMode === 'off' ? 'Muted' : voiceMode === 'browser' ? 'Voice' : 'AI Voice'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -455,22 +514,22 @@ export function AiConciergeDrawer({
             </div>
 
             {/* Quick contact bar */}
-            <div className="shrink-0 px-3 sm:px-4 py-1.5 bg-[#F7F8FB] border-b border-slate-200 flex items-center gap-2">
+            <div className="shrink-0 px-3 sm:px-4 py-2 bg-[#F7F8FB] border-b border-slate-200 grid grid-cols-2 gap-2">
               <a
                 href={phoneHref}
-                className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#0A1B4D] bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+                className="min-h-[38px] px-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#0A1B4D] bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
               >
-                <Phone className="w-3.5 h-3.5 text-[#1B43B8]" aria-hidden="true" />
-                Call {settings.phoneNumber}
+                <Phone className="w-3.5 h-3.5 text-[#1B43B8] shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">Call {settings.phoneNumber}</span>
               </a>
               <a
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
+                className="min-h-[38px] px-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap"
               >
-                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                WhatsApp
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>WhatsApp</span>
               </a>
             </div>
 
@@ -578,7 +637,7 @@ export function AiConciergeDrawer({
                 e.preventDefault();
                 sendMessage(draft);
               }}
-              className="shrink-0 px-3 sm:px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 flex items-center gap-2 bg-white"
+              className="shrink-0 px-3 sm:px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 flex items-center gap-2 bg-white w-full overflow-hidden"
             >
               <button
                 type="button"
@@ -586,7 +645,7 @@ export function AiConciergeDrawer({
                 disabled={!speechSupported || loading}
                 title={listening ? 'Stop listening' : 'Speak to Alisha'}
                 aria-label={listening ? 'Stop microphone' : 'Speak to Alisha'}
-                className={`w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border transition-colors disabled:opacity-40 ${
+                className={`w-11 h-11 min-w-[44px] min-h-[44px] shrink-0 flex items-center justify-center rounded-lg border transition-colors disabled:opacity-40 ${
                   listening
                     ? 'bg-red-600 text-white border-red-600'
                     : 'bg-[#F7F8FB] text-[#0A1B4D] border-slate-300 hover:bg-slate-100'
@@ -602,15 +661,15 @@ export function AiConciergeDrawer({
                 type="text"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Type or tap mic to ask Alisha…"
+                placeholder="Ask Alisha…"
                 aria-label="Message Alisha AI Assistant"
-                className="flex-1 min-h-[44px] px-3.5 py-2.5 text-base bg-[#F7F8FB] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B43B8]/30 focus:border-[#1B43B8]"
+                className="flex-1 min-w-0 min-h-[44px] px-3 py-2.5 text-base bg-[#F7F8FB] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B43B8]/30 focus:border-[#1B43B8]"
               />
               <button
                 type="submit"
                 disabled={loading || !draft.trim()}
                 aria-label="Send message"
-                className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-50 text-white rounded-lg transition-colors"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] shrink-0 flex items-center justify-center bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-50 text-white rounded-lg transition-colors"
               >
                 <Send className="w-4 h-4" aria-hidden="true" />
               </button>

@@ -24,30 +24,50 @@ afterEach(() => {
 });
 
 describe('CustomerBookingPortal UI & availability finder', () => {
-  it('loads open Europe/London availability slots and triggers checkout with selected duration', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        date: '2026-12-20',
-        timezone: 'Europe/London',
-        slots: [
-          {
-            instructorId: 'inst-1',
-            instructorName: 'Mohammed Farukh Khan',
-            vehicle: 'BMW 320d M Sport (Manual)',
-            date: '2026-12-20',
-            time: '10:00',
-            durationHours: 2,
-            timezone: 'Europe/London',
-          },
-        ],
-      }),
-    } as Response);
+  it('loads open Europe/London availability slots and opens bank transfer payment confirmation modal when clicking Book Slot', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/checkout')) {
+        return {
+          ok: true,
+          json: async () => ({
+            bookingId: 'IGN-TEST-101',
+            totalAmount: 68,
+            status: 'pending',
+          }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          date: '2026-12-20',
+          timezone: 'Europe/London',
+          slots: [
+            {
+              instructorId: 'inst-1',
+              instructorName: 'Mohammed Farukh Khan',
+              vehicle: 'BMW 320d M Sport (Manual)',
+              date: '2026-12-20',
+              time: '10:00',
+              durationHours: 2,
+              timezone: 'Europe/London',
+            },
+          ],
+        }),
+      } as Response;
+    });
 
     const onOpenCheckout = vi.fn();
     render(
       <CustomerBookingPortal
-        settings={INITIAL_SITE_SETTINGS}
+        settings={{
+          ...INITIAL_SITE_SETTINGS,
+          bankTransferEnabled: true,
+          bankAccountName: 'Ignite Driving Academy',
+          bankSortCode: '12-34-56',
+          bankAccountNumber: '12345678',
+          bankReferenceHint: 'Please use your full name as the payment reference so we can match your payment to your booking.',
+        }}
         onNavigatePublic={vi.fn()}
         onOpenCheckout={onOpenCheckout}
         onOpenLegalDoc={vi.fn()}
@@ -60,13 +80,31 @@ describe('CustomerBookingPortal UI & availability finder', () => {
     expect(fetchSpy).toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: /Book Slot/i }));
-    expect(onOpenCheckout).toHaveBeenCalledWith(
-      expect.objectContaining({
-        packageId: 'single2',
-        postcode: 'CV1 2GT',
-        transmission: 'Manual',
-      })
-    );
+
+    // Does NOT bypass payment step
+    expect(onOpenCheckout).not.toHaveBeenCalled();
+
+    // Opens booking & payment confirmation modal without exposing raw sort code or account number
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText(/Confirm Slot & Payment Details/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Pay by Bank Transfer \(No Fee\)/i).length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByText(/Bank transfer details are sent securely on WhatsApp or email once your lesson slot is confirmed/i).length
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/12-34-56/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/12345678/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Split into 2/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/50% deposit/i)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Full name/i), { target: { value: 'Alex Learner' } });
+    fireEvent.change(screen.getByLabelText(/Email address/i), { target: { value: 'alex@example.com' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Booking Request/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Booking submitted — pending payment verification/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Reference IGN-TEST-101/i)).toBeInTheDocument();
   });
 
   it('rejects non-Coventry Warwick CV34 registration postcode client-side before sending', async () => {
@@ -304,7 +342,7 @@ describe('CustomerBookingPortal UI & availability finder', () => {
     expect(screen.getByRole('button', { name: /^Hide$/i })).toBeInTheDocument();
   });
 
-  it('displays exact lesson & block pricing (£34/£52/£65 & £160.00/£310.00/£600.00), removes 10% offer from standard prices, and toggles Promotional Offer via Website Editor', () => {
+  it('displays exact Manual Lessons (£36/£68/£170/£330/£640) and Intensive Courses (£500/£900/£1,300/£1,700) tabs with no fees and test fee note, and toggles Promotional Offer via Website Editor', () => {
     const baseProps = {
       instructors: INITIAL_INSTRUCTORS,
       reviews: [],
@@ -326,15 +364,27 @@ describe('CustomerBookingPortal UI & availability finder', () => {
 
     const { rerender } = render(<PublicWebsite settings={INITIAL_SITE_SETTINGS} {...baseProps} />);
 
-    expect(screen.getAllByText('£34').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('£52').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('£65').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('£160.00').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('£310.00').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('£600.00').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/Best value per hour/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/Save £3\/hr vs single lessons/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/Save £4\/hr vs single lessons/i).length).toBeGreaterThanOrEqual(1);
+    // Manual Lessons tab is active by default with exact prices and hourly rates
+    expect(screen.getAllByRole('tab', { name: /Manual Lessons/i })[0]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByText('£36').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£68').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£170').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£330').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£640').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/£36\/hr/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/£34\/hr/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/£33\/hr/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/£32\/hr/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/before fees/i)).not.toBeInTheDocument();
+
+    // Switch to Intensive Courses tab and verify exact prices + test fee note
+    fireEvent.click(screen.getAllByRole('tab', { name: /Intensive Courses/i })[0]);
+    expect(screen.getAllByText('£500').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£900').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£1,300').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('£1,700').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Practical test fee is not included\./i).length).toBeGreaterThanOrEqual(1);
+
     // 10% offer is hidden from standard lesson prices while studentDiscountEnabled is false
     expect(screen.queryByText(/10% off block bookings/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Promotional Offer/i)).not.toBeInTheDocument();

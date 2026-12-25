@@ -30,6 +30,7 @@ import {
 
 interface EnterpriseGovPanelProps {
   staffToken: string | null;
+  onAuthExpired?: () => void;
   settings: SiteSettings;
   instructors: Instructor[];
   onAppliedSettings: (settings: SiteSettings) => void;
@@ -39,6 +40,7 @@ const PORTAL_KEYS: PortalTarget[] = ['www', 'book', 'staff', 'diary', 'operation
 
 export function EnterpriseGovPanel({
   staffToken,
+  onAuthExpired,
   settings,
   instructors,
   onAppliedSettings,
@@ -87,6 +89,10 @@ export function EnterpriseGovPanel({
         fetch(getApiUrl('/api/admin/backups'), { headers }),
       ]);
 
+      if ([meRes, cmsRes, usersRes, refundsRes, backupsRes].some((r) => r.status === 401)) {
+        onAuthExpired?.();
+        return;
+      }
       if (meRes.ok) {
         const me = (await meRes.json()) as { ownerBootstrapRequired?: boolean };
         setOwnerBootstrapRequired(Boolean(me.ownerBootstrapRequired));
@@ -115,7 +121,7 @@ export function EnterpriseGovPanel({
     } catch {
       setPanelError('Could not load enterprise governance status from server.');
     }
-  }, [staffToken]);
+  }, [staffToken, onAuthExpired]);
 
   useEffect(() => {
     void loadGovernanceState();
@@ -132,6 +138,14 @@ export function EnterpriseGovPanel({
       },
       body: JSON.stringify({ draft: settings }),
     });
+    if (res.status === 401) {
+      onAuthExpired?.();
+      return;
+    }
+    if (res.status === 404) {
+      setCmsStatus('CMS draft staging is only available on the local Node server.');
+      return;
+    }
     if (res.ok) {
       setCmsStatus('Saved settings to CMS Draft without modifying the live public site.');
       await loadGovernanceState();
@@ -150,7 +164,15 @@ export function EnterpriseGovPanel({
       },
       body: JSON.stringify({ note: publishNote, draft: settings }),
     });
-    const data = await res.json();
+    if (res.status === 401) {
+      onAuthExpired?.();
+      return;
+    }
+    if (res.status === 404) {
+      setCmsStatus('CMS publish versioning is only available on the local Node server.');
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
       if (data.published) onAppliedSettings(data.published as SiteSettings);
       setCmsStatus(`Published live as CMS v${data.version}.`);
@@ -266,7 +288,11 @@ export function EnterpriseGovPanel({
         instructorId: newUserRole === 'instructor' ? newUserInstructorId : null,
       }),
     });
-    const data = await res.json();
+    if (res.status === 401) {
+      onAuthExpired?.();
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       setAuthFeedback(data.error || 'Could not create user.');
       return;

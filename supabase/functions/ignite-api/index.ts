@@ -20,6 +20,7 @@ const MAX_ATTEMPTS = 5;
 const PBKDF2_ITERATIONS = 150_000;
 const SAFETY_ALLOWANCE_MINUTES = 5;
 const PIN_REGEX = /^\d{4,8}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CV_POSTCODE_REGEX = /^CV[1-6]\s*\d[A-Z]{2}$/i;
 const SUGGESTED_TRAFFIC_MSG =
   'Hi, your instructor is running slightly behind due to Coventry traffic. Thank you for your patience — we will update you as soon as they are nearby.';
@@ -40,16 +41,16 @@ const ALLOWED_COLLECTIONS = new Set([
 ]);
 
 const PACKAGE_PRICES: Record<string, { label: string; hours: number; basePricePence: number; promoEligible: boolean }> = {
-  single1: { label: '1-Hour Single Lesson', hours: 1, basePricePence: 3400, promoEligible: false },
-  single1_5: { label: '1.5-Hour Single Lesson', hours: 1.5, basePricePence: 5100, promoEligible: false },
-  single2: { label: '2-Hour Single Lesson', hours: 2, basePricePence: 6500, promoEligible: false },
-  block5: { label: '5-Hour Lesson Block', hours: 5, basePricePence: 16000, promoEligible: true },
-  block10: { label: '10-Hour Lesson Block', hours: 10, basePricePence: 31000, promoEligible: true },
-  block20: { label: '20-Hour Lesson Block', hours: 20, basePricePence: 60000, promoEligible: true },
-  intensive10: { label: '10-Hour Intensive Course', hours: 10, basePricePence: 44000, promoEligible: false },
-  intensive20: { label: '20-Hour Intensive Course', hours: 20, basePricePence: 84000, promoEligible: false },
-  intensive30: { label: '30-Hour Intensive Course', hours: 30, basePricePence: 126000, promoEligible: false },
-  intensive40: { label: '40-Hour Intensive Course', hours: 40, basePricePence: 160000, promoEligible: false },
+  single1: { label: '1-Hour Single Lesson', hours: 1, basePricePence: 3600, promoEligible: false },
+  single1_5: { label: '1.5-Hour Single Lesson', hours: 1.5, basePricePence: 5400, promoEligible: false },
+  single2: { label: '2-Hour Single Lesson', hours: 2, basePricePence: 6800, promoEligible: false },
+  block5: { label: '5-Hour Lesson Block', hours: 5, basePricePence: 17000, promoEligible: true },
+  block10: { label: '10-Hour Lesson Block', hours: 10, basePricePence: 33000, promoEligible: true },
+  block20: { label: '20-Hour Lesson Block', hours: 20, basePricePence: 64000, promoEligible: true },
+  intensive10: { label: '10 Hours Intensive', hours: 10, basePricePence: 50000, promoEligible: false },
+  intensive20: { label: '20 Hours Intensive', hours: 20, basePricePence: 90000, promoEligible: false },
+  intensive30: { label: '30 Hours Intensive', hours: 30, basePricePence: 130000, promoEligible: false },
+  intensive40: { label: '40 Hours Intensive', hours: 40, basePricePence: 170000, promoEligible: false },
   offer_taster: { label: 'Taster Session (1.5 Hours)', hours: 1.5, basePricePence: 4500, promoEligible: false },
   offer_beginner: { label: 'Beginner Package (3.5 Hours)', hours: 3.5, basePricePence: 9000, promoEligible: false },
   offer_bank_holiday: { label: 'Bank Holiday Deal (10 Hours)', hours: 10, basePricePence: 30000, promoEligible: false },
@@ -75,7 +76,6 @@ const DEFAULT_SCHEDULING = {
   updatedAt: new Date().toISOString(),
 };
 
-// Approximate Coventry sector-to-sector driving minutes (CV1–CV6)
 const CV_TRAVEL_MATRIX: Record<string, Record<string, number>> = {
   CV1: { CV1: 6, CV2: 10, CV3: 11, CV4: 12, CV5: 10, CV6: 11 },
   CV2: { CV1: 10, CV2: 7, CV3: 12, CV4: 17, CV5: 14, CV6: 11 },
@@ -84,6 +84,29 @@ const CV_TRAVEL_MATRIX: Record<string, Record<string, number>> = {
   CV5: { CV1: 10, CV2: 14, CV3: 15, CV4: 12, CV5: 7, CV6: 11 },
   CV6: { CV1: 11, CV2: 11, CV3: 16, CV4: 16, CV5: 11, CV6: 8 },
 };
+
+type UserRole = 'owner' | 'admin' | 'instructor' | 'customer';
+
+interface AuthUser {
+  id: string;
+  email: string;
+  fullName: string;
+  phone?: string;
+  postcode?: string;
+  role: UserRole;
+  instructorId?: string | null;
+  mfaEnabled: boolean;
+  mfaVerified: boolean;
+}
+
+interface ResolvedAuth {
+  kind: 'staff_pin' | 'user';
+  user: AuthUser;
+}
+
+function cleanStr(val: unknown, maxLen: number): string {
+  return typeof val === 'string' ? val.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen) : '';
+}
 
 function cvDistrict(postcode: string): string {
   const m = String(postcode || '').toUpperCase().match(/\b(CV[1-6])\b/);
@@ -184,8 +207,8 @@ async function sha256Hex(value: string): Promise<string> {
   return toHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
 }
 
-async function pbkdf2Hex(pin: string, saltHex: string, iterations = PBKDF2_ITERATIONS): Promise<string> {
-  const keyMat = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+async function pbkdf2Hex(secret: string, saltHex: string, iterations = PBKDF2_ITERATIONS): Promise<string> {
+  const keyMat = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits(
     { name: 'PBKDF2', salt: fromHex(saltHex), iterations, hash: 'SHA-256' },
     keyMat,
@@ -194,11 +217,11 @@ async function pbkdf2Hex(pin: string, saltHex: string, iterations = PBKDF2_ITERA
   return toHex(bits);
 }
 
-async function hashPin(pin: string): Promise<{ salt: string; hashHex: string; iterations: number }> {
+async function hashSecret(secret: string): Promise<{ salt: string; hashHex: string; iterations: number }> {
   const saltBytes = new Uint8Array(16);
   crypto.getRandomValues(saltBytes);
   const salt = toHex(saltBytes);
-  return { salt, hashHex: await pbkdf2Hex(pin, salt, PBKDF2_ITERATIONS), iterations: PBKDF2_ITERATIONS };
+  return { salt, hashHex: await pbkdf2Hex(secret, salt, PBKDF2_ITERATIONS), iterations: PBKDF2_ITERATIONS };
 }
 
 function getTodayUkDate(): string {
@@ -222,6 +245,20 @@ function normalizePath(url: URL): string {
   return p;
 }
 
+function mapUserRow(row: Record<string, unknown>): AuthUser {
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    fullName: String(row.full_name || ''),
+    phone: row.phone ? String(row.phone) : undefined,
+    postcode: row.postcode ? String(row.postcode) : undefined,
+    role: String(row.role) as UserRole,
+    instructorId: row.instructor_id ? String(row.instructor_id) : null,
+    mfaEnabled: false,
+    mfaVerified: true,
+  };
+}
+
 async function appendAudit(action: string, actor: string, ref: string): Promise<void> {
   await adminDb.from('portal_audit_log').insert({ action, actor, ref: ref.slice(0, 200) });
 }
@@ -238,21 +275,21 @@ async function verifyActivePin(pin: string): Promise<boolean> {
   return timingSafeEqualStr(await pbkdf2Hex(pin, stored.salt, stored.iterations || PBKDF2_ITERATIONS), stored.hash_hex);
 }
 
-async function getLockoutSeconds(ip: string): Promise<number> {
-  const { data } = await adminDb.from('login_failures').select('locked_until').eq('ip', ip).maybeSingle();
+async function getLockoutSeconds(key: string): Promise<number> {
+  const { data } = await adminDb.from('login_failures').select('locked_until').eq('ip', key).maybeSingle();
   if (!data) return 0;
   const rem = Number(data.locked_until) - Date.now();
   return rem > 0 ? Math.ceil(rem / 1000) : 0;
 }
 
-async function recordFailure(ip: string): Promise<{ attemptsLeft: number; lockedSeconds: number }> {
-  const { data } = await adminDb.from('login_failures').select('count').eq('ip', ip).maybeSingle();
+async function recordFailure(key: string): Promise<{ attemptsLeft: number; lockedSeconds: number }> {
+  const { data } = await adminDb.from('login_failures').select('count').eq('ip', key).maybeSingle();
   const nextCount = (Number(data?.count) || 0) + 1;
   if (nextCount >= MAX_ATTEMPTS) {
-    await adminDb.from('login_failures').upsert({ ip, count: 0, locked_until: Date.now() + LOCKOUT_MS, updated_at: new Date().toISOString() });
+    await adminDb.from('login_failures').upsert({ ip: key, count: 0, locked_until: Date.now() + LOCKOUT_MS, updated_at: new Date().toISOString() });
     return { attemptsLeft: 0, lockedSeconds: Math.ceil(LOCKOUT_MS / 1000) };
   }
-  await adminDb.from('login_failures').upsert({ ip, count: nextCount, locked_until: 0, updated_at: new Date().toISOString() });
+  await adminDb.from('login_failures').upsert({ ip: key, count: nextCount, locked_until: 0, updated_at: new Date().toISOString() });
   return { attemptsLeft: MAX_ATTEMPTS - nextCount, lockedSeconds: 0 };
 }
 
@@ -266,7 +303,17 @@ async function issueSession(): Promise<{ token: string; expiresAt: number }> {
   return { token, expiresAt };
 }
 
-async function isValidSession(req: Request): Promise<boolean> {
+async function issueUserSession(userId: string): Promise<{ token: string; expiresAt: number }> {
+  const rawBytes = new Uint8Array(32);
+  crypto.getRandomValues(rawBytes);
+  const token = toHex(rawBytes);
+  const expiresAt = Date.now() + SESSION_TTL_MS;
+  await adminDb.from('portal_user_sessions').delete().lt('expires_at', Date.now());
+  await adminDb.from('portal_user_sessions').insert({ token_hash: await sha256Hex(token), user_id: userId, expires_at: expiresAt });
+  return { token, expiresAt };
+}
+
+async function isValidStaffPinSession(req: Request): Promise<boolean> {
   const token = extractBearer(req);
   if (!token) return false;
   const tokenHash = await sha256Hex(token);
@@ -277,6 +324,58 @@ async function isValidSession(req: Request): Promise<boolean> {
     return false;
   }
   return true;
+}
+
+async function resolveAuth(req: Request): Promise<ResolvedAuth | null> {
+  const token = extractBearer(req);
+  if (!token) return null;
+  const tokenHash = await sha256Hex(token);
+
+  const { data: staffRow } = await adminDb.from('staff_sessions').select('expires_at').eq('token_hash', tokenHash).maybeSingle();
+  if (staffRow) {
+    if (Number(staffRow.expires_at) <= Date.now()) {
+      await adminDb.from('staff_sessions').delete().eq('token_hash', tokenHash);
+      return null;
+    }
+    return {
+      kind: 'staff_pin',
+      user: {
+        id: 'owner-pin',
+        email: 'owner@ignitedrivingacademy.com',
+        fullName: 'Owner (Staff PIN)',
+        role: 'owner',
+        instructorId: null,
+        mfaEnabled: false,
+        mfaVerified: true,
+      },
+    };
+  }
+
+  const { data: userSess } = await adminDb.from('portal_user_sessions').select('user_id, expires_at').eq('token_hash', tokenHash).maybeSingle();
+  if (!userSess) return null;
+  if (Number(userSess.expires_at) <= Date.now()) {
+    await adminDb.from('portal_user_sessions').delete().eq('token_hash', tokenHash);
+    return null;
+  }
+  const { data: userRow } = await adminDb
+    .from('portal_users')
+    .select('id, email, full_name, phone, postcode, role, instructor_id, active')
+    .eq('id', userSess.user_id)
+    .maybeSingle();
+  if (!userRow || userRow.active === false) return null;
+  return { kind: 'user', user: mapUserRow(userRow as Record<string, unknown>) };
+}
+
+async function requireRoles(req: Request, allowed: UserRole[]): Promise<ResolvedAuth | null> {
+  const auth = await resolveAuth(req);
+  if (!auth) return null;
+  if (!allowed.includes(auth.user.role)) return null;
+  return auth;
+}
+
+async function countOwnerUsers(): Promise<number> {
+  const { count } = await adminDb.from('portal_users').select('id', { count: 'exact', head: true }).eq('role', 'owner');
+  return count ?? 0;
 }
 
 async function getFlagBool(key: string, fallback = false): Promise<boolean> {
@@ -319,6 +418,8 @@ function mapBookingRow(row: Record<string, unknown>) {
     studentVerified: Boolean(row.student_verified),
     amountPence: Number(row.amount_pence) || 0,
     discountPence: Number(row.discount_pence) || 0,
+    ...(row.subtotal_pence != null ? { subtotalPence: Number(row.subtotal_pence) } : {}),
+    ...(row.card_fee_pence != null ? { cardFeePence: Number(row.card_fee_pence) } : {}),
     status: row.status,
     paymentMethod: row.payment_method,
     stripeSession: row.stripe_session || '',
@@ -346,18 +447,31 @@ function buildSchedulingResponse(raw: unknown) {
   };
 }
 
+function sanitizePublicSettings(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Record<string, unknown>;
+  // Never expose raw sort code or account number on public unauthenticated endpoints.
+  return {
+    ...s,
+    bankName: '',
+    bankSortCode: '',
+    bankAccountNumber: '',
+    ...(s.bankTransferEnabled === false ? { bankAccountName: '' } : {}),
+  };
+}
+
 function instantConciergeReply(message: string): string {
   const q = message.toLowerCase();
   if (/price|cost|how much|rate|block|hour|single/.test(q)) {
-    return 'Our Coventry lesson prices are:\n• 1-Hour Lesson: £34\n• 1.5-Hour Lesson: £52\n• 2-Hour Lesson: £65\n• 5-Hour Block: £160.00\n• 10-Hour Block: £310.00\n• 20-Hour Block: £600.00\n\nPick-up covers Coventry CV1–CV6 only.';
+    return 'Our Coventry Manual Driving Lesson prices are:\n• 1 Hour: £36 (£36/hr)\n• 2 Hours: £68 (£34/hr)\n• 5 Hours: £170 (£34/hr)\n• 10 Hours: £330 (£33/hr)\n• 20 Hours: £640 (£32/hr)\n\nIntensive Courses (Manual 1-to-1):\n• 10 Hours: £500\n• 20 Hours: £900\n• 30 Hours: £1,300\n• 40 Hours: £1,700\nPractical test fee is not included. Pick-up covers Coventry CV1–CV6 only.';
   }
   if (/cancel|refund|14.?day|deposit|split|intensive/.test(q)) {
-    return 'Intensive courses split 50/50 (50% deposit to book, 50% balance before starting). You have a 14-day cancellation right, with any used lessons charged proportionately.';
+    return 'All lessons, blocks, and intensive courses are paid in full upfront (no instalments or partial deposits). Practical test fee is not included for intensive courses. You have a 14-day cancellation right on unused hours, with any used lessons charged proportionately.';
   }
   if (/area|postcode|cover|cv|pickup|pick-up/.test(q)) {
     return 'We provide door-to-door pick-up across Coventry CV1–CV6 only. Standard bookings run 09:00–19:00 with a rolling 7-day advance booking window.';
   }
-  return 'Hi! I’m Alisha at Ignite Driving Academy Coventry. We teach CV1–CV6 (£34/1h, £52/1.5h, £65/2h; blocks £160/£310/£600). Call or WhatsApp 0786 66 77 66 7 for instant help or ask about prices, postcodes, or booking!';
+  return 'Hi! I’m Alisha at Ignite Driving Academy Coventry. Manual lessons start at £36 (1h), £68 (2h), £170 (5h), £330 (10h), £640 (20h); 1-to-1 intensive courses £500–£1,700 (test fee not included). Call or WhatsApp 0786 66 77 66 7!';
 }
 
 Deno.serve(async (req: Request) => {
@@ -373,7 +487,7 @@ Deno.serve(async (req: Request) => {
       return json(req, { status: 'ok', service: 'ignite-driving-academy', database: 'supabase-postgres' });
     }
 
-    // Public bootstrap
+    // Public bootstrap (hides bank details when bankTransferEnabled is off)
     if (method === 'GET' && path === '/api/public/bootstrap') {
       const [settings, reviews, instructorsRaw, promoLive] = await Promise.all([
         getCollection('settings'),
@@ -388,7 +502,7 @@ Deno.serve(async (req: Request) => {
           }))
         : [];
       return json(req, {
-        settings: settings ?? null,
+        settings: sanitizePublicSettings(settings),
         cmsVersion: 1,
         promoLive,
         reviews: Array.isArray(reviews) ? reviews : [],
@@ -408,11 +522,647 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Staff PIN auth
+    // --- Email & Password Auth (for staff. & book. portals) ---
+    if (method === 'GET' && path === '/api/auth/me') {
+      const [auth, ownerCount] = await Promise.all([resolveAuth(req), countOwnerUsers()]);
+      return json(req, {
+        authenticated: Boolean(auth),
+        user: auth?.user || null,
+        ownerBootstrapRequired: ownerCount === 0,
+      });
+    }
+
+    if (method === 'POST' && path === '/api/auth/register') {
+      const body = await req.json().catch(() => ({}));
+      const email = cleanStr(body?.email, 180).toLowerCase();
+      const password = typeof body?.password === 'string' ? body.password : '';
+      const fullName = cleanStr(body?.fullName, 80);
+      const phone = cleanStr(body?.phone, 24);
+      const postcode = cleanStr(body?.postcode, 12).toUpperCase();
+      const gdprMarketing = Boolean(body?.gdprMarketing);
+
+      if (!EMAIL_REGEX.test(email)) return json(req, { error: 'Enter a valid email address.' }, 400);
+      if (password.length < 8 || password.length > 128) {
+        return json(req, { error: 'Password must be at least 8 characters.' }, 400);
+      }
+      if (fullName.length < 2) return json(req, { error: 'Enter your full name.' }, 400);
+      if (postcode && !CV_POSTCODE_REGEX.test(postcode)) {
+        return json(req, { error: 'Pick-up postcode must be in Coventry (CV1–CV6).' }, 400);
+      }
+
+      const { data: existing } = await adminDb.from('portal_users').select('id').eq('email', email).maybeSingle();
+      if (existing) return json(req, { error: 'An account with this email address already exists.' }, 409);
+
+      const hashed = await hashSecret(password);
+      // Public self-registration strictly creates customer accounts only
+      const { data: created, error } = await adminDb
+        .from('portal_users')
+        .insert({
+          email,
+          full_name: fullName,
+          phone,
+          postcode,
+          role: 'customer',
+          instructor_id: null,
+          password_salt: hashed.salt,
+          password_hash: hashed.hashHex,
+          password_iterations: hashed.iterations,
+          gdpr_marketing: gdprMarketing,
+          active: true,
+        })
+        .select('id, email, full_name, phone, postcode, role, instructor_id')
+        .single();
+
+      if (error || !created) return json(req, { error: 'Could not create learner account. Ensure portal_users SQL migration has been run.' }, 500);
+
+      const session = await issueUserSession(String(created.id));
+      await appendAudit('auth.register', 'customer', email);
+      return json(req, { token: session.token, user: mapUserRow(created as Record<string, unknown>), mfaChallengeRequired: false }, 201);
+    }
+
+    if (method === 'POST' && path === '/api/auth/bootstrap-owner') {
+      if (!(await isValidStaffPinSession(req))) {
+        return json(req, { error: 'Unlock with your Staff PIN first to create your Owner login.' }, 401);
+      }
+      if ((await countOwnerUsers()) > 0) {
+        return json(req, { error: 'Owner account already configured.' }, 409);
+      }
+      const body = await req.json().catch(() => ({}));
+      const email = cleanStr(body?.email, 180).toLowerCase();
+      const fullName = cleanStr(body?.fullName, 80);
+      const password = typeof body?.password === 'string' ? body.password : '';
+      if (!EMAIL_REGEX.test(email)) return json(req, { error: 'Enter a valid email address.' }, 400);
+      if (fullName.length < 2) return json(req, { error: 'Enter your full name.' }, 400);
+      if (password.length < 8 || password.length > 128) return json(req, { error: 'Password must be at least 8 characters.' }, 400);
+
+      const { data: existing } = await adminDb.from('portal_users').select('id').eq('email', email).maybeSingle();
+      if (existing) return json(req, { error: 'That email is already registered.' }, 409);
+
+      const hashed = await hashSecret(password);
+      const { data: created, error } = await adminDb
+        .from('portal_users')
+        .insert({
+          email,
+          full_name: fullName,
+          role: 'owner',
+          password_salt: hashed.salt,
+          password_hash: hashed.hashHex,
+          password_iterations: hashed.iterations,
+          active: true,
+        })
+        .select('id, email, full_name, phone, postcode, role, instructor_id')
+        .single();
+
+      if (error || !created) return json(req, { error: 'Could not create owner account.' }, 500);
+      const session = await issueUserSession(String(created.id));
+      await appendAudit('auth.owner_bootstrapped', 'owner', email);
+      return json(req, { token: session.token, user: mapUserRow(created as Record<string, unknown>) }, 201);
+    }
+
+    if (method === 'POST' && path === '/api/auth/login') {
+      const ip = getClientIp(req);
+      const ipLock = await getLockoutSeconds(ip);
+      if (ipLock > 0) {
+        return json(req, { error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.' }, 429);
+      }
+      const body = await req.json().catch(() => ({}));
+      const email = cleanStr(body?.email, 180).toLowerCase();
+      const password = typeof body?.password === 'string' ? body.password : '';
+      if (!EMAIL_REGEX.test(email) || !password) {
+        return json(req, { error: 'Enter a valid email address and password.' }, 400);
+      }
+
+      const emailKey = `email:${email.slice(0, 96)}`;
+      const emailLock = await getLockoutSeconds(emailKey);
+      if (emailLock > 0) {
+        return json(req, { error: 'Too many failed sign-in attempts for this account. Please wait 15 minutes and try again.' }, 429);
+      }
+
+      const { data: stored } = await adminDb
+        .from('portal_users')
+        .select('id, email, full_name, phone, postcode, role, instructor_id, password_salt, password_hash, password_iterations, active')
+        .eq('email', email)
+        .maybeSingle();
+
+      const validPassword =
+        stored && stored.active !== false
+          ? timingSafeEqualStr(
+              await pbkdf2Hex(password, String(stored.password_salt), Number(stored.password_iterations) || PBKDF2_ITERATIONS),
+              String(stored.password_hash)
+            )
+          : false;
+
+      if (!stored || !validPassword) {
+        await Promise.all([recordFailure(ip), recordFailure(emailKey)]);
+        return json(req, { error: 'Invalid email address or password.' }, 401);
+      }
+
+      await Promise.all([
+        adminDb.from('login_failures').delete().eq('ip', ip),
+        adminDb.from('login_failures').delete().eq('ip', emailKey),
+      ]);
+      const session = await issueUserSession(String(stored.id));
+      await appendAudit('auth.login', String(stored.role), email);
+      return json(req, {
+        token: session.token,
+        mfaChallengeRequired: false,
+        user: mapUserRow(stored as Record<string, unknown>),
+      });
+    }
+
+    if (method === 'POST' && path === '/api/auth/logout') {
+      const token = extractBearer(req);
+      if (token) {
+        await adminDb.from('portal_user_sessions').delete().eq('token_hash', await sha256Hex(token));
+      }
+      return json(req, { loggedOut: true });
+    }
+
+    // --- Admin RBAC Users ---
+    if (method === 'GET' && path === '/api/admin/users') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Owner or admin access required.' }, 403);
+      const { data } = await adminDb
+        .from('portal_users')
+        .select('id, email, full_name, phone, postcode, role, instructor_id, created_at')
+        .order('created_at', { ascending: false })
+        .limit(300);
+      return json(req, { users: (data ?? []).map((r) => mapUserRow(r as Record<string, unknown>)) });
+    }
+
+    if (method === 'POST' && path === '/api/admin/users') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Owner or admin access required.' }, 403);
+      const body = await req.json().catch(() => ({}));
+      const email = cleanStr(body?.email, 180).toLowerCase();
+      const fullName = cleanStr(body?.fullName, 80);
+      const password = typeof body?.password === 'string' ? body.password : '';
+      const role = String(body?.role || 'instructor') as UserRole;
+      const instructorId = role === 'instructor' && typeof body?.instructorId === 'string' ? cleanStr(body.instructorId, 64) : null;
+
+      if (!EMAIL_REGEX.test(email)) return json(req, { error: 'Enter a valid email address.' }, 400);
+      if (fullName.length < 2) return json(req, { error: 'Enter the user full name.' }, 400);
+      if (password.length < 8 || password.length > 128) return json(req, { error: 'Password must be at least 8 characters.' }, 400);
+      if (!['owner', 'admin', 'instructor', 'customer'].includes(role)) return json(req, { error: 'Invalid role.' }, 400);
+      if (role === 'owner' && auth.user.role !== 'owner') return json(req, { error: 'Only an Owner can create another Owner account.' }, 403);
+
+      const { data: existing } = await adminDb.from('portal_users').select('id').eq('email', email).maybeSingle();
+      if (existing) return json(req, { error: 'A user with this email already exists.' }, 409);
+
+      const hashed = await hashSecret(password);
+      const { data: created, error } = await adminDb
+        .from('portal_users')
+        .insert({
+          email,
+          full_name: fullName,
+          role,
+          instructor_id: instructorId,
+          password_salt: hashed.salt,
+          password_hash: hashed.hashHex,
+          password_iterations: hashed.iterations,
+          active: true,
+        })
+        .select('id, email, full_name, phone, postcode, role, instructor_id')
+        .single();
+
+      if (error || !created) return json(req, { error: 'Could not create user account.' }, 500);
+      await appendAudit('admin.user_created', auth.user.role, `${email} (${role})`);
+      return json(req, { user: mapUserRow(created as Record<string, unknown>) }, 201);
+    }
+
+    const userRoleMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/role$/);
+    if (method === 'PATCH' && userRoleMatch) {
+      const auth = await requireRoles(req, ['owner']);
+      if (!auth) return json(req, { error: 'Owner access required.' }, 403);
+      const userId = decodeURIComponent(userRoleMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const role = String(body?.role || '') as UserRole;
+      if (!['owner', 'admin', 'instructor', 'customer'].includes(role)) return json(req, { error: 'Invalid role.' }, 400);
+      const instructorId = typeof body?.instructorId === 'string' ? cleanStr(body.instructorId, 64) : null;
+      await adminDb.from('portal_users').update({ role, instructor_id: instructorId, updated_at: new Date().toISOString() }).eq('id', userId);
+      await appendAudit('admin.role_updated', auth.user.role, `${userId} -> ${role}`);
+      return json(req, { ok: true });
+    }
+
+    // --- Role-Scoped Staff Workspace (for staff.ignitedrivingacademy.com) ---
+    if (method === 'GET' && path === '/api/staff/workspace') {
+      const auth = await requireRoles(req, ['owner', 'admin', 'instructor']);
+      if (!auth) return json(req, { error: 'Staff sign-in required.' }, 401);
+      const [{ data: rows }, { data: bookings }, promoLive] = await Promise.all([
+        adminDb.from('workspace_collections').select('collection, json_value'),
+        adminDb.from('portal_bookings').select('*').order('created_at', { ascending: false }).limit(500),
+        getFlagBool('promo_live', false),
+      ]);
+      const map: Record<string, unknown> = {};
+      for (const r of rows ?? []) map[r.collection as string] = r.json_value;
+      const instructors = Array.isArray(map.instructors) ? (map.instructors as Array<Record<string, unknown>>) : [];
+      const students = Array.isArray(map.students) ? (map.students as Array<Record<string, unknown>>) : [];
+      const lessons = Array.isArray(map.lessons) ? (map.lessons as Array<Record<string, unknown>>) : [];
+      const finances = Array.isArray(map.finances) ? (map.finances as Array<Record<string, unknown>>) : [];
+
+      if (auth.user.role === 'instructor' && auth.user.instructorId) {
+        const instId = auth.user.instructorId;
+        return json(req, {
+          roleScope: 'instructor',
+          instructors: instructors.filter((i) => String(i.id) === instId),
+          students: students.filter((s) => String(s.instructorId) === instId),
+          lessons: lessons.filter((l) => String(l.instructorId) === instId),
+          finances: finances.filter((f) => String(f.instructorId) === instId),
+          bookings: [],
+          checklist: [],
+        });
+      }
+
+      return json(req, {
+        ...map,
+        roleScope: auth.user.role,
+        instructors,
+        students,
+        lessons,
+        finances,
+        bookings: (bookings ?? []).map((b) => mapBookingRow(b as Record<string, unknown>)),
+        promoLive,
+      });
+    }
+
+    // --- Scoped Customer Portal (for book.ignitedrivingacademy.com) ---
+    if (method === 'GET' && path === '/api/customer/portal') {
+      const auth = await resolveAuth(req);
+      if (!auth) return json(req, { error: 'Please sign in to view your learner account.' }, 401);
+      const email = auth.user.email.toLowerCase();
+      const [{ data: bookingRows }, studentsRaw, lessonsRaw, financesRaw, instructorsRaw] = await Promise.all([
+        adminDb.from('portal_bookings').select('*').eq('email', email).order('created_at', { ascending: false }).limit(200),
+        getCollection('students'),
+        getCollection('lessons'),
+        getCollection('finances'),
+        getCollection('instructors'),
+      ]);
+      const bookings = (bookingRows ?? []).map((b) => mapBookingRow(b as Record<string, unknown>));
+      const allStudents = Array.isArray(studentsRaw) ? (studentsRaw as Array<Record<string, unknown>>) : [];
+      const myStudents = allStudents.filter((s) => String(s.email || '').toLowerCase() === email);
+      const myStudentIds = new Set(myStudents.map((s) => String(s.id)));
+      const bookingIds = new Set(bookings.map((b) => String(b.id)));
+      const lessons = (Array.isArray(lessonsRaw) ? (lessonsRaw as Array<Record<string, unknown>>) : []).filter((l) =>
+        myStudentIds.has(String(l.studentId))
+      );
+      const financialReceipts = (Array.isArray(financesRaw) ? (financesRaw as Array<Record<string, unknown>>) : []).filter(
+        (f) => f.type === 'Income' && ((f.studentId && myStudentIds.has(String(f.studentId))) || bookingIds.has(String(f.reference)))
+      );
+      const instructors = (Array.isArray(instructorsRaw) ? (instructorsRaw as Array<Record<string, unknown>>) : []).map((i) => ({
+        id: i.id, name: i.name, vehicle: i.vehicle, transmission: i.transmission, grade: i.grade,
+      }));
+      const hoursBookedFromProfiles = myStudents.reduce((sum, s) => sum + (Number(s.hoursBooked) || 0), 0);
+      const hoursBookedFromBookings = bookings.filter((b) => b.status !== 'cancelled').reduce((sum, b) => sum + (Number(b.hours) || 0), 0);
+      const hoursBooked = hoursBookedFromProfiles > 0 ? Math.max(hoursBookedFromProfiles, hoursBookedFromBookings) : hoursBookedFromBookings;
+      const hoursCompleted = myStudents.reduce((sum, s) => sum + (Number(s.hoursCompleted) || 0), 0);
+      const hoursRemaining = Number(Math.max(0, hoursBooked - hoursCompleted).toFixed(1));
+      const completedLessons = lessons.filter((l) => l.status === 'Completed');
+      const lessonsTakenCount = completedLessons.length > 0 ? completedLessons.length : hoursCompleted > 0 ? Math.max(1, Math.round(hoursCompleted / 2)) : 0;
+      const paidBookingsTotal = bookings.filter((b) => ['paid', 'confirmed', 'completed'].includes(String(b.status))).reduce((s, b) => s + b.amountPence / 100, 0);
+      const paidProfilesTotal = myStudents.reduce((sum, s) => sum + (Number(s.amountPaid) || 0), 0);
+
+      return json(req, {
+        user: auth.user,
+        bookings,
+        learnerProfiles: myStudents,
+        lessons,
+        financialReceipts,
+        instructors,
+        refundRequests: [],
+        receiptDispatches: [],
+        summary: {
+          hoursBooked,
+          hoursCompleted,
+          hoursRemaining,
+          lessonsTakenCount,
+          totalPaidGbp: Number(Math.max(paidBookingsTotal, paidProfilesTotal).toFixed(2)),
+          cancelledCount: bookings.filter((b) => b.status === 'cancelled').length,
+          refundedCount: 0,
+          creditApprovedCount: 0,
+          pendingRefundCount: 0,
+        },
+      });
+    }
+
+    // --- Public Server-Priced Checkout (saves provisional booking into Supabase) ---
+    if (method === 'POST' && path === '/api/checkout') {
+      const body = await req.json().catch(() => ({}));
+      if (!body || typeof body !== 'object') return json(req, { error: 'Invalid booking request.' }, 400);
+      for (const forbidden of [
+        'cardNumber',
+        'card_number',
+        'pan',
+        'cvc',
+        'cvv',
+        'expiry',
+        'price',
+        'amount',
+        'amountPence',
+        'totalAmount',
+        'subtotal',
+        'subtotalPence',
+        'cardFee',
+        'cardFeePence',
+      ]) {
+        if (forbidden in body) return json(req, { error: `Field "${forbidden}" is not accepted by this endpoint.` }, 400);
+      }
+      if (typeof body.website === 'string' && body.website.trim().length > 0) {
+        return json(req, { error: 'Unable to process booking request.' }, 400);
+      }
+
+      const packageId = cleanStr(body.packageId, 40);
+      const pkg = PACKAGE_PRICES[packageId];
+      if (!pkg) return json(req, { error: 'Invalid lesson package selected.' }, 400);
+
+      const name = cleanStr(body.name, 80);
+      const email = cleanStr(body.email, 180).toLowerCase();
+      const phone = cleanStr(body.phone, 24) || 'TBC';
+      const postcode = cleanStr(body.postcode, 12).toUpperCase();
+      const pickupAddress = cleanStr(body.pickupAddress, 160);
+      const transmission = cleanStr(body.transmission, 24) || 'Manual';
+      const lessonDate = cleanStr(body.lessonDate, 24) || 'TBC';
+      const lessonTime = cleanStr(body.lessonTime, 8);
+      const instructorId = cleanStr(body.instructorId, 64) || 'inst-1';
+
+      if (name.length < 2) return json(req, { error: 'Enter the learner full name.' }, 400);
+      if (!EMAIL_REGEX.test(email)) return json(req, { error: 'Enter a valid email address.' }, 400);
+      if (!CV_POSTCODE_REGEX.test(postcode)) return json(req, { error: 'Pick-up is available in Coventry postcodes only (CV1–CV6).' }, 400);
+      if ((packageId === 'test_hire_2' || packageId === 'test_hire_2_5') && !body.igniteLearnerConfirmed) {
+        return json(req, { error: 'Test day car hire is exclusively for current Ignite Driving Academy learners.' }, 400);
+      }
+
+      const cfgResp = buildSchedulingResponse(await getCollection('scheduling_config'));
+      const hasConcreteDate = /^\d{4}-\d{2}-\d{2}$/.test(lessonDate);
+      const hasConcreteDateTime = hasConcreteDate && /^\d{2}:\d{2}$/.test(lessonTime);
+      const firstSessionHours = pkg.hours <= 2.5 ? pkg.hours : 2;
+      if (hasConcreteDate) {
+        if (cfgResp.blockedDates.includes(lessonDate)) {
+          return json(req, { error: 'This date is blocked for online bookings. Please choose another date.' }, 409);
+        }
+        const openRelease = cfgResp.slotOverrides.some((o) => o.mode === 'open' && o.date === lessonDate);
+        if (lessonDate < cfgResp.standardBookingStartsDate && !cfgResp.autoReleaseShortNoticeEmptySlots && !openRelease) {
+          return json(req, { error: `Online bookings start from ${cfgResp.standardBookingStartsDate} (7 full days ahead).` }, 409);
+        }
+      }
+      if (hasConcreteDateTime) {
+        const sMin = parseMinutes(lessonTime);
+        const eMin = sMin + Math.round(firstSessionHours * 60);
+        if (sMin < parseMinutes(cfgResp.earliestStartTime) || eMin > parseMinutes(cfgResp.latestFinishTime)) {
+          return json(req, { error: `Lessons run strictly ${cfgResp.earliestStartTime}–${cfgResp.latestFinishTime}.` }, 400);
+        }
+      }
+
+      const [settingsRaw, promoLive] = await Promise.all([getCollection('settings'), getFlagBool('promo_live', false)]);
+      const settings = (settingsRaw && typeof settingsRaw === 'object' ? settingsRaw : {}) as Record<string, unknown>;
+      const submittedPromo = cleanStr(body.promoCode, 32).toUpperCase();
+      const activePromoCode = (typeof settings.promoCode === 'string' && settings.promoCode ? settings.promoCode : 'IGNITE10').toUpperCase();
+      const discountPct = typeof settings.discountPct === 'number' ? Math.max(0, Math.min(40, settings.discountPct)) : 10;
+      const isAcUk = email.endsWith('.ac.uk');
+      const studentRef = cleanStr(body.studentVerificationRef, 120);
+      const studentVerified = Boolean(body.isStudent && (isAcUk || studentRef.length >= 3));
+      const promoApplied = Boolean(promoLive && settings.studentDiscountEnabled && pkg.promoEligible && studentVerified && submittedPromo === activePromoCode);
+
+      const pricingOverrides =
+        settings.pricingOverrides && typeof settings.pricingOverrides === 'object'
+          ? (settings.pricingOverrides as Record<string, unknown>)
+          : undefined;
+      const rawOverride = pricingOverrides?.[packageId];
+      const basePricePence =
+        typeof rawOverride === 'number' && Number.isFinite(rawOverride) && rawOverride >= 10 && rawOverride <= 5000
+          ? Math.round(rawOverride * 100)
+          : pkg.basePricePence;
+      const discountPence = promoApplied ? Math.round((basePricePence * discountPct) / 100) : 0;
+      const subtotalPence = basePricePence - discountPence;
+      const paymentMethod = body.paymentMethod === 'stripe_checkout' ? 'stripe_checkout' : 'bank_or_direct';
+      // UK-compliant all-inclusive pricing: £0 extra surcharge on personal consumer cards
+      const cardFeePence = 0;
+      const amountPence = subtotalPence;
+      const estimatedStripeFeePence =
+        paymentMethod === 'stripe_checkout' && subtotalPence > 0
+          ? Math.round(subtotalPence * 0.015) + 20
+          : 0;
+      const estimatedNetPayoutPence = Math.max(0, subtotalPence - estimatedStripeFeePence);
+      const subtotalGbp = Number((subtotalPence / 100).toFixed(2));
+      const estimatedStripeFeeGbp = Number((estimatedStripeFeePence / 100).toFixed(2));
+      const estimatedNetPayoutGbp = Number((estimatedNetPayoutPence / 100).toFixed(2));
+      const totalGbp = subtotalGbp;
+      const idBytes = new Uint8Array(4);
+      crypto.getRandomValues(idBytes);
+      const bookingId = `BK-${toHex(idBytes).toUpperCase()}`;
+      const travelEst = estimateTravelMinutes('CV1 2GT', postcode);
+      const travelBuf = travelEst + SAFETY_ALLOWANCE_MINUTES;
+      const createdAt = new Date().toISOString();
+      const adminCopyEmail =
+        typeof settings.businessEmail === 'string' && settings.businessEmail.trim()
+          ? settings.businessEmail.trim()
+          : 'ignitedrivingacademyy@gmail.com';
+      const academyPhone =
+        typeof settings.phoneNumber === 'string' && settings.phoneNumber
+          ? settings.phoneNumber
+          : '0786 66 77 66 7';
+      const methodLabel =
+        paymentMethod === 'stripe_checkout'
+          ? 'Stripe (Standard UK Cards / Payment Links — £0 surcharge to learner)'
+          : 'Bank Transfer (Faster Payments / BACS — £0 fee)';
+      const adminCopySummary = [
+        'MOHAMMED FARUKH KHAN TRADING AS IGNITE DRIVING ACADEMY — ADMIN BOOKING & PAYOUT COPY',
+        `Reference: ${bookingId}`,
+        'Status: PENDING',
+        `Created: ${createdAt}`,
+        '',
+        'LEARNER DETAILS',
+        `Name: ${name}`,
+        `Email: ${email}`,
+        `Phone: ${phone}`,
+        `Pick-up: ${pickupAddress ? `${pickupAddress}, ` : ''}${postcode}`,
+        `Course: ${pkg.label} (${pkg.hours}h · ${transmission})`,
+        `Requested slot: ${lessonDate}${lessonTime ? ` at ${lessonTime}` : ''}`,
+        '',
+        'PAYMENT DETAILS (ALL-INCLUSIVE · £0 CARD SURCHARGE)',
+        `Payment method: ${methodLabel}`,
+        `Lesson / course fee: £${(pkg.basePricePence / 100).toFixed(2)}`,
+        ...(discountPence > 0 ? [`Student discount: -£${(discountPence / 100).toFixed(2)}`] : []),
+        'Card surcharge charged to learner: £0.00',
+        `TOTAL TO BE PAID: £${totalGbp.toFixed(2)}`,
+        '',
+        'INTERNAL PAYOUT SUMMARY (ADMIN ONLY)',
+        paymentMethod === 'stripe_checkout'
+          ? `Estimated Stripe fee absorbed (1.5% + 20p): -£${estimatedStripeFeeGbp.toFixed(2)}`
+          : 'Bank transfer processing fee: £0.00',
+        `ESTIMATED NET PAYOUT TO IGNITE: £${estimatedNetPayoutGbp.toFixed(2)}`,
+        '',
+        `Academy phone: ${academyPhone}`,
+      ].join('\n');
+
+      await adminDb.from('portal_bookings').insert({
+        id: bookingId,
+        name,
+        phone,
+        email,
+        postcode,
+        pickup_address: pickupAddress,
+        transmission,
+        package_id: packageId,
+        package_label: pkg.label,
+        hours: pkg.hours,
+        lesson_date: lessonDate,
+        lesson_time: lessonTime,
+        instructor_id: instructorId,
+        travel_estimated_minutes: hasConcreteDateTime ? travelEst : null,
+        travel_buffer_minutes: hasConcreteDateTime ? travelBuf : null,
+        travel_source: hasConcreteDateTime ? 'coventry_matrix' : null,
+        student: Boolean(body.isStudent || promoApplied),
+        student_verified: Boolean(promoApplied && isAcUk),
+        amount_pence: amountPence,
+        discount_pence: discountPence,
+        subtotal_pence: subtotalPence,
+        card_fee_pence: cardFeePence,
+        status: 'pending',
+        payment_method: paymentMethod,
+        stripe_session: `direct_${toHex(crypto.getRandomValues(new Uint8Array(6)))}`,
+        created_at: createdAt,
+      });
+
+      // Mirror provisional booking into workspace students/lessons/finances
+      const [studentsRaw, lessonsRaw, financesRaw] = await Promise.all([
+        getCollection('students'),
+        getCollection('lessons'),
+        getCollection('finances'),
+      ]);
+      const stuId = `stu-${bookingId}`;
+      const students = Array.isArray(studentsRaw) ? studentsRaw : [];
+      const finances = Array.isArray(financesRaw) ? financesRaw : [];
+      const tasks: Promise<unknown>[] = [
+        setCollection('students', [
+          {
+            id: stuId,
+            name,
+            email,
+            phone,
+            postcode,
+            transmission,
+            instructorId,
+            nextSlot: hasConcreteDateTime ? `${lessonDate} ${lessonTime}` : lessonDate !== 'TBC' ? `${lessonDate} TBC` : 'Awaiting slot confirmation',
+            hoursCompleted: 0,
+            hoursBooked: pkg.hours,
+            hourlyRate: pkg.hours > 0 ? Number((totalGbp / pkg.hours).toFixed(2)) : 34,
+            amountPaid: 0,
+            attendanceRate: 100,
+            syllabusProgress: 0,
+            readinessScore: 15,
+            status: 'Active',
+          },
+          ...students,
+        ]),
+        setCollection('finances', [
+          {
+            id: `fin-${bookingId}`,
+            date: createdAt.slice(0, 10),
+            time: createdAt.slice(11, 16),
+            instructorId,
+            studentId: stuId,
+            studentName: name,
+            hours: pkg.hours,
+            description: `${pkg.label} — ${name} (${
+              paymentMethod === 'stripe_checkout'
+                ? `Stripe Card / Payment Link · £0 surcharge · Est. fee -£${estimatedStripeFeeGbp.toFixed(2)} · Net £${estimatedNetPayoutGbp.toFixed(2)}`
+                : 'Provisional online booking · Bank transfer (0% fee · preferred)'
+            })`,
+            category: 'Lesson Income',
+            type: 'Income',
+            amount: totalGbp,
+            status: 'Outstanding',
+            reference: bookingId,
+          },
+          ...finances,
+        ]),
+        appendAudit(
+          'booking.created',
+          'public',
+          `${bookingId} · ${pkg.label} · £${totalGbp.toFixed(2)} (£0 surcharge)${
+            estimatedStripeFeePence > 0
+              ? ` · internal est. fee -£${estimatedStripeFeeGbp.toFixed(2)} net £${estimatedNetPayoutGbp.toFixed(2)}`
+              : ' · bank'
+          }`
+        ),
+        appendAudit(
+          'admin.booking_copy',
+          'system',
+          `${bookingId} · Admin copy logged for ${adminCopyEmail} · Gross £${totalGbp.toFixed(2)} · Est. net £${estimatedNetPayoutGbp.toFixed(2)}`
+        ),
+      ];
+      if (hasConcreteDateTime) {
+        const lessons = Array.isArray(lessonsRaw) ? lessonsRaw : [];
+        tasks.push(
+          setCollection('lessons', [
+            {
+              id: `les-${bookingId}`,
+              date: lessonDate,
+              time: lessonTime,
+              durationHours: firstSessionHours,
+              studentId: stuId,
+              instructorId,
+              pickupAddress,
+              postcode,
+              entryType: 'lesson',
+              transmission,
+              focusTopic: `${pkg.label} (Provisional online booking)`,
+              mockTestDaysAway: null,
+              status: 'Scheduled',
+              dispatchSent: false,
+              travelEstimatedMinutes: travelEst,
+              travelBufferBeforeMinutes: travelBuf,
+              travelSource: 'coventry_matrix',
+            },
+            ...lessons,
+          ])
+        );
+      }
+      await Promise.all(tasks);
+
+      return json(req, {
+        bookingId,
+        packageLabel: pkg.label,
+        hours: pkg.hours,
+        basePrice: pkg.basePricePence / 100,
+        discountAmount: Number((discountPence / 100).toFixed(2)),
+        subtotalAmount: subtotalGbp,
+        subtotalPence,
+        cardFeeAmount: 0,
+        cardFeePence: 0,
+        estimatedProcessorFeeAmount: estimatedStripeFeeGbp,
+        estimatedProcessorFeePence: estimatedStripeFeePence,
+        estimatedNetPayoutAmount: estimatedNetPayoutGbp,
+        estimatedNetPayoutPence: estimatedNetPayoutPence,
+        stripeFeeRateLabel: '1.5% + 20p',
+        totalAmount: totalGbp,
+        amountPence,
+        promoApplied,
+        status: 'pending',
+        paymentMethod,
+        pickupAddress: pickupAddress || undefined,
+        lessonDate,
+        lessonTime: lessonTime || undefined,
+        instructorId,
+        travelEstimatedMinutes: hasConcreteDateTime ? travelEst : undefined,
+        travelBufferMinutes: hasConcreteDateTime ? travelBuf : undefined,
+        safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
+        travelSource: hasConcreteDateTime ? 'coventry_matrix' : undefined,
+        stripeHostedReady: false,
+        checkoutUrl: null,
+        adminCopyEmail,
+        adminCopySummary,
+        creditCardNotice:
+          'All prices are all-inclusive — £0 extra fee for personal UK debit or credit cards. Bank transfer (Faster Payments) is preferred.',
+        createdAt,
+      });
+    }
+
+    // --- Staff PIN Auth ---
     if (method === 'GET' && path === '/api/staff/status') {
       const ip = getClientIp(req);
       const [claimed, lockedSeconds, authenticated] = await Promise.all([
-        getClaimedPin(), getLockoutSeconds(ip), isValidSession(req),
+        getClaimedPin(), getLockoutSeconds(ip), isValidStaffPinSession(req),
       ]);
       const mode = ENV_STAFF_PIN ? 'env' : claimed ? 'claimed' : 'setup';
       return json(req, { configured: mode !== 'setup', mode, authenticated, lockedSeconds });
@@ -427,7 +1177,7 @@ Deno.serve(async (req: Request) => {
       const confirmPin = typeof body?.confirmPin === 'string' ? body.confirmPin.trim() : '';
       if (!PIN_REGEX.test(pin)) return json(req, { error: 'Choose a numeric PIN between 4 and 8 digits.' }, 400);
       if (pin !== confirmPin) return json(req, { error: 'The two PIN entries do not match.' }, 400);
-      const hashed = await hashPin(pin);
+      const hashed = await hashSecret(pin);
       await adminDb.from('staff_auth').upsert({
         id: 1, salt: hashed.salt, hash_hex: hashed.hashHex, iterations: hashed.iterations, updated_at: new Date().toISOString(),
       });
@@ -461,14 +1211,15 @@ Deno.serve(async (req: Request) => {
     }
 
     if (method === 'POST' && path === '/api/staff/change-pin') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      const authCtx = await requireRoles(req, ['owner', 'admin']);
+      if (!authCtx) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       if (ENV_STAFF_PIN) return json(req, { error: 'PIN is managed by STAFF_UNLOCK_PIN in Supabase Secrets.' }, 400);
       const body = await req.json().catch(() => ({}));
       const currentPin = typeof body?.currentPin === 'string' ? body.currentPin.trim() : '';
       const newPin = typeof body?.newPin === 'string' ? body.newPin.trim() : '';
       if (!(await verifyActivePin(currentPin))) return json(req, { error: 'Current PIN is incorrect.' }, 401);
       if (!PIN_REGEX.test(newPin)) return json(req, { error: 'New PIN must be 4 to 8 digits.' }, 400);
-      const hashed = await hashPin(newPin);
+      const hashed = await hashSecret(newPin);
       await adminDb.from('staff_auth').upsert({
         id: 1, salt: hashed.salt, hash_hex: hashed.hashHex, iterations: hashed.iterations, updated_at: new Date().toISOString(),
       });
@@ -485,13 +1236,13 @@ Deno.serve(async (req: Request) => {
       return json(req, { locked: true });
     }
 
-    // Scheduling config
+    // --- Scheduling Config ---
     if (method === 'GET' && path === '/api/scheduling/config') {
       return json(req, buildSchedulingResponse(await getCollection('scheduling_config')));
     }
 
     if (method === 'PUT' && path === '/api/scheduling/config') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const body = await req.json().catch(() => ({}));
       const current = { ...DEFAULT_SCHEDULING, ...((await getCollection('scheduling_config')) as Record<string, unknown> || {}) };
       const next = {
@@ -514,11 +1265,14 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Smart travel-time schedule analysis
+    // --- Smart Travel-Time Schedule ---
     if (method === 'GET' && path === '/api/diary/smart-schedule') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      const auth = await requireRoles(req, ['owner', 'admin', 'instructor']);
+      if (!auth) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const date = url.searchParams.get('date') || getTodayUkDate();
-      const instructorFilter = url.searchParams.get('instructorId') || '';
+      const instructorFilter = auth.user.role === 'instructor' && auth.user.instructorId
+        ? auth.user.instructorId
+        : (url.searchParams.get('instructorId') || '');
       const [lessonsRaw, instructorsRaw] = await Promise.all([getCollection('lessons'), getCollection('instructors')]);
       const allLessons = Array.isArray(lessonsRaw) ? (lessonsRaw as Array<Record<string, unknown>>) : [];
       const allInstructors = Array.isArray(instructorsRaw) ? (instructorsRaw as Array<Record<string, unknown>>) : [];
@@ -606,7 +1360,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Public availability slots (respects 7-day rolling rule, 09:00–19:00, blocked dates & overrides)
+    // --- Public Availability ---
     if (method === 'GET' && path === '/api/diary/availability') {
       const cfgResp = buildSchedulingResponse(await getCollection('scheduling_config'));
       const date = url.searchParams.get('date') || cfgResp.standardBookingStartsDate;
@@ -655,6 +1409,7 @@ Deno.serve(async (req: Request) => {
               durationHours: hours,
               instructorId: matchingInst.id,
               instructorName: matchingInst.name,
+              vehicle: matchingInst.vehicle || 'Dual-control tuition car',
               transmission: matchingInst.transmission || transmission,
               postcode,
               available: true,
@@ -682,7 +1437,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Public travel estimate check
+    // --- Public Travel Estimate ---
     if (method === 'POST' && path === '/api/scheduling/estimate') {
       const body = await req.json().catch(() => ({}));
       const postcode = String(body?.postcode || '').trim().toUpperCase();
@@ -707,14 +1462,19 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Diary lessons CRUD
+    // --- Diary Lessons CRUD ---
     if (method === 'POST' && path === '/api/diary/lessons') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      const auth = await requireRoles(req, ['owner', 'admin', 'instructor']);
+      if (!auth) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const body = await req.json().catch(() => ({}));
       const existing = (await getCollection('lessons')) as Array<Record<string, unknown>> | null;
       const list = Array.isArray(existing) ? existing : [];
+      const scopedInstId = auth.user.role === 'instructor' && auth.user.instructorId
+        ? auth.user.instructorId
+        : (typeof body?.instructorId === 'string' && body.instructorId ? body.instructorId : 'inst-1');
       const newLesson = {
         ...body,
+        instructorId: scopedInstId,
         id: typeof body?.id === 'string' && body.id ? body.id : `les-${Date.now()}`,
         status: typeof body?.status === 'string' ? body.status : 'Scheduled',
         mockTestDaysAway: body?.mockTestDaysAway ?? null,
@@ -726,7 +1486,8 @@ Deno.serve(async (req: Request) => {
 
     const lessonMatch = path.match(/^\/api\/diary\/lessons\/([^/]+)$/);
     if (lessonMatch && method === 'PATCH') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      const auth = await requireRoles(req, ['owner', 'admin', 'instructor']);
+      if (!auth) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const id = decodeURIComponent(lessonMatch[1]);
       const body = await req.json().catch(() => ({}));
       const existing = (await getCollection('lessons')) as Array<Record<string, unknown>> | null;
@@ -734,6 +1495,9 @@ Deno.serve(async (req: Request) => {
       let updated: Record<string, unknown> | null = null;
       const nextList = list.map((l) => {
         if (String(l.id) === id) {
+          if (auth.user.role === 'instructor' && auth.user.instructorId && String(l.instructorId) !== auth.user.instructorId) {
+            return l;
+          }
           updated = { ...l, ...body, id: l.id };
           return updated;
         }
@@ -745,26 +1509,32 @@ Deno.serve(async (req: Request) => {
     }
 
     if (lessonMatch && method === 'DELETE') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      const auth = await requireRoles(req, ['owner', 'admin', 'instructor']);
+      if (!auth) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const id = decodeURIComponent(lessonMatch[1]);
       const existing = (await getCollection('lessons')) as Array<Record<string, unknown>> | null;
       const list = Array.isArray(existing) ? existing : [];
-      await setCollection('lessons', list.filter((l) => String(l.id) !== id));
+      await setCollection('lessons', list.filter((l) => {
+        if (String(l.id) !== id) return true;
+        if (auth.user.role === 'instructor' && auth.user.instructorId && String(l.instructorId) !== auth.user.instructorId) return true;
+        return false;
+      }));
       return json(req, { deleted: true, id });
     }
 
     const trafficMatch = path.match(/^\/api\/diary\/lessons\/([^/]+)\/traffic-delay-alert$/);
     if (trafficMatch && method === 'POST') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      const auth = await requireRoles(req, ['owner', 'admin', 'instructor']);
+      if (!auth) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const id = decodeURIComponent(trafficMatch[1]);
       const body = await req.json().catch(() => ({}));
-      await appendAudit('diary.traffic_delay_alert', 'instructor', `${id} (+${Number(body?.estimatedDelayMinutes) || 10}m)`);
+      await appendAudit('diary.traffic_delay_alert', auth.user.role, `${id} (+${Number(body?.estimatedDelayMinutes) || 10}m)`);
       return json(req, { sent: true, lessonId: id });
     }
 
-    // Diary blocked dates & slot overrides
+    // --- Diary Blocked Dates & Overrides ---
     if (method === 'POST' && path === '/api/diary/blocked-dates') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin', 'instructor']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const body = await req.json().catch(() => ({}));
       const date = typeof body?.date === 'string' ? body.date.trim() : '';
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(req, { error: 'Use YYYY-MM-DD date format.' }, 400);
@@ -777,7 +1547,7 @@ Deno.serve(async (req: Request) => {
 
     const blockedMatch = path.match(/^\/api\/diary\/blocked-dates\/(\d{4}-\d{2}-\d{2})$/);
     if (method === 'DELETE' && blockedMatch) {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin', 'instructor']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const current = { ...DEFAULT_SCHEDULING, ...((await getCollection('scheduling_config')) as Record<string, unknown> || {}) };
       const next = {
         ...current,
@@ -789,7 +1559,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (method === 'POST' && path === '/api/diary/slot-overrides') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin', 'instructor']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const body = await req.json().catch(() => ({}));
       const current = { ...DEFAULT_SCHEDULING, ...((await getCollection('scheduling_config')) as Record<string, unknown> || {}) };
       const override = {
@@ -809,7 +1579,7 @@ Deno.serve(async (req: Request) => {
 
     const overrideDel = path.match(/^\/api\/diary\/slot-overrides\/([^/]+)$/);
     if (method === 'DELETE' && overrideDel) {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin', 'instructor']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const id = decodeURIComponent(overrideDel[1]);
       const current = { ...DEFAULT_SCHEDULING, ...((await getCollection('scheduling_config')) as Record<string, unknown> || {}) };
       const next = {
@@ -821,9 +1591,9 @@ Deno.serve(async (req: Request) => {
       return json(req, { deleted: true, slotOverrides: next.slotOverrides });
     }
 
-    // Admin workspace CRUD
+    // --- Admin Workspace CRUD ---
     if (method === 'GET' && path === '/api/admin/workspace') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const [{ data: rows }, { data: bookings }, promoLive] = await Promise.all([
         adminDb.from('workspace_collections').select('collection, json_value'),
         adminDb.from('portal_bookings').select('*').order('created_at', { ascending: false }).limit(500),
@@ -840,7 +1610,7 @@ Deno.serve(async (req: Request) => {
 
     const colMatch = path.match(/^\/api\/admin\/workspace\/([a-zA-Z_]+)$/);
     if (method === 'PUT' && colMatch) {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const collection = colMatch[1];
       if (!ALLOWED_COLLECTIONS.has(collection)) return json(req, { error: 'Unknown workspace collection.' }, 400);
       const body = await req.json().catch(() => ({}));
@@ -850,7 +1620,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (method === 'PATCH' && path === '/api/admin/promo') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const body = await req.json().catch(() => ({}));
       if (typeof body?.promoLive !== 'boolean') return json(req, { error: 'Provide { promoLive: boolean }.' }, 400);
       await adminDb.from('app_flags').upsert({ key: 'promo_live', value: String(body.promoLive), updated_at: new Date().toISOString() });
@@ -863,28 +1633,102 @@ Deno.serve(async (req: Request) => {
     }
 
     if (method === 'GET' && path === '/api/admin/bookings') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const { data } = await adminDb.from('portal_bookings').select('*').order('created_at', { ascending: false }).limit(500);
       return json(req, { bookings: (data ?? []).map((b) => mapBookingRow(b as Record<string, unknown>)) });
     }
 
+    const escHtml = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const formatSort = (raw: unknown) => {
+      const d = String(raw ?? '').replace(/\D/g, '').slice(0, 6);
+      if (d.length <= 2) return d;
+      if (d.length <= 4) return `${d.slice(0, 2)}-${d.slice(2)}`;
+      return `${d.slice(0, 2)}-${d.slice(2, 4)}-${d.slice(4, 6)}`;
+    };
+
+    const sendSupabaseBankDetailsEmail = async (bookingRow: Record<string, unknown>, force = false) => {
+      const sRaw = await getCollection('settings');
+      const s = (sRaw && typeof sRaw === 'object' ? sRaw : {}) as Record<string, unknown>;
+      const toEmail = String(bookingRow.email ?? '').trim();
+      const refId = String(bookingRow.id ?? '');
+      const amountGbp = (Math.max(0, Number(bookingRow.amount_pence ?? 0)) / 100).toFixed(2);
+      const subject = `Ignite Driving Academy — Slot Confirmed & Bank Transfer Details (${refId} · £${amountGbp})`;
+      if (!force && s.bankTransferEnabled === false) {
+        return { sent: false, mode: 'disabled', subject, recipientEmail: toEmail, message: 'Bank transfer option is turned off in Admin.' };
+      }
+      if (!force && s.autoSendBankDetailsOnConfirm === false) {
+        return { sent: false, mode: 'disabled', subject, recipientEmail: toEmail, message: 'Auto-email on confirm is turned off in Admin.' };
+      }
+      const sortCode = formatSort(s.bankSortCode);
+      const acctNo = String(s.bankAccountNumber ?? '').replace(/\D/g, '').slice(0, 8);
+      if (sortCode.length < 8 || acctNo.length < 8) {
+        return { sent: false, mode: 'missing_bank_details', subject, recipientEmail: toEmail, message: 'Save Sort Code and 8-digit Account Number in Admin first.' };
+      }
+      const resendKey = Deno.env.get('RESEND_API_KEY')?.trim();
+      if (!resendKey) {
+        return { sent: false, mode: 'missing_api_key', subject, recipientEmail: toEmail, message: 'Booking confirmed. Add RESEND_API_KEY secret in Supabase to enable automatic emailing, or send via WhatsApp.' };
+      }
+      const acctName = String(s.bankAccountName ?? '').trim() || 'Mohammed Farukh Khan trading as Ignite Driving Academy';
+      const refHint = String(s.bankReferenceHint ?? '').trim() || 'Please use your full name as the payment reference so we can match your payment to your booking.';
+      const bizEmail = String(s.businessEmail ?? '').trim() || 'ignitedrivingacademyy@gmail.com';
+      const phone = String(s.phoneNumber ?? '').trim() || '0786 66 77 66 7';
+      const fromAddr = Deno.env.get('RECEIPT_FROM_EMAIL')?.trim() || 'bookings@ignitedrivingacademy.com';
+      const html = `<!doctype html><html lang="en-GB"><body style="font-family:system-ui,sans-serif;background:#f0f9ff;padding:24px;color:#0f172a;"><div style="max-width:600px;margin:0 auto;background:#fff;border:1px solid #bae6fd;border-radius:14px;overflow:hidden;"><div style="background:#0a1b4d;color:#fff;padding:22px 24px;"><p style="margin:0;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#fde68a;">Slot Confirmed · Secure Payment Instructions</p><h1 style="margin:6px 0 0;font-size:20px;">Mohammed Farukh Khan trading as Ignite Driving Academy</h1><p style="margin:4px 0 0;font-size:12px;color:#cbd5e1;">Coventry (CV1–CV6) · ${escHtml(phone)} · ${escHtml(bizEmail)}</p></div><div style="padding:24px;font-size:14px;line-height:1.6;"><p>Hi <strong>${escHtml(bookingRow.name)}</strong>,</p><p>Your lesson slot has been confirmed. Please transfer in full upfront using the private details below (<strong>£0 fee</strong>):</p><div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:16px;margin:16px 0;"><p style="margin:4px 0;"><strong>Account Name:</strong> ${escHtml(acctName)}</p><p style="margin:4px 0;"><strong>Sort Code:</strong> <span style="font-family:monospace;">${escHtml(sortCode)}</span></p><p style="margin:4px 0;"><strong>Account Number:</strong> <span style="font-family:monospace;">${escHtml(acctNo)}</span></p><p style="margin:4px 0;"><strong>Amount:</strong> <span style="font-family:monospace;font-weight:700;">£${escHtml(amountGbp)}</span></p><p style="margin:4px 0;"><strong>Reference:</strong> ${escHtml(refId)} — ${escHtml(refHint)}</p></div><p style="font-size:12px;color:#475569;">Please keep these details private. 24h cancellation notice: ${escHtml(phone)} · Questions: ${escHtml(bizEmail)}.</p></div></div></body></html>`;
+      try {
+        const mailRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ from: fromAddr, reply_to: bizEmail, to: [toEmail], subject, html }),
+        });
+        if (!mailRes.ok) {
+          return { sent: false, mode: 'failed', subject, recipientEmail: toEmail, message: `Email service returned ${mailRes.status}. Send via WhatsApp as backup.` };
+        }
+        return { sent: true, mode: 'resend', subject, recipientEmail: toEmail, message: `Bank transfer details emailed to ${toEmail}.` };
+      } catch {
+        return { sent: false, mode: 'failed', subject, recipientEmail: toEmail, message: 'Could not reach email service. Send via WhatsApp as backup.' };
+      }
+    };
+
     const bookingPatch = path.match(/^\/api\/admin\/bookings\/([^/]+)$/);
     if (method === 'PATCH' && bookingPatch) {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const id = decodeURIComponent(bookingPatch[1]).slice(0, 40);
       const body = await req.json().catch(() => ({}));
       const status = typeof body?.status === 'string' ? body.status : '';
       if (status === 'paid') return json(req, { error: 'Status "paid" is webhook-only and cannot be set manually.' }, 403);
       if (!['pending', 'confirmed', 'cancelled', 'completed'].includes(status)) return json(req, { error: 'Status not in allow-list.' }, 400);
+      const { data: prev } = await adminDb.from('portal_bookings').select('status').eq('id', id).maybeSingle();
       const { data } = await adminDb.from('portal_bookings').update({ status }).eq('id', id).select('*').maybeSingle();
       if (!data) return json(req, { error: 'Booking not found.' }, 404);
       await appendAudit('booking.status_updated', 'owner', `${id} -> ${status}`);
-      return json(req, { booking: mapBookingRow(data as Record<string, unknown>) });
+      let bankDetailsEmail = null;
+      if (prev && String(prev.status) !== 'confirmed' && status === 'confirmed') {
+        bankDetailsEmail = await sendSupabaseBankDetailsEmail(data as Record<string, unknown>, false);
+        await appendAudit(bankDetailsEmail.sent ? 'booking.bank_details_email_sent' : 'booking.bank_details_email_skipped', 'owner', `${id} (${bankDetailsEmail.mode})`);
+      }
+      return json(req, { booking: mapBookingRow(data as Record<string, unknown>), bankDetailsEmail });
+    }
+
+    const sendBankMatch = path.match(/^\/api\/admin\/bookings\/([^/]+)\/send-bank-details$/);
+    if (method === 'POST' && sendBankMatch) {
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      const id = decodeURIComponent(sendBankMatch[1]).slice(0, 40);
+      const { data } = await adminDb.from('portal_bookings').select('*').eq('id', id).maybeSingle();
+      if (!data) return json(req, { error: 'Booking not found.' }, 404);
+      const bankDetailsEmail = await sendSupabaseBankDetailsEmail(data as Record<string, unknown>, true);
+      await appendAudit(bankDetailsEmail.sent ? 'booking.bank_details_email_resent' : 'booking.bank_details_email_failed', 'owner', `${id} (${bankDetailsEmail.mode})`);
+      return json(req, { booking: mapBookingRow(data as Record<string, unknown>), bankDetailsEmail });
     }
 
     const verifyMatch = path.match(/^\/api\/admin\/bookings\/([^/]+)\/verify-student$/);
     if (method === 'POST' && verifyMatch) {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const id = decodeURIComponent(verifyMatch[1]).slice(0, 40);
       const { data: existing } = await adminDb.from('portal_bookings').select('*').eq('id', id).maybeSingle();
       if (!existing) return json(req, { error: 'Booking not found.' }, 404);
@@ -902,18 +1746,32 @@ Deno.serve(async (req: Request) => {
     }
 
     if (method === 'GET' && path === '/api/admin/payment-reminders') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const { data } = await adminDb.from('portal_bookings').select('*').eq('status', 'pending').order('created_at', { ascending: false }).limit(100);
       return json(req, { dispatches: [], provisionalBookings: (data ?? []).map((b) => mapBookingRow(b as Record<string, unknown>)) });
     }
 
     if (method === 'POST' && path === '/api/admin/payment-reminders/run') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       return json(req, { sentCount: 0, allDispatches: [] });
     }
 
+    // Safe governance panel endpoints so Enterprise, CMS & Backups tab loads cleanly on Supabase
+    if (method === 'GET' && path === '/api/cms/draft') {
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      return json(req, { publishedVersion: 1, publishedAt: null, hasUnpublishedChanges: false, revisions: [] });
+    }
+    if (method === 'GET' && path === '/api/admin/refunds') {
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      return json(req, { requests: [] });
+    }
+    if (method === 'GET' && path === '/api/admin/backups') {
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      return json(req, { backups: [] });
+    }
+
     if (method === 'GET' && path === '/api/admin/audit-log') {
-      if (!(await isValidSession(req))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
+      if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
       const [{ count: bookingsCount }, { count: activeSessionsCount }, { count: auditLogCount }, { data: recentAudit }, promoLive] =
         await Promise.all([
           adminDb.from('portal_bookings').select('id', { count: 'exact', head: true }),
@@ -936,14 +1794,14 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Public enquiry form
+    // --- Public Enquiry ---
     if (method === 'POST' && path === '/api/enquiry') {
       const body = await req.json().catch(() => ({}));
-      const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 120) : '';
-      const email = typeof body?.email === 'string' ? body.email.trim().slice(0, 180) : '';
-      const phone = typeof body?.phone === 'string' ? body.phone.trim().slice(0, 40) : '';
-      const postcode = typeof body?.postcode === 'string' ? body.postcode.trim().toUpperCase().slice(0, 12) : '';
-      const message = typeof body?.message === 'string' ? body.message.trim().slice(0, 2000) : '';
+      const name = cleanStr(body?.name, 120);
+      const email = cleanStr(body?.email, 180);
+      const phone = cleanStr(body?.phone, 40);
+      const postcode = cleanStr(body?.postcode, 12).toUpperCase();
+      const message = cleanStr(body?.message, 2000);
       if (!name || !message) return json(req, { error: 'Please include your name and message.' }, 400);
       if (postcode && !CV_POSTCODE_REGEX.test(postcode)) {
         return json(req, { error: 'We currently cover Coventry CV1–CV6 pick-up postcodes only.' }, 400);
@@ -952,45 +1810,279 @@ Deno.serve(async (req: Request) => {
       return json(req, { ok: true, message: 'Enquiry received. We will reply shortly.' });
     }
 
-    // Ask Alisha AI concierge (uses Gemini when GEMINI_API_KEY secret is set, otherwise instant Ignite FAQ)
+    // --- Pupil WhatsApp Profile, Debrief & Read-Only "My Progress" View ---
+    const progressProfileMatch = path.match(/^\/api\/staff\/students\/([^/]+)\/progress-profile$/);
+    if (method === 'PATCH' && progressProfileMatch) {
+      const auth = await requireRoles(req, ['owner', 'admin', 'instructor']);
+      if (!auth) return json(req, { error: 'Staff sign-in required.' }, 401);
+      const studentId = decodeURIComponent(progressProfileMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const rawStudents = await getCollection('students');
+      const students = Array.isArray(rawStudents) ? (rawStudents as Array<Record<string, unknown>>) : [];
+      const idx = students.findIndex((s) => String(s.id) === studentId);
+      if (idx === -1) return json(req, { error: 'Pupil record not found.' }, 404);
+      const existing = students[idx];
+      if (auth.user.role === 'instructor' && auth.user.instructorId && String(existing.instructorId) !== auth.user.instructorId) {
+        return json(req, { error: 'You can only update your own assigned pupils.' }, 403);
+      }
+
+      const makeShareToken = () => {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        return toHex(bytes);
+      };
+
+      let nextPinHash = typeof existing.progressPinHash === 'string' ? existing.progressPinHash : undefined;
+      if (body?.clearPin === true) {
+        nextPinHash = undefined;
+      } else if (typeof body?.progressPin === 'string' && body.progressPin.trim() !== '') {
+        const pin = body.progressPin.trim();
+        if (!/^\d{4,6}$/.test(pin)) return json(req, { error: 'Progress PIN must be 4 to 6 digits.' }, 400);
+        const h = await hashSecret(pin);
+        nextPinHash = `pbkdf2:${h.iterations}:${h.salt}:${h.hashHex}`;
+      }
+
+      const nextToken =
+        body?.rotateToken === true
+          ? makeShareToken()
+          : (typeof existing.progressShareToken === 'string' && existing.progressShareToken) ||
+            (body?.ensureToken !== false ? makeShareToken() : undefined);
+
+      const updated: Record<string, unknown> = {
+        ...existing,
+        whatsappPhone: typeof body?.whatsappPhone === 'string' ? cleanStr(body.whatsappPhone, 32) : existing.whatsappPhone,
+        progressShareToken: nextToken,
+        progressPinHash: nextPinHash,
+        progressPinEnabled: Boolean(nextPinHash),
+      };
+      const nextStudents = [...students];
+      nextStudents[idx] = updated;
+      await setCollection('students', nextStudents);
+      const { progressPinHash: _omit, ...safeStudent } = updated;
+      return json(req, { ok: true, student: safeStudent });
+    }
+
+    const debriefMatch = path.match(/^\/api\/staff\/students\/([^/]+)\/debrief$/);
+    if (method === 'POST' && debriefMatch) {
+      const auth = await requireRoles(req, ['owner', 'admin', 'instructor']);
+      if (!auth) return json(req, { error: 'Staff sign-in required.' }, 401);
+      const studentId = decodeURIComponent(debriefMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const rawStudents = await getCollection('students');
+      const students = Array.isArray(rawStudents) ? (rawStudents as Array<Record<string, unknown>>) : [];
+      const idx = students.findIndex((s) => String(s.id) === studentId);
+      if (idx === -1) return json(req, { error: 'Pupil record not found.' }, 404);
+      const existing = students[idx];
+      if (auth.user.role === 'instructor' && auth.user.instructorId && String(existing.instructorId) !== auth.user.instructorId) {
+        return json(req, { error: 'You can only update your own assigned pupils.' }, 403);
+      }
+
+      const whatWentWell = cleanStr(body?.whatWentWell, 800);
+      const focusNextLesson = cleanStr(body?.focusNextLesson, 800);
+      const instructorPrepBriefing = cleanStr(body?.instructorPrepBriefing, 1200);
+      const learnerMessage = cleanStr(body?.learnerMessage, 1200);
+      const incomingSkills = body?.dvsaSkills && typeof body.dvsaSkills === 'object' ? (body.dvsaSkills as Record<string, unknown>) : null;
+      const nextSkills: Record<string, number> = {
+        ...((existing.dvsaSkills && typeof existing.dvsaSkills === 'object' ? existing.dvsaSkills : {}) as Record<string, number>),
+      };
+      if (incomingSkills) {
+        for (let n = 1; n <= 27; n++) {
+          const key = `sk-${n}`;
+          const v = incomingSkills[key];
+          if (typeof v === 'number' && Number.isFinite(v)) {
+            nextSkills[key] = Math.max(0, Math.min(5, Math.round(v)));
+          }
+        }
+      }
+      let pts = 0;
+      for (let n = 1; n <= 27; n++) pts += nextSkills[`sk-${n}`] ?? 0;
+      const pct = Math.round((pts / (27 * 5)) * 100);
+      const att = typeof existing.attendanceRate === 'number' ? existing.attendanceRate : 95;
+      const ready =
+        typeof body?.testReadyScore === 'number' && Number.isFinite(body.testReadyScore)
+          ? Math.max(0, Math.min(100, Math.round(body.testReadyScore)))
+          : Math.max(0, Math.min(100, Math.round(pct * 0.85 + att * 0.15)));
+
+      const existingDebriefs = Array.isArray(existing.lessonDebriefs) ? (existing.lessonDebriefs as Array<Record<string, unknown>>) : [];
+      const newDebrief =
+        whatWentWell || focusNextLesson || instructorPrepBriefing
+          ? {
+              id: `deb-${crypto.randomUUID().slice(0, 12)}`,
+              date: cleanStr(body?.date, 20) || new Date().toISOString().slice(0, 10),
+              whatWentWell: whatWentWell || 'Steady progress and calm vehicle control throughout the lesson.',
+              focusNextLesson: focusNextLesson || 'Continue building independent routines across Coventry routes.',
+              testReadyScore: ready,
+              instructorPrepBriefing: instructorPrepBriefing || undefined,
+              createdBy: auth.user.fullName,
+              createdAt: new Date().toISOString(),
+            }
+          : null;
+
+      const updated: Record<string, unknown> = {
+        ...existing,
+        whatsappPhone: typeof body?.whatsappPhone === 'string' ? cleanStr(body.whatsappPhone, 32) : existing.whatsappPhone,
+        dvsaSkills: nextSkills,
+        syllabusProgress: pct,
+        readinessScore: ready,
+        status: pct >= 85 ? 'Test Ready' : existing.status === 'Paused' ? 'Paused' : 'Active',
+        lastAiSkillsSummary: learnerMessage || existing.lastAiSkillsSummary,
+        lastInstructorPrepBriefing: instructorPrepBriefing || existing.lastInstructorPrepBriefing,
+        progressShareToken:
+          (typeof existing.progressShareToken === 'string' && existing.progressShareToken) ||
+          (() => {
+            const bytes = new Uint8Array(16);
+            crypto.getRandomValues(bytes);
+            return toHex(bytes);
+          })(),
+        lessonDebriefs: newDebrief ? [newDebrief, ...existingDebriefs].slice(0, 30) : existingDebriefs,
+      };
+
+      const nextStudents = [...students];
+      nextStudents[idx] = updated;
+      await setCollection('students', nextStudents);
+      const { progressPinHash: _omit, ...safeStudent } = updated;
+      return json(req, { ok: true, student: safeStudent, debrief: newDebrief });
+    }
+
+    const publicProgressMatch = path.match(/^\/api\/progress\/([^/]+)$/);
+    if ((method === 'GET' || method === 'POST') && publicProgressMatch) {
+      const token = decodeURIComponent(publicProgressMatch[1]);
+      if (!/^[A-Za-z0-9_-]{16,80}$/.test(token)) {
+        return json(req, { error: 'This progress link is invalid or has been refreshed by your instructor.' }, 404);
+      }
+      const rawStudents = await getCollection('students');
+      const students = Array.isArray(rawStudents) ? (rawStudents as Array<Record<string, unknown>>) : [];
+      const student = students.find((s) => typeof s.progressShareToken === 'string' && timingSafeEqualStr(s.progressShareToken, token));
+      if (!student) {
+        return json(req, { error: 'This progress link is invalid or has been refreshed by your instructor.' }, 404);
+      }
+      const firstName = String(student.name || 'Learner').trim().split(/\s+/)[0] || 'Learner';
+      const pinHash = typeof student.progressPinHash === 'string' ? student.progressPinHash : '';
+      if (pinHash) {
+        if (method === 'GET') {
+          return json(req, { requiresPin: true, firstName });
+        }
+        const body = await req.json().catch(() => ({}));
+        const pin = typeof body?.pin === 'string' ? body.pin.trim() : '';
+        let okPin = false;
+        if (/^\d{4,6}$/.test(pin) && pinHash.startsWith('pbkdf2:')) {
+          const [, iterStr, salt, expectedHex] = pinHash.split(':');
+          const derivedHex = await pbkdf2Hex(pin, salt, Number(iterStr) || PBKDF2_ITERATIONS);
+          okPin = timingSafeEqualStr(derivedHex, expectedHex);
+        }
+        if (!okPin) {
+          return json(req, { error: 'Incorrect PIN. Please check with your instructor and try again.' }, 401);
+        }
+      }
+
+      const skills = (student.dvsaSkills && typeof student.dvsaSkills === 'object' ? student.dvsaSkills : {}) as Record<string, number>;
+      let pts = 0;
+      let ind = 0;
+      for (let n = 1; n <= 27; n++) {
+        const lvl = Number(skills[`sk-${n}`] ?? 0);
+        pts += lvl;
+        if (lvl === 5) ind += 1;
+      }
+      const pct = Math.round((pts / (27 * 5)) * 100);
+      const groups = [
+        { id: 'control', label: 'Control', nums: [1, 2, 3] },
+        { id: 'junctions_roundabouts', label: 'Junctions & Roundabouts', nums: [10, 11, 12, 13] },
+        { id: 'positioning_mirrors', label: 'Positioning & Mirrors', nums: [4, 5, 6, 7, 8, 9, 15, 18, 19] },
+        { id: 'manoeuvres', label: 'Manoeuvres', nums: [20, 21, 22, 23, 24] },
+        { id: 'independent_driving', label: 'Independent Driving', nums: [14, 16, 17, 25, 26] },
+        { id: 'show_me_tell_me', label: 'Show Me/Tell Me', nums: [27] },
+      ];
+      const competencies = groups.map((g) => {
+        const vals = g.nums.map((n) => Number(skills[`sk-${n}`] ?? 0));
+        const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+        return {
+          id: g.id,
+          label: g.label,
+          level: avg > 0 ? Math.max(1, Math.min(5, Math.round(avg))) : 0,
+          rawAverage: Number(avg.toFixed(1)),
+          skillCount: g.nums.length,
+          skills: g.nums.map((n) => ({ id: `sk-${n}`, number: n, title: `Skill #${n}`, level: Number(skills[`sk-${n}`] ?? 0) })),
+        };
+      });
+      const recentDebriefs = (Array.isArray(student.lessonDebriefs) ? (student.lessonDebriefs as Array<Record<string, unknown>>) : [])
+        .slice(0, 12)
+        .map((d) => ({
+          id: String(d.id || ''),
+          date: String(d.date || ''),
+          whatWentWell: String(d.whatWentWell || ''),
+          focusNextLesson: String(d.focusNextLesson || ''),
+          testReadyScore: Number(d.testReadyScore || 0),
+        }));
+
+      return json(req, {
+        requiresPin: false,
+        firstName,
+        displayName: firstName,
+        transmission: String(student.transmission || 'Manual'),
+        hoursCompleted: Number(student.hoursCompleted || 0),
+        hoursBooked: Number(student.hoursBooked || 0),
+        testReadyScore: Number(student.readinessScore || pct),
+        syllabusProgress: pct,
+        independentCount: ind,
+        totalSkills: 27,
+        competencies,
+        recentDebriefs,
+      });
+    }
+
+    // --- Ask Alisha Concierge (Always returns non-empty JSON or SSE) ---
     if (method === 'POST' && path === '/api/ai/concierge') {
       const body = await req.json().catch(() => ({}));
-      const message = typeof body?.message === 'string' ? body.message.trim().slice(0, 800) : '';
+      const message = cleanStr(body?.message, 800);
       if (!message) return json(req, { error: 'Please enter a question.' }, 400);
 
+      const wantsStream =
+        body?.stream === true || (req.headers.get('accept') || '').includes('text/event-stream');
+
       let replyText = instantConciergeReply(message);
+      let usedModel = 'ignite-instant';
       if (GEMINI_API_KEY) {
         try {
           const gRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+            `https://generativelanguage.googleapis.com/v1beta/interactions`,
             {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': GEMINI_API_KEY,
+                'User-Agent': 'aistudio-build',
+              },
               body: JSON.stringify({
-                systemInstruction: {
-                  parts: [{
-                    text: 'You are Alisha, the friendly assistant for Ignite Driving Academy in Coventry (CV1–CV6 pick-up only). Prices: 1h £34, 1.5h £52, 2h £65, 5h block £160.00, 10h block £310.00, 20h block £600.00. Standard bookings 09:00–19:00, rolling 7-day advance booking rule. Intensive courses split 50/50 deposit/balance. 14-day proportionate cancellation right. Phone/WhatsApp: 0786 66 77 66 7. Keep replies concise and warm.',
-                  }],
-                },
-                contents: [{ role: 'user', parts: [{ text: message }] }],
+                model: 'gemini-helium',
+                store: false,
+                system_instruction:
+                  'You are Alisha, the friendly assistant for Ignite Driving Academy in Coventry (CV1–CV6 pick-up only). Manual lessons: 1h £36 (£36/hr), 2h £68 (£34/hr), 5h £170 (£34/hr), 10h £330 (£33/hr), 20h £640 (£32/hr). Manual 1-to-1 Intensive Courses: 10h £500, 20h £900, 30h £1,300, 40h £1,700 (practical test fee is not included). Standard bookings 09:00–19:00, rolling 7-day advance booking rule. Full upfront payment (no instalments or partial deposits, no extra booking fees). 14-day proportionate cancellation right. Phone/WhatsApp: 0786 66 77 66 7. Keep replies concise and warm.',
+                input: message,
               }),
             }
           );
           if (gRes.ok) {
-            const gData = await gRes.json();
-            const candidate = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (typeof candidate === 'string' && candidate.trim()) replyText = candidate.trim();
+            const gData = await gRes.json().catch(() => null);
+            const candidate = gData?.output_text;
+            if (typeof candidate === 'string' && candidate.trim()) {
+              replyText = candidate.trim();
+              usedModel = 'gemini-helium';
+            }
           }
         } catch {
-          // Graceful instant fallback above
+          // Graceful verified instant reply fallback above
         }
+      }
+
+      if (!wantsStream) {
+        return json(req, { reply: replyText, model: usedModel });
       }
 
       const encoder = new TextEncoder();
       const stream = new ReadableStream({
         start(controller) {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify({ delta: replyText })}\n\n`));
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ done: true })}\n\n`));
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ done: true, model: usedModel })}\n\n`));
           controller.close();
         },
       });

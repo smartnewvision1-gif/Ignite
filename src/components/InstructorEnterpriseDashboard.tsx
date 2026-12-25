@@ -17,6 +17,7 @@ import { getApiUrl } from '../lib/portalConfig';
 
 interface InstructorEnterpriseDashboardProps {
   staffToken: string;
+  onAuthExpired?: () => void;
   instructors: Instructor[];
   students: Student[];
   lessons: LessonSlot[];
@@ -27,6 +28,7 @@ interface InstructorEnterpriseDashboardProps {
 
 export const InstructorEnterpriseDashboard: React.FC<InstructorEnterpriseDashboardProps> = ({
   staffToken,
+  onAuthExpired,
   instructors,
   students,
   lessons,
@@ -187,6 +189,10 @@ export const InstructorEnterpriseDashboard: React.FC<InstructorEnterpriseDashboa
         instructors?: Instructor[];
         error?: string;
       };
+      if (res.status === 401) {
+        onAuthExpired?.();
+        throw new Error('Your staff session expired. Please unlock the portal again.');
+      }
       if (!res.ok) throw new Error(json.error || 'Could not add instructor.');
       if (json.instructors) onUpdateInstructors(json.instructors);
       if (json.instructor) setSelectedId(json.instructor.id);
@@ -233,6 +239,10 @@ export const InstructorEnterpriseDashboard: React.FC<InstructorEnterpriseDashboa
         instructors?: Instructor[];
         error?: string;
       };
+      if (res.status === 401) {
+        onAuthExpired?.();
+        throw new Error('Your staff session expired. Please unlock the portal again.');
+      }
       if (!res.ok) throw new Error(json.error || 'Could not update instructor.');
       if (json.instructors) onUpdateInstructors(json.instructors);
       setFeedback(`Updated franchise & profile terms for ${editingInst.name}.`);
@@ -272,6 +282,10 @@ export const InstructorEnterpriseDashboard: React.FC<InstructorEnterpriseDashboa
         financeEntry?: FinancialEntry;
         error?: string;
       };
+      if (res.status === 401) {
+        onAuthExpired?.();
+        throw new Error('Your staff session expired. Please unlock the portal again.');
+      }
       if (!res.ok) throw new Error(json.error || 'Could not record franchise payment.');
       if (json.instructors) onUpdateInstructors(json.instructors);
       if (json.financeEntry && onAddFinance) onAddFinance(json.financeEntry);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, HelpCircle } from 'lucide-react';
-import type { LegalDocId, SiteSettings } from '../types';
+import { ALL_LESSON_PACKAGES, getPackagePrice } from '../data/seedData';
+import type { LegalDocId, LessonPackageId, SiteSettings } from '../types';
 
 type FaqCategory = 'All' | 'Pick-Up & Lessons' | 'Prices & Offers' | 'Refunds & Notice' | 'Learners Portal & Tests';
 
@@ -70,7 +71,22 @@ export function FaqSection({
       id: 'faq-prices',
       category: 'Prices & Offers',
       question: 'How much do driving lessons, blocks, and intensive courses cost?',
-      answer: `Single lessons are £${settings.defaultHourlyRate}.00 (1 hr), £52.00 (1.5 hrs), or £65.00 (2 hrs recommended). Prepaid block bookings offer the best value per hour at £160.00 (5 hrs), £310.00 (10 hrs — save £3/hr vs single lessons), and £600.00 (20 hrs — save £4/hr vs single lessons).${settings.studentDiscountEnabled ? ` Promotional offer active: ${settings.discountPct}% off block bookings for verified students, paid in full (ID required).` : ''} Intensive courses run from £440 (10 hrs) to £1,600 (40 hrs). Credit card charges may apply for all payment methods.`,
+      answer: (() => {
+        const priceFor = (id: LessonPackageId) => {
+          const pkg = ALL_LESSON_PACKAGES.find((p) => p.id === id);
+          return pkg ? getPackagePrice(pkg, settings) : 0;
+        };
+        const p1 = priceFor('single1');
+        const p2 = priceFor('single2');
+        const p5 = priceFor('block5');
+        const p10 = priceFor('block10');
+        const p20 = priceFor('block20');
+        const i10 = priceFor('intensive10');
+        const i20 = priceFor('intensive20');
+        const i30 = priceFor('intensive30');
+        const i40 = priceFor('intensive40');
+        return `Manual Driving Lessons are £${p1.toLocaleString('en-GB')} (1 hr · £${p1}/hr), £${p2.toLocaleString('en-GB')} (2 hrs · £${Math.round(p2 / 2)}/hr), £${p5.toLocaleString('en-GB')} (5 hrs · £${Math.round(p5 / 5)}/hr), £${p10.toLocaleString('en-GB')} (10 hrs · £${Math.round(p10 / 10)}/hr), and £${p20.toLocaleString('en-GB')} (20 hrs · £${Math.round(p20 / 20)}/hr), paid in full upfront via Manual Bank Transfer or card with no booking fees or instalments.${settings.studentDiscountEnabled ? ` Promotional offer active: ${settings.discountPct}% off block bookings for verified students, paid in full (ID required).` : ''} Intensive Driving Courses (Manual, 1-to-1) are £${i10.toLocaleString('en-GB')} (10 hrs), £${i20.toLocaleString('en-GB')} (20 hrs), £${i30.toLocaleString('en-GB')} (30 hrs), and £${i40.toLocaleString('en-GB')} (40 hrs). Practical test fee is not included.`;
+      })(),
     },
     {
       id: 'faq-portal',
@@ -90,7 +106,7 @@ export function FaqSection({
       id: 'faq-instructor',
       category: 'Pick-Up & Lessons',
       question: 'Who runs Ignite Driving Academy in Coventry?',
-      answer: `Ignite Driving Academy is led independently in Coventry by DVSA Approved Driving Instructor (ADI) ${settings.leadInstructorName} (previously trading as Lucky Driving School Coventry) with ${settings.googleRating.toFixed(1)}★ across ${settings.googleReviewCount} Google reviews. Current focus: ${
+      answer: `Ignite Driving Academy is led independently in Coventry by ${settings.leadInstructorName} — DVSA Approved Driving Instructor (ADI), Registered Pass Plus Instructor, and NSPCC Safeguarding Certified (CPD-certified: Introduction to Safeguarding & Child Protection, 18/08/2026; Keeping 16 to 25 Year Olds Safe from Abuse, 19/08/2026), previously trading as Lucky Driving School Coventry, with ${settings.googleRating.toFixed(1)}★ across ${settings.googleReviewCount} Google reviews. Current focus: ${
         [
           settings.manualLessonsEnabled ? 'Manual driving lessons' : null,
           settings.intensiveCoursesEnabled ? 'Intensive courses' : null,

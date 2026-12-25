@@ -72,7 +72,7 @@ const AGENTS: AgentCardMeta[] = [
       },
       {
         label: '14-day refund request',
-        prompt: 'A learner bought a 10-hour block (£310) 5 days ago, has not taken any lessons yet, and asks how the 14-day refund works.',
+        prompt: 'A learner bought a 10-hour block (£330) 5 days ago, has not taken any lessons yet, and asks how the 14-day refund works.',
       },
     ],
   },
@@ -112,7 +112,7 @@ const AGENTS: AgentCardMeta[] = [
     presets: [
       {
         label: '20-hour block value campaign',
-        prompt: 'Promote our 20-hour block (£600, saving £4/hr vs single lessons) to Coventry City Centre, Binley, and Earlsdon learners.',
+        prompt: 'Promote our 20-hour block (£640, £32/hr — saving £4/hr vs 1-hour lessons) to Coventry City Centre, Binley, and Earlsdon learners.',
       },
       {
         label: '£45 Taster launch',
@@ -120,7 +120,7 @@ const AGENTS: AgentCardMeta[] = [
       },
       {
         label: 'Fast-pass intensive push',
-        prompt: 'Create a campaign for our 20-hour (£840) and 30-hour (£1,260) intensive courses for learners with upcoming Bayton Road test dates.',
+        prompt: 'Create a campaign for our 20-hour (£900) and 30-hour (£1,300) intensive courses for learners with upcoming Bayton Road test dates.',
       },
     ],
   },
@@ -144,7 +144,7 @@ const AGENTS: AgentCardMeta[] = [
       },
       {
         label: 'Weekly lesson reminder',
-        prompt: 'Create an engaging weekly post explaining why 2-hour Coventry lessons (£65) help learners pass faster than 1-hour lessons.',
+        prompt: 'Create an engaging weekly post explaining why 2-hour Coventry lessons (£68) help learners pass faster than 1-hour lessons.',
       },
     ],
   },
@@ -208,7 +208,7 @@ const AGENTS: AgentCardMeta[] = [
     presets: [
       {
         label: '3-day payment reminder',
-        prompt: 'Learner booked a provisional 10-hour block (£310) starting next Monday. Send the 3-day payment deadline reminder.',
+        prompt: 'Learner booked a provisional 10-hour block (£330) starting next Monday. Send the 3-day payment deadline reminder.',
       },
       {
         label: '24h lesson confirmation',

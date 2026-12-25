@@ -22,6 +22,12 @@ import type {
 } from '../types';
 import { getApiUrl, PORTAL_DOMAINS } from '../lib/portalConfig';
 import { sanitizeInput } from '../lib/sanitize';
+import { safeReadJsonResponse } from '../lib/safeJson';
+import {
+  DvsaSkillsTracker,
+  type DebriefSavePayload,
+  type ProgressProfileSavePayload,
+} from './DvsaSkillsTracker';
 
 interface InstructorStaffPortalProps {
   settings: SiteSettings;
@@ -59,20 +65,102 @@ export function InstructorStaffPortal({
   const [slotAddress, setSlotAddress] = useState('');
   const [slotTopic, setSlotTopic] = useState('Structured Coventry roundabout & mirror drills');
   const [slotFeedback, setSlotFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [staffTab, setStaffTab] = useState<'overview' | 'debrief'>('overview');
+  const [selectedDebriefStudentId, setSelectedDebriefStudentId] = useState<string>('');
 
   const loadWorkspace = useCallback(async (activeToken: string) => {
     const res = await fetch(getApiUrl('/api/staff/workspace'), {
       headers: { Authorization: `Bearer ${activeToken}` },
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      setToken(null);
+      setUser(null);
+      setWorkspace(null);
+      setAuthError('Your session expired. Please sign in again.');
+      throw new Error('Your session expired. Please sign in again.');
+    }
     if (!res.ok) {
       throw new Error(data.error || 'Staff permissions required.');
     }
     setWorkspace(data as ScopedStaffWorkspace);
     if (Array.isArray(data.students) && data.students[0]?.id) {
       setSlotStudentId((prev) => prev || data.students[0].id);
+      setSelectedDebriefStudentId((prev) => prev || data.students[0].id);
     }
   }, []);
+
+  const handleUpdateLocalStudent = useCallback((id: string, patch: Partial<Student>) => {
+    setWorkspace((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        students: prev.students.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+      };
+    });
+  }, []);
+
+  const handleSaveProgressProfile = useCallback(
+    async (studentId: string, payload: ProgressProfileSavePayload): Promise<Student | null> => {
+      if (!token) throw new Error('Please sign in again.');
+      const res = await fetch(
+        getApiUrl(`/api/staff/students/${encodeURIComponent(studentId)}/progress-profile`),
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(payload),
+        }
+      );
+      const { data } = await safeReadJsonResponse<{ ok?: boolean; student?: Student; error?: string }>(res);
+      if (res.status === 401) {
+        setToken(null);
+        setUser(null);
+        setWorkspace(null);
+        setAuthError('Your session expired. Please sign in again.');
+        throw new Error('Your session expired. Please sign in again.');
+      }
+      if (!res.ok || !data?.student) {
+        throw new Error(data?.error || 'Could not save pupil progress link.');
+      }
+      handleUpdateLocalStudent(studentId, data.student);
+      return data.student;
+    },
+    [token, handleUpdateLocalStudent]
+  );
+
+  const handleSaveDebrief = useCallback(
+    async (studentId: string, payload: DebriefSavePayload): Promise<Student | null> => {
+      if (!token) throw new Error('Please sign in again.');
+      const res = await fetch(
+        getApiUrl(`/api/staff/students/${encodeURIComponent(studentId)}/debrief`),
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(payload),
+        }
+      );
+      const { data } = await safeReadJsonResponse<{ ok?: boolean; student?: Student; error?: string }>(res);
+      if (res.status === 401) {
+        setToken(null);
+        setUser(null);
+        setWorkspace(null);
+        setAuthError('Your session expired. Please sign in again.');
+        throw new Error('Your session expired. Please sign in again.');
+      }
+      if (!res.ok || !data?.student) {
+        throw new Error(data?.error || 'Could not save lesson debrief.');
+      }
+      handleUpdateLocalStudent(studentId, data.student);
+      return data.student;
+    },
+    [token, handleUpdateLocalStudent]
+  );
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -160,7 +248,14 @@ export function InstructorStaffPortal({
         focusTopic: sanitizeInput(slotTopic, 140),
       }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      setToken(null);
+      setUser(null);
+      setWorkspace(null);
+      setAuthError('Your session expired. Please sign in again.');
+      return;
+    }
     if (!res.ok) {
       setSlotFeedback({ ok: false, msg: data.error || 'Could not schedule lesson.' });
       return;
@@ -320,7 +415,7 @@ export function InstructorStaffPortal({
                 </h1>
               </div>
 
-              <div className="grid grid-cols-3 gap-4 text-right font-mono tabular-nums">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 text-left sm:text-right w-full md:w-auto font-mono tabular-nums">
                 <div>
                   <p className="text-[11px] text-slate-500">Assigned Learners</p>
                   <p className="text-lg font-bold text-slate-900">{workspace.students.length}</p>
@@ -336,6 +431,52 @@ export function InstructorStaffPortal({
               </div>
             </section>
 
+            {/* Portal Section Switcher */}
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Staff Portal sections">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={staffTab === 'overview'}
+                onClick={() => setStaffTab('overview')}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl border transition-colors ${
+                  staffTab === 'overview'
+                    ? 'bg-[#1B43B8] text-white border-[#1B43B8]'
+                    : 'bg-white text-[#061133] border-sky-200 hover:bg-sky-50'
+                }`}
+              >
+                <CalendarDays className="w-4 h-4" aria-hidden="true" />
+                Overview &amp; Diary
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={staffTab === 'debrief'}
+                onClick={() => setStaffTab('debrief')}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl border transition-colors ${
+                  staffTab === 'debrief'
+                    ? 'bg-[#1B43B8] text-white border-[#1B43B8]'
+                    : 'bg-white text-[#061133] border-sky-200 hover:bg-sky-50'
+                }`}
+              >
+                <ClipboardList className="w-4 h-4" aria-hidden="true" />
+                AI Lesson Debrief &amp; DVSA Progress Tracker
+              </button>
+            </div>
+
+            {staffTab === 'debrief' ? (
+              <DvsaSkillsTracker
+                students={workspace.students}
+                instructors={workspace.instructors}
+                selectedStudentId={selectedDebriefStudentId}
+                onSelectStudentId={setSelectedDebriefStudentId}
+                onUpdateStudent={handleUpdateLocalStudent}
+                onSaveProgressProfile={handleSaveProgressProfile}
+                onSaveDebrief={handleSaveDebrief}
+                onSendLearnerFeedback={() => {}}
+                settings={settings}
+              />
+            ) : (
+              <>
             {/* Conflict-Checked Slot Scheduling */}
             <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
               <div className="border-b border-slate-200 pb-3">
@@ -483,6 +624,8 @@ export function InstructorStaffPortal({
                 </section>
               </div>
             </div>
+              </>
+            )}
           </div>
         )}
       </main>

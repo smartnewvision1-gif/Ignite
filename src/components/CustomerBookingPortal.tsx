@@ -31,14 +31,16 @@ import type {
   TransmissionType,
 } from '../types';
 import { getApiUrl, PORTAL_DOMAINS } from '../lib/portalConfig';
-import { ALL_LESSON_PACKAGES } from '../data/seedData';
+import { ALL_LESSON_PACKAGES, getPackagePrice } from '../data/seedData';
 import {
   calculateDvsaProgress,
   DVSA_27_SKILLS,
   DVSA_SKILL_CATEGORIES,
   DVSA_SKILL_LEVELS,
 } from '../data/dvsaSkillsData';
-import { isCoventryPostcode } from '../lib/sanitize';
+import { isCoventryPostcode, isValidEmail, sanitizeEmail, sanitizeInput } from '../lib/sanitize';
+import { BankTransferDetailsBox } from './BankTransferDetailsBox';
+import { PricingTabsSection } from './PricingTabsSection';
 
 interface AvailabilitySlot {
   instructorId: string;
@@ -88,6 +90,35 @@ function getDefaultUkDatePlusDays(days: number): string {
   const dt = new Date(Date.UTC(y, m - 1, d));
   dt.setUTCDate(dt.getUTCDate() + days);
   return dt.toISOString().slice(0, 10);
+}
+
+function getSlotPackageInfo(
+  durationHours: number,
+  settings?: Pick<SiteSettings, 'pricingOverrides'>
+): {
+  packageId: LessonPackage['id'];
+  label: string;
+  priceGbp: number;
+} {
+  if (durationHours === 1) {
+    return {
+      packageId: 'single1',
+      label: '1-Hour Lesson',
+      priceGbp: getPackagePrice({ id: 'single1', basePrice: 36 }, settings),
+    };
+  }
+  if (durationHours === 1.5) {
+    return {
+      packageId: 'single1_5',
+      label: '1.5-Hour Lesson',
+      priceGbp: getPackagePrice({ id: 'single1_5', basePrice: 54 }, settings),
+    };
+  }
+  return {
+    packageId: 'single2',
+    label: '2-Hour Lesson',
+    priceGbp: getPackagePrice({ id: 'single2', basePrice: 68 }, settings),
+  };
 }
 
 interface PortalInstructorSummary {
@@ -175,6 +206,55 @@ export function CustomerBookingPortal({
   const [availableSlots, setAvailableSlots] = useState<AvailabilitySlot[]>([]);
   const [availMeta, setAvailMeta] = useState<AvailabilityMeta | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
+
+  // Booking & Bank Transfer Confirmation Modal state (for "Book Slot")
+  const [pendingSlot, setPendingSlot] = useState<AvailabilitySlot | null>(null);
+  const [slotFullName, setSlotFullName] = useState('');
+  const [slotEmail, setSlotEmail] = useState('');
+  const [slotPhone, setSlotPhone] = useState('');
+  const [slotPostcodeModal, setSlotPostcodeModal] = useState('CV1 2GT');
+  const [slotAddressModal, setSlotAddressModal] = useState('');
+  const [slotAcceptedTerms, setSlotAcceptedTerms] = useState(false);
+  const [slotSubmitting, setSlotSubmitting] = useState(false);
+  const [slotError, setSlotError] = useState<string | null>(null);
+  const [slotReceipt, setSlotReceipt] = useState<{
+    bookingId: string;
+    totalAmount: number;
+    date: string;
+    time: string;
+    durationHours: number;
+    postcode: string;
+    status: string;
+  } | null>(null);
+
+  const openSlotPaymentModal = (slot: AvailabilitySlot) => {
+    setPendingSlot(slot);
+    setSlotFullName(authUser?.fullName || fullName || '');
+    setSlotEmail(authUser?.email || email || '');
+    setSlotPhone(authUser?.phone || phone || '');
+    setSlotPostcodeModal((slotPostcode.trim() || authUser?.postcode || postcode || 'CV1 2GT').toUpperCase());
+    setSlotAddressModal(slotAddress.trim() || '');
+    setSlotAcceptedTerms(false);
+    setSlotSubmitting(false);
+    setSlotError(null);
+    setSlotReceipt(null);
+  };
+
+  const closeSlotPaymentModal = () => {
+    setPendingSlot(null);
+    setSlotError(null);
+    setSlotSubmitting(false);
+    setSlotReceipt(null);
+  };
+
+  useEffect(() => {
+    if (!pendingSlot) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeSlotPaymentModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingSlot]);
 
   useEffect(() => {
     if (!slotTransOptions.includes(slotTransmission)) {
@@ -726,17 +806,17 @@ export function CustomerBookingPortal({
             </section>
 
             {/* Live Availability Finder next to Guest Auth Card */}
-            <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 space-y-5 leading-[1.5]">
+            <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-5 leading-[1.5]">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-4">
                 <div>
                   <p className="text-[13px] font-semibold uppercase tracking-[0.05em] text-[#1B43B8]">
                     Live Coventry Schedule (Europe/London)
                   </p>
-                  <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-0.5">
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-0.5">
                     Check Open Slots &amp; Book Your Lesson
                   </h1>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full sm:w-auto">
                   <input
                     type="date"
                     aria-label="Lesson date"
@@ -747,13 +827,13 @@ export function CustomerBookingPortal({
                     }
                     value={slotDate}
                     onChange={(e) => setSlotDate(e.target.value)}
-                    className="min-h-[44px] px-3 py-2 text-[13px] font-mono border border-slate-300 rounded-lg bg-white"
+                    className="w-full min-h-[44px] px-3 py-2 text-[13px] font-mono border border-slate-300 rounded-lg bg-white"
                   />
                   <select
                     aria-label="Transmission"
                     value={slotTransmission}
                     onChange={(e) => setSlotTransmission(e.target.value as TransmissionType)}
-                    className="min-h-[44px] px-3 py-2 text-[13px] border border-slate-300 rounded-lg bg-white"
+                    className="w-full min-h-[44px] px-3 py-2 text-[13px] border border-slate-300 rounded-lg bg-white"
                   >
                     {slotTransOptions.map((opt) => (
                       <option key={opt} value={opt}>
@@ -765,7 +845,7 @@ export function CustomerBookingPortal({
                     aria-label="Duration hours"
                     value={slotHours}
                     onChange={(e) => setSlotHours(Number(e.target.value))}
-                    className="min-h-[44px] px-3 py-2 text-[13px] border border-slate-300 rounded-lg bg-white"
+                    className="w-full min-h-[44px] px-3 py-2 text-[13px] border border-slate-300 rounded-lg bg-white"
                   >
                     <option value={2}>2 hrs (Recommended)</option>
                     <option value={1.5}>1.5 hrs</option>
@@ -823,56 +903,70 @@ export function CustomerBookingPortal({
                     : `No open slots left for that date/transmission/location filter. Try another date or call ${settings.phoneNumber}.`}
                 </p>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {availableSlots.slice(0, 6).map((slot) => (
-                    <div
-                      key={`${slot.instructorId}-${slot.date}-${slot.time}`}
-                      className="p-4 rounded-xl border border-slate-200 bg-[#F7F8FB] flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-base font-bold text-slate-900 font-mono tabular-nums">
-                          {slot.date} · {slot.time} ({slot.durationHours}h)
-                        </p>
-                        {slot.withinSevenDayWindow && (
-                          <p className="text-[11px] font-semibold text-amber-800 mt-0.5">
-                            {slot.availabilityType === 'instructor_released'
-                              ? 'Instructor released'
-                              : 'Short-notice empty slot'}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {availableSlots.slice(0, 6).map((slot) => {
+                    const pkgInfo = getSlotPackageInfo(slot.durationHours, settings);
+                    return (
+                      <div
+                        key={`${slot.instructorId}-${slot.date}-${slot.time}`}
+                        className="p-3.5 sm:p-4 rounded-xl border border-slate-200 bg-[#F7F8FB] flex flex-col gap-3 min-w-0"
+                      >
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/80 min-w-0">
+                          <p className="text-[13px] sm:text-base font-bold text-slate-900 font-mono tabular-nums whitespace-nowrap min-w-0 truncate">
+                            {slot.date} · {slot.time} ({slot.durationHours}h)
                           </p>
-                        )}
-                        <p className="text-[13px] font-medium text-[#1B43B8] truncate">{slot.instructorName}</p>
-                        <p className="text-[13px] text-slate-600 truncate">{slot.vehicle}</p>
-                        {typeof slot.travelEstimatedMinutes === 'number' &&
-                          (slot.requiredBufferMinutes || slot.requiredBufferBeforeMinutes || slot.requiredBufferAfterMinutes) ? (
-                          <p className="text-[12px] font-mono text-emerald-700 mt-0.5">
-                            {slot.travelEstimatedMinutes}m drive + {slot.safetyAllowanceMinutes ?? 5}m safety ={' '}
-                            {slot.requiredBufferMinutes || Math.max(slot.requiredBufferBeforeMinutes || 0, slot.requiredBufferAfterMinutes || 0)}m buffer
+                          <span className="text-[13px] sm:text-sm font-mono font-bold text-[#1B43B8] tabular-nums shrink-0 whitespace-nowrap">
+                            £{pkgInfo.priceGbp.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="space-y-0.5 min-w-0">
+                          {slot.withinSevenDayWindow && (
+                            <p className="text-[11px] font-semibold text-amber-800">
+                              {slot.availabilityType === 'instructor_released'
+                                ? 'Instructor released'
+                                : 'Short-notice empty slot'}
+                            </p>
+                          )}
+                          <p className="text-[13px] font-semibold text-[#1B43B8] truncate">
+                            {slot.instructorName}
                           </p>
-                        ) : null}
+                          <p className="text-[13px] text-slate-600 truncate">{slot.vehicle}</p>
+                          {typeof slot.travelEstimatedMinutes === 'number' &&
+                            (slot.requiredBufferMinutes ||
+                              slot.requiredBufferBeforeMinutes ||
+                              slot.requiredBufferAfterMinutes) ? (
+                            <p className="text-[12px] font-mono text-emerald-700 pt-0.5">
+                              {slot.travelEstimatedMinutes}m drive + {slot.safetyAllowanceMinutes ?? 5}m safety ={' '}
+                              {slot.requiredBufferMinutes ||
+                                Math.max(
+                                  slot.requiredBufferBeforeMinutes || 0,
+                                  slot.requiredBufferAfterMinutes || 0
+                                )}
+                              m buffer
+                            </p>
+                          ) : null}
+                        </div>
+                        <div className="flex flex-col gap-1.5 pt-1 mt-auto">
+                          <button
+                            type="button"
+                            onClick={() => openSlotPaymentModal(slot)}
+                            className="w-full min-h-[44px] px-4 py-2.5 text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg whitespace-nowrap transition-colors"
+                          >
+                            Book Slot
+                          </button>
+                          <span className="text-[12px] text-slate-600 text-center">
+                            Free cancellation 24+ hrs before.
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onOpenCheckout({
-                              packageId: slot.durationHours === 1 ? 'single1' : slot.durationHours === 1.5 ? 'single1_5' : 'single2',
-                              postcode: slotPostcode.trim() || postcode,
-                              transmission: slotTransmission,
-                              promoApplied: false,
-                              lessonDate: slot.date,
-                              lessonTime: slot.time,
-                              pickupAddress: slotAddress.trim() || undefined,
-                              instructorId: slot.instructorId,
-                            })
-                          }
-                          className="min-h-[44px] px-4 py-2 text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg whitespace-nowrap"
-                        >
-                          Book Slot
-                        </button>
-                        <span className="text-[13px] text-slate-600">Free cancellation 24+ hrs before.</span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+                </div>
+              )}
+
+              {settings.bankTransferEnabled !== false && (
+                <div className="pt-2">
+                  <BankTransferDetailsBox settings={settings} compact />
                 </div>
               )}
 
@@ -888,6 +982,29 @@ export function CustomerBookingPortal({
                   Read Terms &amp; 3-Day Payment Policy
                 </button>
               </div>
+            </section>
+
+            <section className="lg:col-span-12 bg-white border border-sky-200 rounded-2xl p-4 sm:p-6 space-y-4 leading-[1.5]">
+              <div className="border-b border-sky-100 pb-3">
+                <p className="text-[12px] font-mono font-semibold uppercase tracking-[0.05em] text-[#1B43B8]">
+                  Manual Lessons &amp; Intensive Courses
+                </p>
+                <h2 className="text-xl sm:text-2xl font-bold text-[#061133] mt-0.5">
+                  Transparent Coventry Prices
+                </h2>
+              </div>
+              <PricingTabsSection
+                settings={settings}
+                compact
+                onSelectPackage={(pkg, targetTransmission) =>
+                  onOpenCheckout({
+                    packageId: pkg.id,
+                    postcode: isCoventryPostcode(slotPostcode) ? slotPostcode : 'CV1 2GT',
+                    transmission: targetTransmission,
+                    promoApplied: false,
+                  })
+                }
+              />
             </section>
           </div>
         ) : (
@@ -1045,7 +1162,7 @@ export function CustomerBookingPortal({
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[44px] px-4 py-2 text-base font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                  className={`min-h-[44px] px-3 sm:px-4 py-2 text-sm sm:text-base font-semibold rounded-lg transition-colors whitespace-nowrap ${
                     activeTab === tab.id
                       ? 'bg-[#0A1B4D] text-white shadow-xs'
                       : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
@@ -1123,7 +1240,7 @@ export function CustomerBookingPortal({
                         View all 27 skills
                       </button>
                     </div>
-                    <div className="grid grid-cols-2 gap-3 text-[13px]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
                       <div className="p-3 rounded-lg bg-[#F7F8FB] border border-slate-200">
                         <p className="text-slate-600">Overall Mastery</p>
                         <p className="text-lg font-bold font-mono tabular-nums text-[#0A1B4D] mt-0.5">
@@ -1153,7 +1270,7 @@ export function CustomerBookingPortal({
                 </div>
 
                 {/* Live Availability Schedule */}
-                <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 leading-[1.5]">
+                <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5 leading-[1.5]">
                   <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-4">
                     <div>
                       <p className="text-[13px] font-semibold uppercase tracking-[0.05em] text-[#1B43B8]">
@@ -1163,7 +1280,7 @@ export function CustomerBookingPortal({
                         Book Additional Lessons.
                       </h2>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full sm:w-auto">
                       <input
                         type="date"
                         aria-label="Lesson date"
@@ -1174,13 +1291,13 @@ export function CustomerBookingPortal({
                         }
                         value={slotDate}
                         onChange={(e) => setSlotDate(e.target.value)}
-                        className="min-h-[44px] px-3 py-2 text-[13px] font-mono border border-slate-300 rounded-lg bg-white"
+                        className="w-full min-h-[44px] px-3 py-2 text-[13px] font-mono border border-slate-300 rounded-lg bg-white"
                       />
                       <select
                         aria-label="Transmission"
                         value={slotTransmission}
                         onChange={(e) => setSlotTransmission(e.target.value as TransmissionType)}
-                        className="min-h-[44px] px-3 py-2 text-[13px] border border-slate-300 rounded-lg bg-white"
+                        className="w-full min-h-[44px] px-3 py-2 text-[13px] border border-slate-300 rounded-lg bg-white"
                       >
                         {slotTransOptions.map((opt) => (
                           <option key={opt} value={opt}>
@@ -1192,7 +1309,7 @@ export function CustomerBookingPortal({
                         aria-label="Duration hours"
                         value={slotHours}
                         onChange={(e) => setSlotHours(Number(e.target.value))}
-                        className="min-h-[44px] px-3 py-2 text-[13px] border border-slate-300 rounded-lg bg-white"
+                        className="w-full min-h-[44px] px-3 py-2 text-[13px] border border-slate-300 rounded-lg bg-white"
                       >
                         <option value={2}>2 hrs (Recommended)</option>
                         <option value={1.5}>1.5 hrs</option>
@@ -1247,58 +1364,94 @@ export function CustomerBookingPortal({
                         : `No open slots left for that date/transmission/location filter. Try another date or call ${settings.phoneNumber}.`}
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {availableSlots.slice(0, 6).map((slot) => (
-                        <div
-                          key={`${slot.instructorId}-${slot.date}-${slot.time}`}
-                          className="p-4 rounded-xl border border-slate-200 bg-[#F7F8FB] flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-base font-bold text-slate-900 font-mono tabular-nums">
-                              {slot.date} · {slot.time} ({slot.durationHours}h)
-                            </p>
-                            {slot.withinSevenDayWindow && (
-                              <p className="text-[11px] font-semibold text-amber-800 mt-0.5">
-                                {slot.availabilityType === 'instructor_released'
-                                  ? 'Instructor released'
-                                  : 'Short-notice empty slot'}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      {availableSlots.slice(0, 6).map((slot) => {
+                        const pkgInfo = getSlotPackageInfo(slot.durationHours, settings);
+                        return (
+                          <div
+                            key={`${slot.instructorId}-${slot.date}-${slot.time}`}
+                            className="p-3.5 sm:p-4 rounded-xl border border-slate-200 bg-[#F7F8FB] flex flex-col gap-3 min-w-0"
+                          >
+                            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/80 min-w-0">
+                              <p className="text-[13px] sm:text-base font-bold text-slate-900 font-mono tabular-nums whitespace-nowrap min-w-0 truncate">
+                                {slot.date} · {slot.time} ({slot.durationHours}h)
                               </p>
-                            )}
-                            <p className="text-[13px] font-medium text-[#1B43B8] truncate">{slot.instructorName}</p>
-                            <p className="text-[13px] text-slate-600 truncate">{slot.vehicle}</p>
-                            {typeof slot.travelEstimatedMinutes === 'number' &&
-                              (slot.requiredBufferMinutes || slot.requiredBufferBeforeMinutes || slot.requiredBufferAfterMinutes) ? (
-                              <p className="text-[12px] font-mono text-emerald-700 mt-0.5">
-                                {slot.travelEstimatedMinutes}m drive + {slot.safetyAllowanceMinutes ?? 5}m safety ={' '}
-                                {slot.requiredBufferMinutes || Math.max(slot.requiredBufferBeforeMinutes || 0, slot.requiredBufferAfterMinutes || 0)}m buffer
+                              <span className="text-[13px] sm:text-sm font-mono font-bold text-[#1B43B8] tabular-nums shrink-0 whitespace-nowrap">
+                                £{pkgInfo.priceGbp.toFixed(2)}
+                              </span>
+                            </div>
+                            <div className="space-y-0.5 min-w-0">
+                              {slot.withinSevenDayWindow && (
+                                <p className="text-[11px] font-semibold text-amber-800">
+                                  {slot.availabilityType === 'instructor_released'
+                                    ? 'Instructor released'
+                                    : 'Short-notice empty slot'}
+                                </p>
+                              )}
+                              <p className="text-[13px] font-semibold text-[#1B43B8] truncate">
+                                {slot.instructorName}
                               </p>
-                            ) : null}
+                              <p className="text-[13px] text-slate-600 truncate">{slot.vehicle}</p>
+                              {typeof slot.travelEstimatedMinutes === 'number' &&
+                                (slot.requiredBufferMinutes ||
+                                  slot.requiredBufferBeforeMinutes ||
+                                  slot.requiredBufferAfterMinutes) ? (
+                                <p className="text-[12px] font-mono text-emerald-700 pt-0.5">
+                                  {slot.travelEstimatedMinutes}m drive + {slot.safetyAllowanceMinutes ?? 5}m safety ={' '}
+                                  {slot.requiredBufferMinutes ||
+                                    Math.max(
+                                      slot.requiredBufferBeforeMinutes || 0,
+                                      slot.requiredBufferAfterMinutes || 0
+                                    )}
+                                  m buffer
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="flex flex-col gap-1.5 pt-1 mt-auto">
+                              <button
+                                type="button"
+                                onClick={() => openSlotPaymentModal(slot)}
+                                className="w-full min-h-[44px] px-4 py-2.5 text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg whitespace-nowrap transition-colors"
+                              >
+                                Book Slot
+                              </button>
+                              <span className="text-[12px] text-slate-600 text-center">
+                                Free cancellation 24+ hrs before.
+                              </span>
+                            </div>
                           </div>
-                          <div className="flex flex-col items-end gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenCheckout({
-                                  packageId: slot.durationHours === 1 ? 'single1' : slot.durationHours === 1.5 ? 'single1_5' : 'single2',
-                                  postcode: slotPostcode.trim() || authUser.postcode || postcode,
-                                  transmission: slotTransmission,
-                                  promoApplied: false,
-                                  lessonDate: slot.date,
-                                  lessonTime: slot.time,
-                                  pickupAddress: slotAddress.trim() || undefined,
-                                  instructorId: slot.instructorId,
-                                })
-                              }
-                              className="min-h-[44px] px-4 py-2 text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg whitespace-nowrap"
-                            >
-                              Book Slot
-                            </button>
-                            <span className="text-[13px] text-slate-600">Free cancellation 24+ hrs before.</span>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
+                  {settings.bankTransferEnabled !== false && (
+                    <div className="pt-2">
+                      <BankTransferDetailsBox settings={settings} compact />
+                    </div>
+                  )}
+                </section>
+
+                <section className="bg-white border border-sky-200 rounded-xl p-4 sm:p-6 space-y-4 leading-[1.5]">
+                  <div className="border-b border-sky-100 pb-3">
+                    <p className="text-[12px] font-mono font-semibold uppercase tracking-[0.05em] text-[#1B43B8]">
+                      Manual Lessons &amp; Intensive Courses
+                    </p>
+                    <h2 className="text-lg font-bold text-[#061133] mt-0.5">
+                      Lesson &amp; Course Prices
+                    </h2>
+                  </div>
+                  <PricingTabsSection
+                    settings={settings}
+                    compact
+                    onSelectPackage={(pkg, targetTransmission) =>
+                      onOpenCheckout({
+                        packageId: pkg.id,
+                        postcode: authUser.postcode || 'CV1 2GT',
+                        transmission: targetTransmission,
+                        promoApplied: false,
+                      })
+                    }
+                  />
                 </section>
               </div>
             )}
@@ -1779,6 +1932,361 @@ export function CustomerBookingPortal({
           </div>
         )}
       </main>
+
+      {/* Booking & Bank Transfer Payment Confirmation Modal */}
+      {pendingSlot && (() => {
+        const pkgInfo = getSlotPackageInfo(pendingSlot.durationHours, settings);
+        const handleConfirmBankBooking = async (e: React.FormEvent) => {
+          e.preventDefault();
+          setSlotError(null);
+          const cleanName = sanitizeInput(slotFullName, 80).trim();
+          const cleanEmail = sanitizeEmail(slotEmail);
+          const cleanPhone = sanitizeInput(slotPhone, 24).trim();
+          const cleanPostcode = sanitizeInput(slotPostcodeModal, 12).trim().toUpperCase();
+          const cleanAddress = sanitizeInput(slotAddressModal, 160).trim();
+
+          if (cleanName.length < 2) {
+            setSlotError('Please enter your full name.');
+            return;
+          }
+          if (!isValidEmail(cleanEmail)) {
+            setSlotError('Please enter a valid email address.');
+            return;
+          }
+          if (cleanPhone && cleanPhone.replace(/\D/g, '').length < 9) {
+            setSlotError('Please enter a valid UK mobile or landline number.');
+            return;
+          }
+          if (!isCoventryPostcode(cleanPostcode)) {
+            setSlotError('Pick-up covers Coventry postcodes only (CV1–CV6, e.g. CV1 2GT).');
+            return;
+          }
+          if (!slotAcceptedTerms) {
+            setSlotError('Please accept the Terms & Conditions and Privacy Policy to confirm.');
+            return;
+          }
+
+          setSlotSubmitting(true);
+          try {
+            const res = await fetch(getApiUrl('/api/checkout'), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                packageId: pkgInfo.packageId,
+                transmission: slotTransmission,
+                name: cleanName,
+                email: cleanEmail,
+                phone: cleanPhone || undefined,
+                postcode: cleanPostcode,
+                pickupAddress: cleanAddress || undefined,
+                lessonDate: pendingSlot.date,
+                lessonTime: pendingSlot.time,
+                instructorId: pendingSlot.instructorId,
+                paymentMethod: 'bank_or_direct',
+              }),
+            });
+            const data = (await res.json()) as {
+              error?: string;
+              bookingId?: string;
+              totalAmount?: number;
+              status?: string;
+            };
+            if (!res.ok || !data.bookingId) {
+              throw new Error(data.error || 'Could not confirm your booking. Please try again.');
+            }
+            setSlotReceipt({
+              bookingId: data.bookingId,
+              totalAmount: typeof data.totalAmount === 'number' ? data.totalAmount : pkgInfo.priceGbp,
+              date: pendingSlot.date,
+              time: pendingSlot.time,
+              durationHours: pendingSlot.durationHours,
+              postcode: cleanPostcode,
+              status: data.status || 'pending',
+            });
+            if (authToken) {
+              void loadCustomerWorkspace(authToken);
+            }
+            void loadAvailability();
+          } catch (err) {
+            setSlotError(
+              err instanceof Error ? err.message : 'Unable to save booking right now. Please try again.'
+            );
+          } finally {
+            setSlotSubmitting(false);
+          }
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#040B20]/70 backdrop-blur-[2px] p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="slot-payment-modal-title"
+          >
+            <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200">
+              <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-5 py-4 flex items-center justify-between gap-3">
+                <div>
+                  <h2 id="slot-payment-modal-title" className="text-lg font-bold text-[#061133]">
+                    {slotReceipt ? 'Booking Request Received' : 'Confirm Slot & Payment Details'}
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    {slotReceipt
+                      ? `Reference ${slotReceipt.bookingId}`
+                      : `${pendingSlot.date} · ${pendingSlot.time} (${pendingSlot.durationHours}h)`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeSlotPaymentModal}
+                  aria-label="Close booking confirmation modal"
+                  className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                {slotReceipt ? (
+                  <div className="space-y-4">
+                    <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 flex items-start gap-3">
+                      <CheckCircle2 className="w-5 h-5 text-[#1B43B8] shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="space-y-1 text-sm text-slate-800">
+                        <p className="font-bold text-[#061133]">
+                          Booking submitted — pending payment verification
+                        </p>
+                        <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed">
+                          Bank transfer details are sent securely on WhatsApp or email once your lesson slot is confirmed. Keep reference{' '}
+                          <strong className="font-mono text-[#061133]">{slotReceipt.bookingId}</strong> handy.
+                        </p>
+                      </div>
+                    </div>
+
+                    <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-[#F7F8FB] p-4 text-xs sm:text-sm">
+                      <div>
+                        <dt className="text-slate-500">Date &amp; Time</dt>
+                        <dd className="font-mono font-semibold text-slate-900 mt-0.5">
+                          {slotReceipt.date} · {slotReceipt.time}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500">Duration</dt>
+                        <dd className="font-semibold text-slate-900 mt-0.5">
+                          {slotReceipt.durationHours} hour{slotReceipt.durationHours === 1 ? '' : 's'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500">Pickup Postcode</dt>
+                        <dd className="font-mono font-semibold text-slate-900 mt-0.5">
+                          {slotReceipt.postcode}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500">Total Price</dt>
+                        <dd className="font-mono font-bold text-[#1B43B8] mt-0.5">
+                          £{slotReceipt.totalAmount.toFixed(2)}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <BankTransferDetailsBox
+                      settings={settings}
+                      amountGbp={slotReceipt.totalAmount}
+                      referenceId={slotReceipt.bookingId}
+                      compact
+                    />
+
+                    <button
+                      type="button"
+                      onClick={closeSlotPaymentModal}
+                      className="w-full min-h-[44px] px-4 py-2.5 text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg transition-colors"
+                    >
+                      Done
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleConfirmBankBooking} className="space-y-4">
+                    {/* Selected Slot Summary */}
+                    <div className="rounded-xl border border-slate-200 bg-[#F7F8FB] p-4">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs sm:text-sm">
+                        <div>
+                          <span className="block text-[11px] text-slate-500">Date</span>
+                          <span className="font-mono font-bold text-slate-900">{pendingSlot.date}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[11px] text-slate-500">Time</span>
+                          <span className="font-mono font-bold text-slate-900">{pendingSlot.time}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[11px] text-slate-500">Duration</span>
+                          <span className="font-bold text-slate-900">{pendingSlot.durationHours}h ({slotTransmission})</span>
+                        </div>
+                        <div>
+                          <span className="block text-[11px] text-slate-500">Total Price</span>
+                          <span className="font-mono font-bold text-[#1B43B8] text-base">
+                            £{pkgInfo.priceGbp.toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                        <span>
+                          Pickup postcode:{' '}
+                          <strong className="font-mono text-slate-900">
+                            {slotPostcodeModal || 'CV1 2GT'}
+                          </strong>
+                        </span>
+                        <span className="text-[#1B43B8] font-medium">{pendingSlot.instructorName}</span>
+                      </div>
+                    </div>
+
+                    {/* Bank Transfer Details Box (no installment / deposit options) */}
+                    <BankTransferDetailsBox
+                      settings={settings}
+                      amountGbp={pkgInfo.priceGbp}
+                      compact
+                    />
+
+                    {/* Pupil Details */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="slot-modal-name"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          Full name
+                        </label>
+                        <input
+                          id="slot-modal-name"
+                          type="text"
+                          required
+                          value={slotFullName}
+                          onChange={(e) => setSlotFullName(e.target.value)}
+                          placeholder="Your full name"
+                          className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="slot-modal-email"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          Email address
+                        </label>
+                        <input
+                          id="slot-modal-email"
+                          type="email"
+                          required
+                          value={slotEmail}
+                          onChange={(e) => setSlotEmail(e.target.value)}
+                          placeholder="you@example.com"
+                          className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="slot-modal-phone"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          UK mobile number
+                        </label>
+                        <input
+                          id="slot-modal-phone"
+                          type="tel"
+                          value={slotPhone}
+                          onChange={(e) => setSlotPhone(e.target.value)}
+                          placeholder="07XXX XXXXXX"
+                          className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="slot-modal-postcode"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          Pickup postcode (CV1–CV6)
+                        </label>
+                        <input
+                          id="slot-modal-postcode"
+                          type="text"
+                          required
+                          value={slotPostcodeModal}
+                          onChange={(e) => setSlotPostcodeModal(e.target.value.toUpperCase())}
+                          placeholder="CV1 2GT"
+                          className="w-full min-h-[42px] px-3 py-2 text-sm font-mono uppercase border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label
+                          htmlFor="slot-modal-address"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          Pickup street address (optional)
+                        </label>
+                        <input
+                          id="slot-modal-address"
+                          type="text"
+                          value={slotAddressModal}
+                          onChange={(e) => setSlotAddressModal(e.target.value)}
+                          placeholder="Street address (e.g. 42 Earlsdon St)"
+                          className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer leading-relaxed">
+                      <input
+                        type="checkbox"
+                        checked={slotAcceptedTerms}
+                        onChange={(e) => setSlotAcceptedTerms(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1B43B8] shrink-0"
+                      />
+                      <span>
+                        I agree to the{' '}
+                        <button
+                          type="button"
+                          onClick={() => onOpenLegalDoc('terms')}
+                          className="text-[#1B43B8] font-semibold underline"
+                        >
+                          Terms &amp; Conditions
+                        </button>{' '}
+                        (free cancellation 24+ hrs before, CV1–CV6 pick-up only) and{' '}
+                        <button
+                          type="button"
+                          onClick={() => onOpenLegalDoc('privacy')}
+                          className="text-[#1B43B8] font-semibold underline"
+                        >
+                          Privacy Policy
+                        </button>
+                        .
+                      </span>
+                    </label>
+
+                    {slotError && (
+                      <p className="text-sm font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                        {slotError}
+                      </p>
+                    )}
+
+                    <div className="flex flex-col gap-2 pt-1">
+                      <button
+                        type="submit"
+                        disabled={slotSubmitting}
+                        className="w-full min-h-[46px] px-4 py-3 text-sm sm:text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-60 rounded-lg transition-colors"
+                      >
+                        {slotSubmitting
+                          ? 'Saving booking…'
+                          : 'Confirm Booking Request'}
+                      </button>
+                      <p className="text-[12px] text-slate-600 text-center">
+                        Free cancellation 24+ hrs before. We&apos;ll send bank transfer details securely on WhatsApp or email once your slot is confirmed.
+                      </p>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

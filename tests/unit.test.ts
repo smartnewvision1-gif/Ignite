@@ -21,6 +21,11 @@ import {
   sortPassPostsInSequence,
 } from '../src/lib/passGalleryOrder';
 import { INITIAL_PASS_POSTS } from '../src/data/seedData';
+import {
+  calculatePaymentBreakdown,
+  calculateStripeCardFeePence,
+  formatAdminCopyText,
+} from '../src/lib/stripeFees';
 
 describe('Coventry CV1-CV6 validation & input sanitization', () => {
   it('accepts Coventry postcodes CV1 through CV6 only', () => {
@@ -205,6 +210,88 @@ Passed first time in Coventry with Farukh!
       ...expectedSequence,
       46,
     ]);
+  });
+});
+
+describe('Stripe Standard UK Cards / Payment Links fee calculator (1.5% + 20p)', () => {
+  it('calculates exact fees in integer pence for standard UK lessons and blocks', () => {
+    expect(calculateStripeCardFeePence(3400)).toBe(71); // £34 -> £0.71 (£34.71)
+    expect(calculateStripeCardFeePence(4000)).toBe(80); // £40 -> £0.80 (£40.80)
+    expect(calculateStripeCardFeePence(5200)).toBe(98); // £52 -> £0.98 (£52.98)
+    expect(calculateStripeCardFeePence(6500)).toBe(118); // £65 -> £1.18 (£66.18)
+    expect(calculateStripeCardFeePence(16000)).toBe(260); // £160 -> £2.60 (£162.60)
+    expect(calculateStripeCardFeePence(31000)).toBe(485); // £310 -> £4.85 (£314.85)
+    expect(calculateStripeCardFeePence(40000)).toBe(620); // £400 -> £6.20 (£406.20)
+    expect(calculateStripeCardFeePence(60000)).toBe(920); // £600 -> £9.20 (£609.20)
+    expect(calculateStripeCardFeePence(0)).toBe(0);
+  });
+
+  it('charges £0.00 surcharge to learners (UK-compliant) and tracks internal Stripe fee & net payout', () => {
+    const bank = calculatePaymentBreakdown(31000, 'bank_or_direct');
+    expect(bank.cardFeePence).toBe(0);
+    expect(bank.totalGbp).toBe(310);
+    expect(bank.estimatedStripeFeePence).toBe(0);
+    expect(bank.estimatedNetGbp).toBe(310);
+
+    const card = calculatePaymentBreakdown(31000, 'stripe_checkout');
+    expect(card.cardFeePence).toBe(0);
+    expect(card.totalGbp).toBe(310);
+    expect(card.estimatedStripeFeePence).toBe(485);
+    expect(card.estimatedStripeFeeGbp).toBe(4.85);
+    expect(card.estimatedNetGbp).toBe(305.15);
+
+    const internalSummary = formatAdminCopyText(
+      {
+        id: 'BK-TEST1234',
+        studentName: 'Test Learner',
+        email: 'learner@example.com',
+        phone: '07700900001',
+        postcode: 'CV1 2GT',
+        transmission: 'Manual',
+        packageLabel: '10-Hour Block Booking',
+        hours: 10,
+        lessonDate: '2027-01-10',
+        basePrice: 310,
+        discountAmount: 0,
+        subtotalAmount: 310,
+        cardFeeAmount: 0,
+        totalAmount: 310,
+        paymentMethod: 'stripe_checkout',
+        status: 'pending',
+      },
+      '07716 420810',
+      true
+    );
+    expect(internalSummary).toContain('£310.00');
+    expect(internalSummary).toContain('£0.00');
+    expect(internalSummary).toContain('-£4.85');
+    expect(internalSummary).toContain('£305.15');
+
+    const learnerSummary = formatAdminCopyText(
+      {
+        id: 'BK-TEST1234',
+        studentName: 'Test Learner',
+        email: 'learner@example.com',
+        phone: '07700900001',
+        postcode: 'CV1 2GT',
+        transmission: 'Manual',
+        packageLabel: '10-Hour Block Booking',
+        hours: 10,
+        lessonDate: '2027-01-10',
+        basePrice: 310,
+        discountAmount: 0,
+        subtotalAmount: 310,
+        cardFeeAmount: 0,
+        totalAmount: 310,
+        paymentMethod: 'stripe_checkout',
+        status: 'pending',
+      },
+      '07716 420810',
+      false
+    );
+    expect(learnerSummary).toContain('£310.00');
+    expect(learnerSummary).not.toContain('-£4.85');
+    expect(learnerSummary).not.toContain('INTERNAL PAYOUT SUMMARY');
   });
 });
 

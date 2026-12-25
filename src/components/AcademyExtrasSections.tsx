@@ -51,7 +51,7 @@ export function LearnersHubSection({
     },
     {
       title: 'Prices',
-      desc: 'Single lessons (£34 / £52 / £65 — 2 hrs lesson recommended), block bookings (£160 / £310 / £600), and intensive crash courses.',
+      desc: 'Manual lessons (£36 / £68 / £170 / £330 / £640) and 1-to-1 intensive courses (£500 / £900 / £1,300 / £1,700 — practical test fee not included).',
       href: '#pricing',
       cta: 'View Lesson Prices',
       iconKind: 'prices',
@@ -206,8 +206,13 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
     },
     {
       icon: BadgeCheck,
-      title: 'DVSA Approved Driving Instructor (ADI)',
-      detail: 'Tailored client-centered coaching and structured lessons across all 27 DVSA Ready to Pass? skills that helps reduce recurring faults.',
+      title: 'DVSA Approved ADI & Pass Plus Instructor',
+      detail: 'Registered Pass Plus Instructor delivering client-centered coaching across all 27 DVSA Ready to Pass? skills to help reduce recurring faults.',
+    },
+    {
+      icon: ShieldCheck,
+      title: 'NSPCC Safeguarding Certified (CPD)',
+      detail: 'Completed NSPCC Learning courses: Introduction to Safeguarding & Child Protection (18/08/2026) and Keeping 16 to 25 Year Olds Safe from Abuse (19/08/2026).',
     },
     {
       icon: Star,
@@ -233,8 +238,10 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
               Independent local tuition built around safe driving for life.
             </h2>
             <p className="text-base text-slate-300 leading-[1.5]">
-              Led by <strong className="text-white">{settings.leadInstructorName}</strong> (previously trading as{' '}
-              <strong className="text-white">Lucky Driving School Coventry</strong>),{' '}
+              Led by <strong className="text-white">{settings.leadInstructorName}</strong> — DVSA Approved Driving Instructor (ADI),{' '}
+              <strong className="text-[#FAE392]">Registered Pass Plus Instructor</strong>, and{' '}
+              <strong className="text-[#FAE392]">NSPCC Safeguarding Certified</strong> (previously trading as{' '}
+              <strong className="text-white">Lucky Driving School Coventry</strong>).{' '}
               <strong className="text-white">IGNITE DRIVING ACADEMY</strong> is a{' '}
               <strong className="text-[#FAE392]">completely independent Coventry driving school</strong>.{' '}
               <strong className="text-[#FAE392]">All driving lessons start in Coventry (pick-up CV1–CV6 only)</strong>.
@@ -299,7 +306,7 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
           </div>
         </div>
 
-        <div className="lg:col-span-6">
+        <div className="lg:col-span-6 space-y-5">
           <div className="gold-rule-top group rounded-2xl overflow-hidden border border-[#F2C144]/35 bg-white/5 shadow-[0_32px_72px_-22px_rgba(0,0,0,0.82)]">
             <div className="aspect-[16/10] w-full overflow-hidden">
               <SafeImage
@@ -315,8 +322,53 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
                 Modern dual-control training car · Lessons start in Coventry
               </span>
               <span className="font-mono font-bold text-[#FAE392] tracking-[0.04em]">
-                DVSA Approved Driving Instructor (ADI) · {settings.phoneNumber}
+                ADI &amp; Registered Pass Plus · {settings.phoneNumber}
               </span>
+            </div>
+          </div>
+
+          {/* Verified NSPCC Learning CPD-Certified Safeguarding Certificates */}
+          <div className="gold-hairline-card rounded-2xl p-4 sm:p-5 border border-[#F2C144]/30 bg-white/[0.04] space-y-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-[#F2C144] shrink-0" aria-hidden="true" />
+              <p className="text-xs sm:text-sm font-bold uppercase tracking-[0.04em] text-[#FAE392]">
+                NSPCC Safeguarding Certificates (CPD Certified)
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                {
+                  src: '/assets/aistudio/Screenshot_20261225_224042_com_hihonor_hnoffice_PDFPhoneActivity1_5507969f.jpg',
+                  title: 'Introduction to Safeguarding & Child Protection',
+                  date: 'Completed 18/08/2026 · CPD Certified',
+                },
+                {
+                  src: '/assets/aistudio/Screenshot_20261225_224027_com_hihonor_hnoffice_PDFPhoneActivity0_bdb4a872.jpg',
+                  title: 'Keeping 16 to 25 Year Olds Safe from Abuse',
+                  date: 'Completed 19/08/2026 · CPD Certified',
+                },
+              ].map((cert) => (
+                <a
+                  key={cert.src}
+                  href={cert.src}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group rounded-xl overflow-hidden bg-white border border-slate-200/80 hover:border-[#F2C144] transition-colors flex flex-col"
+                >
+                  <div className="aspect-[3/4] w-full overflow-hidden bg-white">
+                    <img
+                      src={cert.src}
+                      alt={`NSPCC Learning certificate for ${settings.leadInstructorName}: ${cert.title}`}
+                      loading="lazy"
+                      className="w-full h-full object-cover object-center scale-[1.18] transition-transform duration-300 group-hover:scale-[1.22]"
+                    />
+                  </div>
+                  <div className="px-3 py-2 bg-[#040B20] border-t border-[#F2C144]/25">
+                    <p className="text-xs font-semibold text-white leading-snug">{cert.title}</p>
+                    <p className="text-[11px] text-[#FAE392] mt-0.5">{cert.date}</p>
+                  </div>
+                </a>
+              ))}
             </div>
           </div>
         </div>

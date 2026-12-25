@@ -39,11 +39,11 @@ import type {
 import {
   HOT_OFFER_PACKAGES,
   INTENSIVE_PACKAGES,
-  LESSON_PACKAGES,
   SERVICE_AREAS,
-  SINGLE_LESSON_PACKAGES,
   TEST_DAY_HIRE_PACKAGES,
+  getPackagePrice,
 } from '../data/seedData';
+import { PricingTabsSection } from './PricingTabsSection';
 import { BAYTON_ROAD_TEST_CENTRE } from '../data/roundaboutsData';
 import { ACADEMY_ASSETS } from '../lib/assets';
 import type { BrowserPushPermission } from '../lib/push';
@@ -57,6 +57,7 @@ import { ExaminerMarkingSheetSection } from './ExaminerMarkingSheetSection';
 import { ReviewsSection } from './ReviewsSection';
 import { PassGallerySection } from './PassGallerySection';
 import { EnquiryContactSection } from './EnquiryContactSection';
+import { BankTransferDetailsBox } from './BankTransferDetailsBox';
 import {
   AboutAcademySection,
   DvsaNewsSection,
@@ -199,19 +200,13 @@ export function PublicWebsite({
     : [];
 
   function effectivePrice(pkg: LessonPackage): number {
-    return pkg.basePrice;
+    return getPackagePrice(pkg, settings);
   }
 
   function formatGbp(amount: number): string {
     return Number.isInteger(amount)
       ? `£${amount.toLocaleString('en-GB')}`
       : `£${amount.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  }
-
-  function blockSavingsLabel(pkg: LessonPackage): string {
-    if (pkg.id === 'block10') return 'Save £3/hr vs single lessons';
-    if (pkg.id === 'block20') return 'Save £4/hr vs single lessons';
-    return 'Best value per hour';
   }
 
   function handleInstantBook(e: React.FormEvent) {
@@ -262,7 +257,7 @@ export function PublicWebsite({
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3">
             <p className="text-slate-200">
               {!settings.studentDiscountEnabled && /10%|IGNITE10|STUDENT10/i.test(settings.announcementText)
-                ? 'Coventry CV1–CV6 pick-up only · 2 hrs lesson recommended (£65.00) · Best value per hour on 5, 10 & 20-hour blocks.'
+                ? `Coventry CV1–CV6 pick-up only · 2 hrs manual lesson recommended (${formatGbp(getPackagePrice({ id: 'single2', basePrice: 68 }, settings))}) · Save on 5, 10 & 20-hour blocks.`
                 : settings.announcementText}
             </p>
             <button
@@ -582,7 +577,7 @@ export function PublicWebsite({
                       }
                       className="book-btn-flash-amber min-h-[44px] w-full py-3 px-4 text-sm sm:text-[15px] font-extrabold tracking-tight rounded-xl leading-tight"
                     >
-                      Book a 2-hour lesson – £65
+                      Book a 2-hour lesson – {formatGbp(getPackagePrice({ id: 'single2', basePrice: 68 }, settings))}
                     </button>
                     <a
                       href={phoneHref}
@@ -754,7 +749,7 @@ export function PublicWebsite({
                       key={mode}
                       type="button"
                       onClick={() => setTransmission(mode)}
-                      className={`min-h-[44px] py-2 text-base font-semibold rounded-lg transition-all whitespace-nowrap ${
+                      className={`min-h-[44px] py-2 px-1.5 text-xs sm:text-base font-semibold rounded-lg transition-all whitespace-nowrap ${
                         transmission === mode
                           ? 'bg-[#0A1B4D] text-white shadow-sm'
                           : 'text-slate-700 hover:text-slate-900'
@@ -805,14 +800,14 @@ export function PublicWebsite({
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
               <div className="max-w-2xl space-y-2.5">
-                <p className="eyebrow-luxury text-[#AD7508]">
-                  Lessons start in Coventry (CV1–CV6 pick-up only) · Split payment on intensives
+                <p className="eyebrow-luxury text-[#1B43B8]">
+                  Lessons start in Coventry (CV1–CV6 pick-up only) · Manual 1-to-1 Tuition
                 </p>
                 <h2 className="text-3xl sm:text-4xl md:text-[2.75rem] font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
                   Transparent Pricing
                 </h2>
                 <p className="text-base text-slate-600 leading-[1.55]">
-                  Clear rates with no hidden fees. Single lessons &amp; blocks paid upfront; intensive courses can be split into 2 equal payments. 14-day cancellation right on unused hours.
+                  Clear rates for manual lessons and 1-to-1 intensive courses — no hidden extras and no booking fees.
                 </p>
               </div>
 
@@ -841,29 +836,29 @@ export function PublicWebsite({
                   {
                     id: 'single1',
                     title: '1 Hour Lesson',
-                    price: '£34',
-                    note: 'Best for short top-ups',
+                    price: formatGbp(getPackagePrice({ id: 'single1', basePrice: 36 }, settings)),
+                    note: `${formatGbp(getPackagePrice({ id: 'single1', basePrice: 36 }, settings))}/hr · Full upfront payment`,
                     featured: false,
                   },
                   {
                     id: 'single2',
                     title: '2 Hour Lesson (Recommended)',
-                    price: '£65',
-                    note: 'Best value for real progress',
+                    price: formatGbp(getPackagePrice({ id: 'single2', basePrice: 68 }, settings)),
+                    note: `${formatGbp(getPackagePrice({ id: 'single2', basePrice: 68 }, settings) / 2)}/hr · Most effective progress`,
                     featured: true,
                   },
                   {
                     id: 'block10',
                     title: '10 Hour Block',
-                    price: '£310',
-                    note: 'Save £3 per hour',
+                    price: formatGbp(getPackagePrice({ id: 'block10', basePrice: 330 }, settings)),
+                    note: `${formatGbp(getPackagePrice({ id: 'block10', basePrice: 330 }, settings) / 10)}/hr · Save £3 per hour`,
                     featured: false,
                   },
                   {
-                    id: 'offer_taster',
-                    title: 'Taster Session',
-                    price: '£45',
-                    note: '1.5 hours – ideal for beginners',
+                    id: 'intensive20',
+                    title: '20 Hours Intensive',
+                    price: formatGbp(getPackagePrice({ id: 'intensive20', basePrice: 900 }, settings)),
+                    note: 'Manual 1-to-1 · Test fee not included',
                     featured: false,
                   },
                 ] as const).map((card) => (
@@ -932,144 +927,20 @@ export function PublicWebsite({
               </div>
             </div>
 
-            <div
-              id="all-packages"
-              className={`grid grid-cols-1 gap-7 items-stretch scroll-mt-20 ${
-                activeHotOffers.length > 0 ? 'lg:grid-cols-3' : 'lg:grid-cols-2'
-              }`}
-            >
-              {/* Column 1: Single Lessons */}
-              <div className="bg-white border border-slate-200 shadow-sm rounded-2xl overflow-hidden flex flex-col">
-                <div className="bg-gradient-to-br from-[#0B1F5C] to-[#050E2B] text-white px-6 py-5 border-b border-[#F2C144]/35">
-                  <p className="font-mono text-[12px] font-semibold uppercase tracking-[0.06em] text-[#FAE392] mb-1">
-                    Pay as you learn
-                  </p>
-                  <h3 className="font-display text-2xl font-bold tracking-tight">Single lessons</h3>
-                  <p className="text-sm text-slate-200 mt-1 leading-[1.45]">
-                    Pay per session. 2-hour lesson recommended.
-                  </p>
-                </div>
-                <div className="bg-white flex-1 flex flex-col p-3 gap-2">
-                  {SINGLE_LESSON_PACKAGES.map((pkg) => {
-                    const isRecommended = pkg.id === 'single2';
-                    const singleTitle =
-                      pkg.id === 'single1'
-                        ? '1-hour lesson'
-                        : pkg.id === 'single1_5'
-                          ? '1.5-hour lesson'
-                          : '2-hour lesson';
-                    return (
-                      <div
-                        key={pkg.id}
-                        className={`p-4 sm:p-5 flex-1 flex items-center justify-between gap-4 transition-colors leading-[1.45] rounded-xl ${
-                          isRecommended
-                            ? 'border-2 border-[#E0A92A] bg-[#FFFDF5] shadow-[0_6px_18px_-10px_rgba(224,169,42,0.5)]'
-                            : 'border border-transparent border-b-slate-200 rounded-none last:border-b-0 hover:bg-slate-50/70'
-                        }`}
-                      >
-                        <div className="min-w-0 space-y-1.5">
-                          <p className="text-lg sm:text-xl font-bold text-[#061133] leading-tight">
-                            {singleTitle}
-                          </p>
-                          {isRecommended && (
-                            <span className="inline-block rounded-md bg-[#F6E6A9] text-[#5C4100] px-2.5 py-0.5 text-xs font-bold tracking-wide">
-                              Recommended
-                            </span>
-                          )}
-                          <p className="text-sm text-slate-600 leading-[1.45]">{pkg.audience}</p>
-                        </div>
-                        <div className="flex flex-col items-end shrink-0 gap-2">
-                          <span className="text-2xl sm:text-[1.75rem] font-extrabold font-mono tabular-nums text-[#061133] leading-none">
-                            {formatGbp(pkg.basePrice)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenCheckout({
-                                packageId: pkg.id,
-                                postcode,
-                                transmission: transmission === 'Intensive' ? defaultLessonTransmission : transmission,
-                                promoApplied: false,
-                              })
-                            }
-                            className="min-h-[44px] min-w-[96px] px-5 py-2.5 text-base font-bold text-[#061133] bg-[#DFB953] hover:bg-[#D1A93E] rounded-xl transition-colors whitespace-nowrap"
-                          >
-                            Book
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+            <div id="all-packages" className="scroll-mt-20 space-y-8">
+              <PricingTabsSection
+                settings={settings}
+                onSelectPackage={(pkg, targetTransmission) =>
+                  onOpenCheckout({
+                    packageId: pkg.id,
+                    postcode,
+                    transmission: targetTransmission,
+                    promoApplied: false,
+                  })
+                }
+              />
 
-              {/* Column 2: Block Bookings */}
-              <div className="bg-white border border-slate-200 shadow-sm rounded-2xl overflow-hidden flex flex-col">
-                <div className="bg-gradient-to-br from-[#0B1F5C] to-[#050E2B] text-white px-6 py-5 border-b border-[#F2C144]/35">
-                  <p className="font-mono text-[12px] font-semibold uppercase tracking-[0.06em] text-[#FAE392] mb-1">
-                    Save more per hour
-                  </p>
-                  <h3 className="font-display text-2xl font-bold tracking-tight">Block bookings</h3>
-                  <p className="text-sm text-slate-200 mt-1 leading-[1.45]">
-                    Best value per hour — 5, 10 and 20-hour packs. Save £2 to £4 per hour.
-                  </p>
-                </div>
-                <div className="bg-white flex-1 flex flex-col p-3 gap-2">
-                  {LESSON_PACKAGES.map((pkg) => {
-                    const price = effectivePrice(pkg);
-                    const perHour = price / pkg.hours;
-                    const blockTitle = `${pkg.hours}-hour block`;
-                    return (
-                      <div
-                        key={pkg.id}
-                        className={`p-4 sm:p-5 flex-1 flex items-center justify-between gap-4 transition-colors leading-[1.45] ${
-                          pkg.featured
-                            ? 'bg-[#FFFDF5] border border-[#E0A92A]/55 rounded-xl'
-                            : 'border border-transparent border-b-slate-200 last:border-b-0 hover:bg-slate-50/70'
-                        }`}
-                      >
-                        <div className="min-w-0 space-y-1.5">
-                          <p className="text-lg sm:text-xl font-bold text-[#061133] leading-tight">
-                            {blockTitle}
-                          </p>
-                          {pkg.featured && (
-                            <span className="inline-block rounded-md bg-[#F6E6A9] text-[#5C4100] px-2.5 py-0.5 text-xs font-bold tracking-wide">
-                              Most popular
-                            </span>
-                          )}
-                          <p className="text-sm text-slate-600 leading-[1.45]">
-                            <span className="font-mono tabular-nums font-semibold text-slate-700">
-                              {formatGbp(Number(perHour.toFixed(2)))}/hr
-                            </span>{' '}
-                            · {blockSavingsLabel(pkg)}
-                          </p>
-                        </div>
-                        <div className="flex flex-col items-end shrink-0 gap-2">
-                          <span className="text-2xl sm:text-[1.75rem] font-extrabold font-mono tabular-nums text-[#061133] leading-none">
-                            £{price.toFixed(2)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenCheckout({
-                                packageId: pkg.id,
-                                postcode,
-                                transmission: transmission === 'Intensive' ? defaultLessonTransmission : transmission,
-                                promoApplied: false,
-                              })
-                            }
-                            className="min-h-[44px] min-w-[116px] px-5 py-2.5 text-base font-bold text-[#061133] bg-[#DFB953] hover:bg-[#D1A93E] rounded-xl transition-colors whitespace-nowrap"
-                          >
-                            Book block
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Column 3: Hot Offers (controlled by Admin promotional toggles) */}
+              {/* Hot Offers (controlled by Admin promotional toggles) */}
               {activeHotOffers.length > 0 && (
                 <div className="bg-white border border-slate-200 shadow-sm rounded-2xl overflow-hidden flex flex-col">
                   <div className="bg-gradient-to-br from-[#0B1F5C] to-[#050E2B] text-white px-6 py-5 border-b border-[#F2C144]/35">
@@ -1200,6 +1071,38 @@ export function PublicWebsite({
                   </p>
                 </div>
               </div>
+
+              <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                <div className="space-y-1">
+                  <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-emerald-800">
+                    One All-Inclusive Price · No Hidden Fees
+                  </p>
+                  <h4 className="text-base sm:text-lg font-extrabold text-[#061133]">
+                    £0 extra card fee for personal UK debit &amp; credit cards
+                  </h4>
+                  <p className="text-sm text-slate-700 leading-[1.5]">
+                    The price you see is the exact price you pay — no booking fees or consumer card surcharges.{' '}
+                    <strong className="text-emerald-950">Bank Transfer (Faster Payments / BACS)</strong> is preferred, and{' '}
+                    <strong className="text-slate-900">Stripe UK cards &amp; payment links</strong> are accepted at the same price.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-lg border border-emerald-200 bg-white px-3.5 py-2.5">
+                    <p className="font-bold text-emerald-950">Bank Transfer (Preferred)</p>
+                    <p className="font-mono text-emerald-800 font-semibold mt-0.5">Faster Payments · £0 extra</p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
+                    <p className="font-bold text-[#061133]">Stripe Cards / Links</p>
+                    <p className="font-mono text-[#1B43B8] font-semibold mt-0.5">Same price · £0 extra</p>
+                  </div>
+                </div>
+              </div>
+
+              {settings.bankTransferEnabled !== false && (
+                <div className="mt-5">
+                  <BankTransferDetailsBox settings={settings} />
+                </div>
+              )}
             </div>
 
             <div className="text-sm text-slate-600 mt-6 pt-4 border-t border-slate-200/80 space-y-2.5 leading-[1.5]">
@@ -1215,7 +1118,9 @@ export function PublicWebsite({
               </p>
               <p>
                 <strong className="text-[#061133]">Fitness, Eyesight &amp; Photography Policies:</strong> Learners must bring a valid UK provisional licence, read a number plate at 20 metres (wearing glasses/lenses if needed), wear suitable footwear, and be fit to drive. Pass/milestone photography is entirely voluntary and only published with separate permission (parent/guardian permission for under-18s).{' '}
-                <span className="font-semibold text-slate-900">Credit card charges may apply for all payment methods.</span>{' '}
+                <span className="font-semibold text-slate-900">
+                  All prices are all-inclusive — £0 extra fee for personal UK cards. Bank transfer preferred.
+                </span>{' '}
                 <button
                   type="button"
                   onClick={() => onOpenLegalDoc('terms')}
@@ -1228,90 +1133,57 @@ export function PublicWebsite({
           </div>
         </section>
 
-        {/* Intensive Course Prices (10 / 20 / 30 / 40 Hours — Paid in Full) */}
+        {/* Intensive Course Prices (Manual · 1-to-1) */}
         {intensiveOn && (
         <section id="intensive" className="py-20 md:py-26 border-t border-slate-200/80 bg-white">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="max-w-2xl mb-12 space-y-2.5">
+            <div className="max-w-2xl mb-10 space-y-2.5">
               <p className="eyebrow-luxury text-[#1B43B8]">
-                Fast-track crash courses · Pay in full or split into 2 payments (50/50)
+                Manual · 1-to-1 Fast-Track Courses
               </p>
               <h2 className="text-3xl sm:text-4xl md:text-[2.65rem] font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
                 Intensive Course Prices.
               </h2>
               <p className="text-base text-slate-600 leading-[1.5] pt-1">
-                All intensive courses start in Coventry (pick-up Coventry CV1–CV6 only). Spread the cost easily: pay in full or split into two equal payments (50% deposit to reserve your dates, 50% balance before day 1).
+                All intensive courses are delivered 1-to-1 in a manual dual-control car starting in Coventry (pick-up Coventry CV1–CV6 only). <strong>Practical test fee is not included.</strong>
               </p>
             </div>
 
-            <p className="sm:hidden text-[12px] font-semibold uppercase tracking-[0.05em] text-[#1B43B8] mb-2">
-              Swipe intensive packages →
-            </p>
-            <div className="flex overflow-x-auto snap-x snap-mandatory gap-4 pb-3 -mx-4 px-4 sm:mx-0 sm:px-0 sm:pb-0 sm:overflow-visible sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-6 items-stretch">
-              {INTENSIVE_PACKAGES.map((pkg) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch">
+              {INTENSIVE_PACKAGES.map((pkg) => {
+                const intPrice = effectivePrice(pkg);
+                const intPerHr = Number((intPrice / pkg.hours).toFixed(2));
+                return (
                 <div
                   key={pkg.id}
-                  className={`min-w-[82%] sm:min-w-0 shrink-0 snap-start rounded-2xl p-6 sm:p-7 flex flex-col justify-between luxury-card-hover leading-[1.5] ${
+                  className={`rounded-2xl p-6 flex flex-col justify-between leading-[1.5] border min-w-0 ${
                     pkg.featured
-                      ? 'ignite-obsidian-band gold-rule-top text-white border border-[#F2C144]/50 shadow-[0_26px_58px_-22px_rgba(4,10,29,0.68)]'
-                      : 'luxury-light-card text-slate-900'
+                      ? 'bg-sky-50/80 border-sky-300 shadow-sm'
+                      : 'bg-white border-sky-200/80 shadow-xs'
                   }`}
                 >
                   <div>
-                    <p
-                      className={`font-mono text-[13px] font-semibold uppercase tracking-[0.05em] ${
-                        pkg.featured ? 'text-[#FAE392]' : 'text-[#AD7508]'
-                      }`}
-                    >
-                      {pkg.hours} hours{pkg.featured ? ' · Most booked' : ''}
+                    <p className="font-mono text-[12px] font-semibold uppercase tracking-[0.05em] text-[#1B43B8]">
+                      Manual · 1-to-1{pkg.featured ? ' · Most booked' : ''}
                     </p>
-                    <h3
-                      className={`text-lg font-bold mt-1.5 tracking-tight ${
-                        pkg.featured ? 'text-white' : 'text-[#061133]'
-                      }`}
-                    >
-                      {pkg.name}
+                    <h3 className="text-lg font-bold mt-1.5 tracking-tight text-[#061133]">
+                      {pkg.hours} Hours Intensive
                     </h3>
-                    <p
-                      className={`text-sm mt-1 min-h-[2.5rem] leading-[1.5] ${
-                        pkg.featured ? 'text-slate-300' : 'text-slate-600'
-                      }`}
-                    >
+                    <p className="text-sm mt-1 min-h-[2.5rem] leading-[1.5] text-slate-600">
                       {pkg.audience}
                     </p>
-                    <div
-                      className={`mt-5 pb-5 border-b flex items-baseline justify-between gap-2 ${
-                        pkg.featured ? 'border-white/15' : 'border-slate-100'
-                      }`}
-                    >
-                      <span
-                        className={`text-3xl font-extrabold font-mono tabular-nums ${
-                          pkg.featured ? 'gold-text-gradient' : 'text-[#061133]'
-                        }`}
-                      >
-                        {formatGbp(pkg.basePrice)}
+                    <div className="mt-5 pb-5 border-b border-sky-200/70 flex items-baseline justify-between gap-2">
+                      <span className="text-3xl font-extrabold font-mono tabular-nums text-[#061133]">
+                        {formatGbp(intPrice)}
                       </span>
-                      <span
-                        className={`text-[13px] font-mono tabular-nums ${
-                          pkg.featured ? 'text-slate-300' : 'text-slate-600'
-                        }`}
-                      >
-                        £{(pkg.basePrice / pkg.hours).toFixed(0)}/hr
+                      <span className="text-[13px] font-mono font-semibold tabular-nums text-[#1B43B8]">
+                        {formatGbp(intPerHr)}/hr
                       </span>
                     </div>
-                    <ul
-                      className={`mt-5 space-y-2.5 text-sm ${
-                        pkg.featured ? 'text-slate-200' : 'text-slate-700'
-                      }`}
-                    >
+                    <ul className="mt-5 space-y-2.5 text-sm text-slate-700">
                       {pkg.highlights.map((item) => (
                         <li key={item} className="flex items-start gap-2.5">
-                          <Check
-                            className={`w-4 h-4 shrink-0 mt-0.5 ${
-                              pkg.featured ? 'text-[#F2C144]' : 'text-[#1B43B8]'
-                            }`}
-                            aria-hidden="true"
-                          />
+                          <Check className="w-4 h-4 shrink-0 mt-0.5 text-[#1B43B8]" aria-hidden="true" />
                           <span>{item}</span>
                         </li>
                       ))}
@@ -1328,22 +1200,20 @@ export function PublicWebsite({
                           promoApplied: false,
                         })
                       }
-                      className={`min-h-[44px] w-full py-3 px-4 text-base font-bold rounded-xl whitespace-nowrap ${
-                        pkg.featured ? 'book-btn-flash-amber font-extrabold' : 'book-btn-flash-dark text-white'
-                      }`}
+                      className="min-h-[44px] w-full py-3 px-4 text-sm sm:text-base font-bold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-xl transition-colors"
                     >
-                      Book {pkg.hours} hrs ({formatGbp(pkg.basePrice)})
+                      Book {pkg.hours} Hours ({formatGbp(intPrice)})
                     </button>
-                    <p className={`text-[13px] text-center ${pkg.featured ? 'text-slate-300' : 'text-slate-600'}`}>
-                      Free cancellation 24+ hrs before.
+                    <p className="text-[12px] text-center text-slate-600">
+                      Practical test fee is not included.
                     </p>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
-            <p className="text-sm text-slate-600 mt-6 leading-[1.5]">
-              Intensive courses can be paid in full or split into 2 equal payments (50% deposit to lock dates, 50% balance before day 1).{' '}
-              <span className="font-semibold text-slate-900">Credit card charges may apply for all payment methods.</span>
+            <p className="text-sm text-slate-700 mt-6 bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 leading-[1.5]">
+              <strong className="text-[#061133]">Practical test fee is not included.</strong> Free cancellation with 24+ hours&rsquo; notice.
             </p>
           </div>
         </section>
@@ -1444,7 +1314,9 @@ export function PublicWebsite({
               <ShieldAlert className="w-5 h-5 text-[#AD7508] shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-sm text-slate-700">
                 <strong className="text-[#061133]">Important conditions:</strong> Strictly available to existing Ignite Driving Academy learners taking regular lessons — no external test hires. Prices cover the 2-hour minimum (£65) or 2.5-hour slot (£82) leaving close to the test centre (DVSA test fee not included). Please confirm instructor availability and test readiness before booking. Your instructor reserves the right to withhold the car on safety grounds. Late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund — call or msg on {settings.phoneNumber} direct or on WhatsApp.{' '}
-                <strong className="text-[#061133]">Credit card charges may apply for all payment methods.</strong>{' '}
+                <span className="font-semibold text-[#061133]">
+                  All prices are all-inclusive — £0 card surcharge for personal cards. Bank transfer preferred.
+                </span>{' '}
                 <button
                   type="button"
                   onClick={() => onOpenLegalDoc('terms')}
@@ -1837,7 +1709,7 @@ export function PublicWebsite({
               IGNITE <span className="gold-text-gradient">DRIVING ACADEMY</span>
             </p>
             <p className="text-base text-slate-300 leading-[1.5]">
-              {settings.leadInstructorName} · Independent Coventry driving academy (previously trading as Lucky Driving School Coventry).
+              <strong className="text-white">{settings.leadInstructorName} trading as Ignite Driving Academy</strong> · DVSA-approved ADI, Registered Pass Plus Instructor &amp; NSPCC Safeguarding Certified (previously trading as Lucky Driving School Coventry).
             </p>
             <p className="text-base text-[#FAE392] font-semibold tabular-nums">
               {settings.googleRating.toFixed(1)} ★ Google rating ({settings.googleReviewCount} reviews)
@@ -1849,7 +1721,9 @@ export function PublicWebsite({
               <Phone className="w-4 h-4 text-[#F2C144]" aria-hidden="true" />
               {settings.phoneNumber}
             </a>
-            <p className="text-[13px] font-mono text-slate-300 break-all">{settings.canonicalUrl}</p>
+            <p className="text-[13px] font-mono text-slate-300 break-all">
+              {settings.businessEmail || 'ignitedrivingacademyy@gmail.com'} · {settings.canonicalUrl}
+            </p>
             <div className="pt-3">
               <SocialLinksRow settings={settings} tone="dark" showLabels />
             </div>
@@ -1973,7 +1847,7 @@ export function PublicWebsite({
                 </a>
               </div>
               <p className="text-xs text-slate-300 mt-3">
-                Credit card charges may apply for all payment methods.
+                All-inclusive pricing · £0 extra fee for personal UK cards. Bank transfer details are sent securely on WhatsApp or email once your lesson slot is confirmed.
               </p>
             </div>
           </div>
@@ -1996,7 +1870,7 @@ export function PublicWebsite({
         </div>
         <div className="border-t border-white/10">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-300">
-            <span>© {new Date().getFullYear()} Ignite Driving Academy</span>
+            <span>© {new Date().getFullYear()} {settings.leadInstructorName} trading as Ignite Driving Academy</span>
             <div className="flex flex-wrap items-center justify-center gap-4">
               <button type="button" onClick={() => onOpenLegalDoc('terms')} className="min-h-[44px] inline-flex items-center text-base hover:text-white transition-colors">
                 Terms

@@ -87,7 +87,7 @@ describe('Express central backend enterprise integration suite', () => {
     });
     expect(valid.status).toBe(200);
     const data = (await valid.json()) as { bookingId: string; totalAmount: number };
-    expect(data.totalAmount).toBe(310);
+    expect(data.totalAmount).toBe(330);
     expect(data.bookingId).toMatch(/^BK-/);
 
     // Customer portal isolation test
@@ -275,7 +275,9 @@ describe('Express central backend enterprise integration suite', () => {
     expect(scoped.students.every((s) => s.instructorId === 'inst-2')).toBe(true);
     expect(scoped.bookings.length).toBe(0);
 
-    // Diary anti-double-booking overlap detection
+    // Diary anti-double-booking overlap detection (dynamic date safely beyond rolling 7-day window)
+    const futureDateObj = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+    const futureDate = futureDateObj.toISOString().slice(0, 10);
     const firstSlot = await fetch(`${baseUrl}/api/diary/lessons`, {
       method: 'POST',
       headers: {
@@ -283,7 +285,7 @@ describe('Express central backend enterprise integration suite', () => {
         Authorization: `Bearer ${instToken}`,
       },
       body: JSON.stringify({
-        date: '2026-12-29',
+        date: futureDate,
         time: '10:00',
         durationHours: 2,
         studentId: 'stu-2',
@@ -303,7 +305,7 @@ describe('Express central backend enterprise integration suite', () => {
         Authorization: `Bearer ${instToken}`,
       },
       body: JSON.stringify({
-        date: '2026-12-29',
+        date: futureDate,
         time: '11:00',
         durationHours: 1,
         studentId: 'stu-2',
@@ -552,20 +554,27 @@ describe('Express central backend enterprise integration suite', () => {
     expect(payBody.financeEntry.reference).toMatch(/^FRN-/);
   });
 
-  it('enforces exact single/block pricing (£34/£52/£65 & £160/£310/£600) and restricts 10% block discount strictly to verified students only', async () => {
+  it('enforces exact single/block/intensive pricing (£36/£54/£68, £170/£330/£640, £500/£900/£1300/£1700) and restricts 10% block discount strictly to verified students only', async () => {
     const exactSingles: Array<[string, number]> = [
-      ['single1', 34],
-      ['single1_5', 52],
-      ['single2', 65],
-      ['block5', 160],
-      ['block10', 310],
-      ['block20', 600],
+      ['single1', 36],
+      ['single1_5', 54],
+      ['single2', 68],
+      ['block5', 170],
+      ['block10', 330],
+      ['block20', 640],
+      ['intensive10', 500],
+      ['intensive20', 900],
+      ['intensive30', 1300],
+      ['intensive40', 1700],
     ];
 
     for (const [packageId, expectedTotal] of exactSingles) {
       const res = await fetch(`${baseUrl}/api/checkout`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': packageId.startsWith('intensive') ? '198.51.100.11' : '198.51.100.10',
+        },
         body: JSON.stringify({
           packageId,
           transmission: 'Manual',
@@ -648,7 +657,7 @@ describe('Express central backend enterprise integration suite', () => {
     });
     expect(missingStudentId.status).toBe(400);
 
-    // Allow verified student (with Student ID ref + confirmation) 10% off block10 (£310 -> £279) when Promotional Offer is ON
+    // Allow verified student (with Student ID ref + confirmation) 10% off block10 (£330 -> £297) when Promotional Offer is ON
     const verifiedStudentBlock = await fetch(`${baseUrl}/api/checkout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -668,8 +677,8 @@ describe('Express central backend enterprise integration suite', () => {
       totalAmount: number;
       discountAmount: number;
     };
-    expect(verifiedBody.totalAmount).toBe(279);
-    expect(verifiedBody.discountAmount).toBe(31);
+    expect(verifiedBody.totalAmount).toBe(297);
+    expect(verifiedBody.discountAmount).toBe(33);
 
     // Owner toggles Promotional Offer back OFF from Website Editor
     const disablePromo = await fetch(`${baseUrl}/api/admin/promo`, {

@@ -37,6 +37,7 @@ interface InstructorDiaryProps {
   onDispatchAlert: (lesson: LessonSlot, student: Student, instructor: Instructor) => void;
   onApplyLessonRecap: (lessonId: string, studentId: string, recapText: string, readinessDelta: number) => void;
   staffToken?: string | null;
+  onAuthExpired?: () => void;
 }
 
 interface GeneratedRecap {
@@ -61,6 +62,7 @@ export function InstructorDiary({
   onDispatchAlert,
   onApplyLessonRecap,
   staffToken,
+  onAuthExpired,
 }: InstructorDiaryProps) {
   const defaultDate = lessons[0]?.date || new Date().toISOString().slice(0, 10);
   const [selectedDate, setSelectedDate] = useState<string>(defaultDate);
@@ -242,7 +244,12 @@ export function InstructorDiary({
           },
           body: JSON.stringify(payload),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          onAuthExpired?.();
+          setSlotConflictError('Your staff session expired. Please unlock the portal again.');
+          return;
+        }
         if (!res.ok) {
           setSlotConflictError(data.error || 'Schedule conflict detected for that instructor.');
           return;
@@ -302,7 +309,12 @@ export function InstructorDiary({
           },
           body: JSON.stringify(patchPayload),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          onAuthExpired?.();
+          setEditError('Your staff session expired. Please unlock the portal again.');
+          return;
+        }
         if (!res.ok) {
           setEditError(data.error || 'Could not update lesson due to a scheduling conflict.');
           return;
@@ -331,7 +343,12 @@ export function InstructorDiary({
           },
           body: JSON.stringify({ status: nextStatus }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          onAuthExpired?.();
+          setSlotConflictError('Your staff session expired. Please unlock the portal again.');
+          return;
+        }
         if (!res.ok) {
           setSlotConflictError(data.error || 'Could not update lesson status.');
           return;
@@ -354,6 +371,11 @@ export function InstructorDiary({
           method: 'DELETE',
           headers: { Authorization: `Bearer ${staffToken}` },
         });
+        if (res.status === 401) {
+          onAuthExpired?.();
+          setSlotConflictError('Your staff session expired. Please unlock the portal again.');
+          return;
+        }
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
           setSlotConflictError(data.error || 'Could not remove diary entry.');
@@ -393,7 +415,12 @@ export function InstructorDiary({
             }),
           }
         );
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          onAuthExpired?.();
+          setTrafficFeedback({ message: 'Your staff session expired. Please unlock the portal again.' });
+          return;
+        }
         if (!res.ok) {
           setTrafficFeedback({ message: data.error || 'Could not log traffic delay alert.' });
           return;
@@ -527,6 +554,7 @@ export function InstructorDiary({
         {/* Rolling 7-Day Rule, Working Hours (09:00–19:00), Blocked Dates & Slot Releases */}
         <AvailabilityRulesPanel
           staffToken={staffToken}
+          onAuthExpired={onAuthExpired}
           instructors={instructors}
           defaultDate={selectedDate}
           onConfigChanged={() => setRefreshKey((k) => k + 1)}
@@ -622,7 +650,7 @@ export function InstructorDiary({
                 onChange={(e) => setNewDate(e.target.value)}
                 className="px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
               />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="time"
                   aria-label="Start time"

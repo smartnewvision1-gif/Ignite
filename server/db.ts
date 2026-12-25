@@ -57,6 +57,8 @@ export interface ServerBooking {
   studentVerified: boolean;
   amountPence: number;
   discountPence: number;
+  subtotalPence?: number;
+  cardFeePence?: number;
   status: BookingStatus;
   paymentMethod: 'stripe_checkout' | 'bank_or_direct';
   stripeSession: string;
@@ -180,6 +182,8 @@ function ensureBookingSchedulingColumns(): void {
     ['travel_estimated_minutes', 'INTEGER'],
     ['travel_buffer_minutes', 'INTEGER'],
     ['travel_source', 'TEXT'],
+    ['subtotal_pence', 'INTEGER'],
+    ['card_fee_pence', 'INTEGER'],
   ];
   for (const [col, def] of additions) {
     if (!existingCols.has(col)) {
@@ -361,6 +365,8 @@ function mapBookingRow(row: Record<string, unknown>): ServerBooking {
     studentVerified: Boolean(Number(row.student_verified)),
     amountPence: Number(row.amount_pence),
     discountPence: Number(row.discount_pence),
+    ...(row.subtotal_pence != null ? { subtotalPence: Number(row.subtotal_pence) } : {}),
+    ...(row.card_fee_pence != null ? { cardFeePence: Number(row.card_fee_pence) } : {}),
     status: String(row.status) as BookingStatus,
     paymentMethod: String(row.payment_method) as ServerBooking['paymentMethod'],
     stripeSession: String(row.stripe_session),
@@ -373,8 +379,8 @@ export function insertBooking(b: ServerBooking): void {
     `INSERT INTO bookings (
       id, name, phone, email, postcode, pickup_address, transmission, package_id, package_label,
       hours, lesson_date, lesson_time, instructor_id, travel_estimated_minutes, travel_buffer_minutes, travel_source,
-      student, student_verified, amount_pence, discount_pence, status, payment_method, stripe_session, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      student, student_verified, amount_pence, discount_pence, subtotal_pence, card_fee_pence, status, payment_method, stripe_session, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     b.id,
     b.name,
@@ -396,6 +402,8 @@ export function insertBooking(b: ServerBooking): void {
     b.studentVerified ? 1 : 0,
     b.amountPence,
     b.discountPence,
+    b.subtotalPence ?? null,
+    b.cardFeePence ?? null,
     b.status,
     b.paymentMethod,
     b.stripeSession,
@@ -527,6 +535,20 @@ export function normalizeSiteSettingsRecord(raw: Partial<SiteSettings> | null | 
   if (/10%|IGNITE10|STUDENT10|student block/i.test(merged.announcementText)) {
     merged.announcementText = INITIAL_SITE_SETTINGS.announcementText;
   }
+  merged.businessEmail =
+    (raw?.businessEmail ?? INITIAL_SITE_SETTINGS.businessEmail ?? 'ignitedrivingacademyy@gmail.com')
+      .trim()
+      .slice(0, 160) || 'ignitedrivingacademyy@gmail.com';
+  merged.bankTransferEnabled = Boolean(raw?.bankTransferEnabled);
+  merged.autoSendBankDetailsOnConfirm = raw?.autoSendBankDetailsOnConfirm !== false;
+  merged.bankName = (raw?.bankName ?? '').trim().slice(0, 100);
+  merged.bankAccountName = (raw?.bankAccountName ?? '').trim().slice(0, 120);
+  merged.bankSortCode = (raw?.bankSortCode ?? '').trim().slice(0, 20);
+  merged.bankAccountNumber = (raw?.bankAccountNumber ?? '').trim().slice(0, 20);
+  merged.bankReferenceHint =
+    (raw?.bankReferenceHint ?? INITIAL_SITE_SETTINGS.bankReferenceHint ?? 'Your Booking ID + Surname')
+      .trim()
+      .slice(0, 120) || 'Your Booking ID + Surname';
   return merged;
 }
 

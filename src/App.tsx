@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  DEFAULT_PRICING_OVERRIDES,
   INITIAL_DEVICES,
   INITIAL_DVLA_CANDIDATES,
   INITIAL_FINANCES,
@@ -56,6 +57,7 @@ import { InstructorDiary } from './components/InstructorDiary';
 import { AdminSecurityCenter, type AdminTab } from './components/AdminSecurityCenter';
 import { CustomerBookingPortal } from './components/CustomerBookingPortal';
 import { InstructorStaffPortal } from './components/InstructorStaffPortal';
+import { PupilProgressView } from './components/PupilProgressView';
 import { StagingReviewPortal } from './components/StagingReviewPortal';
 import { PortalErrorBoundary } from './components/PortalErrorBoundary';
 import { MaintenanceScreen } from './components/MaintenanceScreen';
@@ -115,6 +117,76 @@ function setMetaTag(selector: string, content: string) {
   if (el) el.content = content;
 }
 
+interface SeoRouteConfig {
+  sectionId?: string;
+  legalDoc?: LegalDocId;
+  title: string;
+  description: string;
+}
+
+const SEO_ROUTE_MAP: Record<string, SeoRouteConfig> = {
+  '/driving-lessons-coventry': {
+    sectionId: 'pricing',
+    title: 'Driving Lessons Coventry (CV1–CV6) | Ignite Driving Academy',
+    description:
+      'DVSA Approved manual & automatic driving lessons across Coventry CV1–CV6 with flexible daytime & evening slots and £0 card fees.',
+  },
+  '/driving-instructor-coventry': {
+    sectionId: 'about',
+    title: 'DVSA Approved Driving Instructor Coventry | Ignite Driving Academy',
+    description:
+      'Calm, patient DVSA Approved Driving Instructor coaching learners across Coventry CV1–CV6 with structured progress tracking.',
+  },
+  '/intensive-driving-courses-coventry': {
+    sectionId: 'intensive',
+    title: 'Intensive Driving Courses Coventry | Ignite Driving Academy',
+    description:
+      'Fast-track 10, 20, 30 & 40-hour intensive driving courses starting in Coventry CV1–CV6 with upfront transparent pricing.',
+  },
+  '/nervous-drivers-coventry': {
+    sectionId: 'about',
+    title: 'Driving Lessons for Nervous Drivers Coventry | Ignite Driving Academy',
+    description:
+      'Supportive, calm driving instruction tailored for anxious and nervous learners across Coventry CV1–CV6.',
+  },
+  '/driving-lesson-prices-coventry': {
+    sectionId: 'pricing',
+    title: 'Driving Lesson Prices Coventry | Ignite Driving Academy',
+    description:
+      'Transparent Coventry manual driving lesson prices: 1h £36, 2h £68, 5h £170, 10h £330, 20h £640; intensive courses £500–£1,700 (test fee not included).',
+  },
+  '/coventry-roundabout-guides': {
+    sectionId: 'roundabouts',
+    title: 'Coventry Roundabout Guides | Ignite Driving Academy',
+    description:
+      'Step-by-step lane discipline guides for Coventry Ring Road, Toll Bar Island, and key practical test roundabouts.',
+  },
+  '/driving-test-preparation-coventry': {
+    sectionId: 'practical-test-guide',
+    title: 'Driving Test Preparation Coventry | Ignite Driving Academy',
+    description:
+      'Bayton Road test routes, mock tests, Show Me Tell Me questions, and examiner sheet preparation for Coventry learners.',
+  },
+  '/coventry-areas-covered': {
+    sectionId: 'areas',
+    title: 'Coventry Areas Covered (CV1–CV6) | Ignite Driving Academy',
+    description:
+      'Door-to-door driving lesson pick-up covering Earlsdon, Tile Hill, Foleshill, Wyken, Styvechale, Binley, and all CV1–CV6 postcodes.',
+  },
+  '/coventry-driving-guides': {
+    sectionId: 'guides',
+    title: 'Coventry Driving Guides | Ignite Driving Academy',
+    description:
+      'Practical local learner guides covering Coventry test centres, roundabouts, manoeuvres, and dual carriageway tips.',
+  },
+  '/learner-photography-policy': {
+    legalDoc: 'privacy',
+    title: 'Learner Photography & Privacy Policy | Ignite Driving Academy',
+    description:
+      'How Ignite Driving Academy handles optional pass-day celebration photos, consent, and learner data privacy under UK GDPR.',
+  },
+};
+
 function normalizeSettings(raw: Partial<SiteSettings> | undefined): SiteSettings {
   const normalizedPhone =
     raw?.phoneNumber &&
@@ -161,6 +233,18 @@ function normalizeSettings(raw: Partial<SiteSettings> | undefined): SiteSettings
     showFaqSection: raw?.showFaqSection ?? INITIAL_SITE_SETTINGS.showFaqSection,
     maintenanceMode: raw?.maintenanceMode ?? INITIAL_SITE_SETTINGS.maintenanceMode,
     maintenanceMessage: raw?.maintenanceMessage ?? INITIAL_SITE_SETTINGS.maintenanceMessage,
+    businessEmail: raw?.businessEmail ?? INITIAL_SITE_SETTINGS.businessEmail ?? 'ignitedrivingacademyy@gmail.com',
+    bankTransferEnabled: raw?.bankTransferEnabled !== false,
+    autoSendBankDetailsOnConfirm: raw?.autoSendBankDetailsOnConfirm !== false,
+    bankName: raw?.bankName ?? INITIAL_SITE_SETTINGS.bankName,
+    bankAccountName: raw?.bankAccountName ?? INITIAL_SITE_SETTINGS.bankAccountName,
+    bankSortCode: raw?.bankSortCode ?? INITIAL_SITE_SETTINGS.bankSortCode,
+    bankAccountNumber: raw?.bankAccountNumber ?? INITIAL_SITE_SETTINGS.bankAccountNumber,
+    bankReferenceHint: raw?.bankReferenceHint ?? INITIAL_SITE_SETTINGS.bankReferenceHint,
+    pricingOverrides: {
+      ...DEFAULT_PRICING_OVERRIDES,
+      ...(raw?.pricingOverrides ?? {}),
+    },
     googleReviewsUrl: upgradeGoogleUrl(raw?.googleReviewsUrl),
     heroSubheadline:
       typeof raw?.heroSubheadline === 'string' &&
@@ -183,8 +267,19 @@ function normalizeSettings(raw: Partial<SiteSettings> | undefined): SiteSettings
 
 export default function App() {
   const initialPortal = resolvePortalTarget();
+  const initialProgressToken =
+    typeof window === 'undefined'
+      ? null
+      : (() => {
+          const pathMatch = window.location.pathname.match(/^\/progress\/([A-Za-z0-9_-]{8,80})\/?$/i);
+          if (pathMatch) return pathMatch[1];
+          const qp = new URLSearchParams(window.location.search).get('progress')?.trim();
+          return qp && /^[A-Za-z0-9_-]{8,80}$/.test(qp) ? qp : null;
+        })();
   const initialRequiresPin =
-    initialPortal === 'admin' || initialPortal === 'operations' || initialPortal === 'diary';
+    !initialProgressToken &&
+    (initialPortal === 'admin' || initialPortal === 'operations' || initialPortal === 'diary');
+  const [activeProgressToken, setActiveProgressToken] = useState<string | null>(initialProgressToken);
   const [activeView, setActiveView] = useState<WorkspaceView>(() =>
     initialPortal === 'www' ? 'public' : initialPortal
   );
@@ -194,13 +289,14 @@ export default function App() {
     return g || null;
   });
   const [isNotFoundRoute, setIsNotFoundRoute] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || initialPortal !== 'www') return false;
+    if (typeof window === 'undefined' || initialPortal !== 'www' || initialProgressToken) return false;
     const normalized = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
     const knownPaths = new Set([
       '/',
       '/index.html',
       '/book',
       '/staging',
+      ...Object.keys(SEO_ROUTE_MAP),
       PRIVATE_OWNER_ACCESS_PATH.toLowerCase(),
       PRIVATE_INSTRUCTOR_ACCESS_PATH.toLowerCase(),
     ]);
@@ -223,6 +319,8 @@ export default function App() {
 
   const [rawSettings, setSettingsState] = useState<SiteSettings>(INITIAL_SITE_SETTINGS);
   const settings = normalizeSettings(rawSettings);
+  const settingsRef = useRef<SiteSettings>(settings);
+  settingsRef.current = settings;
 
   // Media blobs & UI cookie preference
   const [storedPassPosts, setStoredPassPosts] = useUiPreferenceState<PassMediaPost[]>(
@@ -323,65 +421,106 @@ export default function App() {
     promoApplied: false,
   });
 
-  const persistCollection = useCallback(async (collection: WorkspaceCollectionKey, data: unknown) => {
-    const token = staffTokenRef.current;
-    if (!token) return;
-    try {
-      await fetch(getApiUrl(`/api/admin/workspace/${collection}`), {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ data }),
-      });
-    } catch {
-      // Non-blocking network fallback
-    }
+  const handleStaffUnauthorized = useCallback((notice?: string) => {
+    setStaffToken(null);
+    staffTokenRef.current = null;
+    setActiveView((current) => {
+      if (current === 'admin' || current === 'operations' || current === 'diary') {
+        setPendingView(current);
+      }
+      return current;
+    });
+    setPinModalOpen(true);
+    const toast: NotificationItem = {
+      id: `notif-auth-${Date.now()}`,
+      category: 'booking',
+      title: 'Staff Session Expired',
+      body: notice || 'Please unlock the staff portal again to continue saving changes.',
+      recipient: 'Staff Portal',
+      channels: ['web'],
+      createdAt: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+      read: false,
+    };
+    setToasts((prev) => [toast, ...prev].slice(0, 3));
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== toast.id));
+    }, 5200);
   }, []);
 
-  const refreshWorkspace = useCallback(async (tokenOverride?: string | null) => {
-    const token = tokenOverride ?? staffTokenRef.current;
-    if (!token) return;
-    try {
-      const res = await fetch(getApiUrl('/api/admin/workspace'), {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        settings: SiteSettings;
-        instructors: Instructor[];
-        students: Student[];
-        lessons: LessonSlot[];
-        finances: FinancialEntry[];
-        dvlaCandidates: DvlaCandidate[];
-        reviews: GoogleReviewItem[];
-        notificationRules: NotificationRule[];
-        devices: DeviceSubscription[];
-        notifications: NotificationItem[];
-        checklist: SecurityChecklistItem[];
-        bookings: ServerBooking[];
-        promoLive: boolean;
-      };
-      if (data.settings) setSettingsState(normalizeSettings(data.settings));
-      if (Array.isArray(data.instructors)) setInstructorsState(data.instructors);
-      if (Array.isArray(data.students)) setStudentsState(data.students);
-      if (Array.isArray(data.lessons)) setLessonsState(data.lessons);
-      if (Array.isArray(data.finances)) setFinancesState(data.finances);
-      if (Array.isArray(data.dvlaCandidates)) setDvlaCandidatesState(data.dvlaCandidates);
-      if (Array.isArray(data.reviews)) setReviewsState(data.reviews);
-      if (Array.isArray(data.notificationRules)) setNotificationRulesState(data.notificationRules);
-      if (Array.isArray(data.devices)) setDevicesState(data.devices);
-      if (Array.isArray(data.notifications)) setNotificationsState(data.notifications);
-      if (Array.isArray(data.checklist)) setChecklistState(data.checklist);
-      if (Array.isArray(data.bookings)) setServerBookings(data.bookings);
-      if (typeof data.promoLive === 'boolean') {
-        setPromoActive(false);
+  const persistCollection = useCallback(
+    async (collection: WorkspaceCollectionKey, data: unknown): Promise<boolean> => {
+      const token = staffTokenRef.current;
+      if (!token) return false;
+      try {
+        const res = await fetch(getApiUrl(`/api/admin/workspace/${collection}`), {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ data }),
+        });
+        if (res.status === 401) {
+          handleStaffUnauthorized();
+          return false;
+        }
+        return res.ok;
+      } catch {
+        return false;
       }
-    } catch {
-      // Keep current hydrated state if request fails
-    }
-  }, []);
+    },
+    [handleStaffUnauthorized]
+  );
+
+  const refreshWorkspace = useCallback(
+    async (tokenOverride?: string | null) => {
+      const token = tokenOverride ?? staffTokenRef.current;
+      if (!token) return;
+      try {
+        const res = await fetch(getApiUrl('/api/admin/workspace'), {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401) {
+          handleStaffUnauthorized();
+          return;
+        }
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          settings: SiteSettings;
+          instructors: Instructor[];
+          students: Student[];
+          lessons: LessonSlot[];
+          finances: FinancialEntry[];
+          dvlaCandidates: DvlaCandidate[];
+          reviews: GoogleReviewItem[];
+          notificationRules: NotificationRule[];
+          devices: DeviceSubscription[];
+          notifications: NotificationItem[];
+          checklist: SecurityChecklistItem[];
+          bookings: ServerBooking[];
+          promoLive: boolean;
+        };
+        if (data.settings) setSettingsState(normalizeSettings(data.settings));
+        if (Array.isArray(data.instructors)) setInstructorsState(data.instructors);
+        if (Array.isArray(data.students)) setStudentsState(data.students);
+        if (Array.isArray(data.lessons)) setLessonsState(data.lessons);
+        if (Array.isArray(data.finances)) setFinancesState(data.finances);
+        if (Array.isArray(data.dvlaCandidates)) setDvlaCandidatesState(data.dvlaCandidates);
+        if (Array.isArray(data.reviews)) setReviewsState(data.reviews);
+        if (Array.isArray(data.notificationRules)) setNotificationRulesState(data.notificationRules);
+        if (Array.isArray(data.devices)) setDevicesState(data.devices);
+        if (Array.isArray(data.notifications)) setNotificationsState(data.notifications);
+        if (Array.isArray(data.checklist)) setChecklistState(data.checklist);
+        if (Array.isArray(data.bookings)) setServerBookings(data.bookings);
+        if (typeof data.promoLive === 'boolean') {
+          setPromoActive(false);
+        }
+      } catch {
+        // Keep current hydrated state if request fails
+      }
+    },
+    [handleStaffUnauthorized]
+  );
 
   // Hydrate public-safe state from SQLite on initial load
   useEffect(() => {
@@ -483,6 +622,15 @@ export default function App() {
           }
         }, 120);
       }
+      const normalizedPath = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+      const seoRoute = SEO_ROUTE_MAP[normalizedPath];
+      if (seoRoute?.legalDoc) {
+        setLegalDocOpen(seoRoute.legalDoc);
+      } else if (seoRoute?.sectionId) {
+        scrollTimer = window.setTimeout(() => {
+          document.getElementById(seoRoute.sectionId!)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 120);
+      }
       const checkoutStatus = params.get('checkout')?.toLowerCase();
       const bookingId = params.get('bookingId') || '';
       if ((checkoutStatus === 'success' || checkoutStatus === 'cancelled') && bookingId) {
@@ -506,17 +654,27 @@ export default function App() {
       setMetaTag('meta[name="description"]', 'Pre-production staging verification hub for all 6 Ignite Driving Academy subdomains.');
       return;
     }
+    const normalizedPath = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+    const seoRoute = activeView === 'public' ? SEO_ROUTE_MAP[normalizedPath] : undefined;
     const portalKey = activeView === 'public' ? 'www' : activeView;
     const portalMeta = PORTAL_METADATA[portalKey];
-    document.title = activeView === 'public' ? settings.seoTitle : portalMeta.title;
-    setMetaTag('meta[name="description"]', activeView === 'public' ? settings.seoDescription : portalMeta.description);
-    setMetaTag('meta[property="og:title"]', activeView === 'public' ? settings.ogTitle : portalMeta.title);
-    setMetaTag('meta[property="og:description"]', activeView === 'public' ? settings.ogDescription : portalMeta.description);
-    setMetaTag('meta[property="og:url"]', resolvedCanonical);
-    setMetaTag('meta[name="twitter:title"]', settings.ogTitle);
-    setMetaTag('meta[name="twitter:description"]', settings.ogDescription);
+    const effectiveTitle =
+      activeView === 'public' ? seoRoute?.title || settings.seoTitle : portalMeta.title;
+    const effectiveDesc =
+      activeView === 'public' ? seoRoute?.description || settings.seoDescription : portalMeta.description;
+    const effectiveCanonical =
+      activeView === 'public' && seoRoute
+        ? `${resolvedCanonical.replace(/\/+$/, '')}${normalizedPath}`
+        : resolvedCanonical;
+    document.title = effectiveTitle;
+    setMetaTag('meta[name="description"]', effectiveDesc);
+    setMetaTag('meta[property="og:title"]', activeView === 'public' ? seoRoute?.title || settings.ogTitle : portalMeta.title);
+    setMetaTag('meta[property="og:description"]', activeView === 'public' ? seoRoute?.description || settings.ogDescription : portalMeta.description);
+    setMetaTag('meta[property="og:url"]', effectiveCanonical);
+    setMetaTag('meta[name="twitter:title"]', activeView === 'public' ? seoRoute?.title || settings.ogTitle : portalMeta.title);
+    setMetaTag('meta[name="twitter:description"]', activeView === 'public' ? seoRoute?.description || settings.ogDescription : portalMeta.description);
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (canonical) canonical.href = resolvedCanonical;
+    if (canonical) canonical.href = effectiveCanonical;
   }, [settings, activeView]);
 
   useEffect(() => {
@@ -782,8 +940,9 @@ export default function App() {
     }
   }
 
-  function handleUpdateSettings(patch: Partial<SiteSettings>) {
-    setSettings((prev) => ({
+  function handleUpdateSettings(patch: Partial<SiteSettings>): Promise<boolean> {
+    const prev = settingsRef.current;
+    const next: SiteSettings = {
       ...INITIAL_SITE_SETTINGS,
       ...prev,
       ...patch,
@@ -797,12 +956,15 @@ export default function App() {
         ...(prev?.socialLinks ?? {}),
         ...(patch.socialLinks ?? {}),
       },
-    }));
+    };
+    settingsRef.current = next;
+    setSettingsState(next);
     if (typeof patch.studentDiscountEnabled === 'boolean') {
       setPromoActive(patch.studentDiscountEnabled);
     } else if (typeof patch.autoApplyStudentDiscount === 'boolean') {
       setPromoActive(patch.autoApplyStudentDiscount);
     }
+    return persistCollection('settings', next);
   }
 
   function handleTogglePromo(active: boolean) {
@@ -815,6 +977,8 @@ export default function App() {
           Authorization: `Bearer ${staffToken}`,
         },
         body: JSON.stringify({ promoLive: active }),
+      }).then((res) => {
+        if (res.status === 401) handleStaffUnauthorized();
       });
     }
   }
@@ -861,7 +1025,7 @@ export default function App() {
   async function handleUpdateBookingStatus(
     id: string,
     status: 'pending' | 'confirmed' | 'cancelled' | 'completed'
-  ) {
+  ): Promise<{ sent?: boolean; message?: string } | void> {
     if (!staffToken) return;
     const res = await fetch(getApiUrl(`/api/admin/bookings/${encodeURIComponent(id)}`), {
       method: 'PATCH',
@@ -871,9 +1035,53 @@ export default function App() {
       },
       body: JSON.stringify({ status }),
     });
-    if (res.ok) {
-      await refreshWorkspace(staffToken);
+    if (res.status === 401) {
+      handleStaffUnauthorized();
+      return;
     }
+    if (res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as {
+        bankDetailsEmail?: { sent?: boolean; message?: string } | null;
+      };
+      await refreshWorkspace(staffToken);
+      if (payload.bankDetailsEmail?.message) {
+        return {
+          sent: Boolean(payload.bankDetailsEmail.sent),
+          message: payload.bankDetailsEmail.message,
+        };
+      }
+    }
+  }
+
+  async function handleSendBankDetails(
+    id: string
+  ): Promise<{ sent?: boolean; message?: string } | void> {
+    if (!staffToken) return;
+    const res = await fetch(
+      getApiUrl(`/api/admin/bookings/${encodeURIComponent(id)}/send-bank-details`),
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${staffToken}` },
+      }
+    );
+    if (res.status === 401) {
+      handleStaffUnauthorized();
+      return;
+    }
+    const payload = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      bankDetailsEmail?: { sent?: boolean; message?: string } | null;
+    };
+    if (res.ok && payload.bankDetailsEmail?.message) {
+      return {
+        sent: Boolean(payload.bankDetailsEmail.sent),
+        message: payload.bankDetailsEmail.message,
+      };
+    }
+    return {
+      sent: false,
+      message: payload.error || 'Could not send bank details email right now.',
+    };
   }
 
   async function handleVerifyBookingStudent(id: string) {
@@ -882,6 +1090,10 @@ export default function App() {
       method: 'POST',
       headers: { Authorization: `Bearer ${staffToken}` },
     });
+    if (res.status === 401) {
+      handleStaffUnauthorized();
+      return;
+    }
     if (res.ok) {
       await refreshWorkspace(staffToken);
     }
@@ -1154,7 +1366,7 @@ export default function App() {
         </div>
       )}
 
-      {effectiveView === 'public' && isNotFoundRoute ? (
+      {activeProgressToken ? null : effectiveView === 'public' && isNotFoundRoute ? (
         <NotFoundPage
           settings={settings}
           onGoHome={() => {
@@ -1250,7 +1462,19 @@ export default function App() {
         </>
       )}
 
-      {effectiveView === 'book' && (
+      {activeProgressToken && (
+        <PupilProgressView
+          token={activeProgressToken}
+          settings={settings}
+          onNavigatePublic={() => {
+            setActiveProgressToken(null);
+            window.history.replaceState({}, '', '/');
+            navigateTo('public');
+          }}
+        />
+      )}
+
+      {!activeProgressToken && effectiveView === 'book' && (
         <CustomerBookingPortal
           settings={settings}
           onNavigatePublic={() => navigateTo('public')}
@@ -1265,7 +1489,7 @@ export default function App() {
         />
       )}
 
-      {effectiveView === 'staff' && (
+      {!activeProgressToken && effectiveView === 'staff' && (
         <InstructorStaffPortal
           settings={settings}
           onNavigatePublic={() => navigateTo('public')}
@@ -1350,6 +1574,7 @@ export default function App() {
           onScanDueAlerts={handleScanDueAlerts}
           serverBookings={serverBookings}
           onUpdateBookingStatus={handleUpdateBookingStatus}
+          onSendBankDetails={handleSendBankDetails}
           onVerifyBookingStudent={handleVerifyBookingStudent}
           onRefreshWorkspace={() => refreshWorkspace(staffToken)}
         />
@@ -1381,6 +1606,7 @@ export default function App() {
           onDispatchAlert={handleDispatchAlert}
           onApplyLessonRecap={handleApplyLessonRecap}
           staffToken={staffToken}
+          onAuthExpired={() => handleStaffUnauthorized()}
         />
       )}
 
@@ -1389,6 +1615,7 @@ export default function App() {
           initialTab={adminTab}
           onNavigate={navigateTo}
           onLockStaff={handleLockStaff}
+          onAuthExpired={() => handleStaffUnauthorized()}
           staffToken={staffToken}
           staffPinMode={staffPinMode}
           unreadCount={unreadCount}
@@ -1498,7 +1725,7 @@ export default function App() {
       />
 
       <CookieConsentBanner
-        visible={effectiveView === 'public' && cookieConsent === null}
+        visible={!activeProgressToken && effectiveView === 'public' && cookieConsent === null}
         onAcceptAll={() => setCookieConsent('all')}
         onEssentialOnly={() => setCookieConsent('essential')}
         onOpenPolicy={(doc) => setLegalDocOpen(doc)}

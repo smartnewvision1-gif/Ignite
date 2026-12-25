@@ -6,10 +6,12 @@ import {
   BellRing,
   CheckCircle2,
   ClipboardCheck,
+  Copy,
   Download,
   FileSpreadsheet,
   FileText,
   IdCard,
+  Mail,
   MessageCircle,
   Plus,
   Search,
@@ -37,6 +39,13 @@ import type {
   WorkspaceView,
 } from '../types';
 import type { BrowserPushPermission } from '../lib/push';
+import {
+  STRIPE_FEE_LABEL,
+  calculatePaymentBreakdown,
+  formatAdminCopyText,
+  formatMoneyGbp,
+} from '../lib/stripeFees';
+import { StripeFeeCalculatorCard } from './StripeFeeCalculatorCard';
 import {
   calculateUkPayroll,
   downloadCsv,
@@ -97,7 +106,8 @@ interface OperationsDashboardProps {
   onUpdateBookingStatus?: (
     id: string,
     status: 'pending' | 'confirmed' | 'cancelled' | 'completed'
-  ) => Promise<void> | void;
+  ) => Promise<{ sent?: boolean; message?: string } | void> | void;
+  onSendBankDetails?: (id: string) => Promise<{ sent?: boolean; message?: string } | void> | void;
   onVerifyBookingStudent?: (id: string) => Promise<void> | void;
   onRefreshWorkspace?: () => Promise<void> | void;
 }
@@ -150,9 +160,12 @@ export function OperationsDashboard(props: OperationsDashboardProps) {
     onScanDueAlerts,
     serverBookings = [],
     onUpdateBookingStatus,
+    onSendBankDetails,
     onVerifyBookingStudent,
     onRefreshWorkspace,
   } = props;
+  const [bankEmailNotice, setBankEmailNotice] = useState<{ sent: boolean; text: string } | null>(null);
+  const [sendingBankId, setSendingBankId] = useState<string | null>(null);
 
   // Student filters, billing & add form
   const [studentQuery, setStudentQuery] = useState('');
@@ -175,6 +188,7 @@ export function OperationsDashboard(props: OperationsDashboardProps) {
     phone: string;
   } | null>(null);
   const [copiedTermsLink, setCopiedTermsLink] = useState(false);
+  const [copiedBookingId, setCopiedBookingId] = useState<string | null>(null);
 
   // Inline payment recorder for a student row
   const [payingStudentId, setPayingStudentId] = useState<string | null>(null);
@@ -891,12 +905,12 @@ export function OperationsDashboard(props: OperationsDashboardProps) {
                           {isPaying && (
                             <form
                               onSubmit={(e) => submitInlinePayment(e, stu)}
-                              className="mt-2.5 p-2.5 bg-white border border-[#1B43B8]/40 rounded-lg space-y-2 min-w-[260px]"
+                              className="mt-2.5 p-2.5 bg-white border border-[#1B43B8]/40 rounded-lg space-y-2 w-full sm:min-w-[260px]"
                             >
                               <p className="text-[11px] font-semibold text-[#0F276F]">
                                 Record payment for {stu.name}
                               </p>
-                              <div className="grid grid-cols-2 gap-1.5">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                                 <input
                                   type="number"
                                   step="0.01"
@@ -1091,6 +1105,9 @@ export function OperationsDashboard(props: OperationsDashboardProps) {
             </table>
           </div>
 
+          {/* Private Admin-Only Stripe Fee & Net Payout Calculator */}
+          <StripeFeeCalculatorCard />
+
           {/* Online Checkout Bookings Queue (Server SQLite) */}
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
@@ -1112,6 +1129,24 @@ export function OperationsDashboard(props: OperationsDashboardProps) {
                 </button>
               )}
             </div>
+            {bankEmailNotice && (
+              <div
+                className={`mx-5 mt-3 rounded-lg border px-3.5 py-2.5 text-xs font-medium flex items-center justify-between gap-2 ${
+                  bankEmailNotice.sent
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-sky-50 border-sky-200 text-sky-950'
+                }`}
+              >
+                <span>{bankEmailNotice.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setBankEmailNotice(null)}
+                  className="text-[11px] underline shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
             {serverBookings.length === 0 ? (
               <p className="px-5 py-8 text-center text-sm text-slate-500">
                 No online checkout bookings yet. New learner bookings from checkout appear here automatically.
@@ -1154,8 +1189,26 @@ export function OperationsDashboard(props: OperationsDashboardProps) {
                               {b.studentVerified ? ' · Student -10% verified' : ''}
                             </p>
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-semibold text-slate-900 tabular-nums">
-                            £{(b.amountPence / 100).toFixed(2)}
+                          <td className="py-3 px-4 text-right font-mono tabular-nums">
+                            {(() => {
+                              const internal = calculatePaymentBreakdown(b.amountPence, b.paymentMethod);
+                              return (
+                                <>
+                                  <p className="font-semibold text-slate-900">
+                                    £{(b.amountPence / 100).toFixed(2)}
+                                  </p>
+                                  {b.paymentMethod === 'stripe_checkout' ? (
+                                    <p className="text-[10px] text-rose-700">
+                                      Fee −£{internal.estimatedStripeFeeGbp.toFixed(2)} · Net £{internal.estimatedNetGbp.toFixed(2)}
+                                    </p>
+                                  ) : (
+                                    <p className="text-[10px] text-emerald-700">
+                                      Bank £0 fee · Net £{(b.amountPence / 100).toFixed(2)}
+                                    </p>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </td>
                           <td className="py-3 px-4">
                             <span
@@ -1174,14 +1227,123 @@ export function OperationsDashboard(props: OperationsDashboardProps) {
                           </td>
                           <td className="py-3 px-4 text-right">
                             <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const feePence = b.cardFeePence ?? 0;
+                                  const subPence = b.subtotalPence ?? Math.max(0, b.amountPence - feePence);
+                                  const basePence = subPence + b.discountPence;
+                                  const text = formatAdminCopyText(
+                                    {
+                                      id: b.id,
+                                      studentName: b.name,
+                                      email: b.email,
+                                      phone: b.phone,
+                                      postcode: b.postcode,
+                                      pickupAddress: b.pickupAddress,
+                                      transmission: b.transmission,
+                                      packageLabel: b.packageLabel,
+                                      hours: b.hours,
+                                      lessonDate: b.lessonDate || 'TBC',
+                                      lessonTime: b.lessonTime,
+                                      basePrice: Number((basePence / 100).toFixed(2)),
+                                      discountAmount: Number((b.discountPence / 100).toFixed(2)),
+                                      subtotalAmount: Number((subPence / 100).toFixed(2)),
+                                      cardFeeAmount: Number((feePence / 100).toFixed(2)),
+                                      totalAmount: Number((b.amountPence / 100).toFixed(2)),
+                                      paymentMethod: b.paymentMethod,
+                                      status: b.status,
+                                      createdAt: b.createdAt,
+                                    },
+                                    settings.phoneNumber
+                                  );
+                                  void navigator.clipboard?.writeText(text);
+                                  setCopiedBookingId(b.id);
+                                  window.setTimeout(() => setCopiedBookingId(null), 1800);
+                                }}
+                                title={`Copy full admin receipt (${STRIPE_FEE_LABEL} breakdown · ${formatMoneyGbp(b.amountPence / 100)})`}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded"
+                              >
+                                <Copy className="w-3 h-3" aria-hidden="true" />
+                                {copiedBookingId === b.id ? 'Copied' : 'Copy Receipt'}
+                              </button>
                               {onUpdateBookingStatus && b.status !== 'confirmed' && b.status !== 'completed' && (
                                 <button
                                   type="button"
-                                  onClick={() => void onUpdateBookingStatus(b.id, 'confirmed')}
+                                  onClick={async () => {
+                                    const res = await onUpdateBookingStatus(b.id, 'confirmed');
+                                    if (res && typeof res === 'object' && res.message) {
+                                      setBankEmailNotice({
+                                        sent: Boolean(res.sent),
+                                        text: res.message,
+                                      });
+                                    }
+                                  }}
                                   className="px-2 py-1 text-[11px] font-semibold text-[#1B43B8] bg-[#EEF2FC] hover:bg-[#DFE7FA] rounded"
                                 >
                                   Confirm
                                 </button>
+                              )}
+                              {b.status === 'confirmed' && (
+                                <>
+                                  {onSendBankDetails && (
+                                    <button
+                                      type="button"
+                                      disabled={sendingBankId === b.id}
+                                      onClick={async () => {
+                                        setSendingBankId(b.id);
+                                        try {
+                                          const res = await onSendBankDetails(b.id);
+                                          if (res && typeof res === 'object' && res.message) {
+                                            setBankEmailNotice({
+                                              sent: Boolean(res.sent),
+                                              text: res.message,
+                                            });
+                                          }
+                                        } finally {
+                                          setSendingBankId(null);
+                                        }
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#1B43B8] bg-sky-50 border border-sky-200 hover:bg-sky-100 rounded disabled:opacity-60"
+                                    >
+                                      <Mail className="w-3 h-3" aria-hidden="true" />
+                                      {sendingBankId === b.id ? 'Sending…' : 'Email Bank'}
+                                    </button>
+                                  )}
+                                  <a
+                                    href={(() => {
+                                      const digits = String(b.phone || '').replace(/\D/g, '');
+                                      const waPhone = digits.startsWith('0')
+                                        ? `44${digits.slice(1)}`
+                                        : digits;
+                                      const acctName =
+                                        settings.bankAccountName?.trim() ||
+                                        'Mohammed Farukh Khan trading as Ignite Driving Academy';
+                                      const sortCode = settings.bankSortCode?.trim() || '[Add Sort Code in Admin]';
+                                      const acctNo = settings.bankAccountNumber?.trim() || '[Add Account Number in Admin]';
+                                      const refHint =
+                                        settings.bankReferenceHint?.trim() ||
+                                        'Please use your full name as the payment reference so we can match your payment to your booking.';
+                                      const text = [
+                                        `Hi ${b.name},`,
+                                        `Your lesson slot (${b.id}) is confirmed! Please pay *£${(b.amountPence / 100).toFixed(2)}* upfront via Bank Transfer (No Fee):`,
+                                        `• Account Name: ${acctName}`,
+                                        `• Sort Code: ${sortCode}`,
+                                        `• Account Number: ${acctNo}`,
+                                        `• Reference: ${b.id} — ${refHint}`,
+                                        '',
+                                        `Questions? ${settings.phoneNumber} · ${settings.businessEmail || 'ignitedrivingacademyy@gmail.com'}`,
+                                      ].join('\n');
+                                      return `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`;
+                                    })()}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-[#1FAF38] hover:bg-[#18912C] rounded"
+                                  >
+                                    <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                                    WhatsApp Bank
+                                  </a>
+                                </>
                               )}
                               {onUpdateBookingStatus && b.status !== 'completed' && (
                                 <button

@@ -25,6 +25,7 @@ interface SchedulingConfigResponse {
 
 interface AvailabilityRulesPanelProps {
   staffToken?: string | null;
+  onAuthExpired?: () => void;
   instructors: Instructor[];
   defaultDate?: string;
   onConfigChanged?: () => void;
@@ -39,6 +40,7 @@ function calcLatestStart(latestFinish: string, hours: number): string {
 
 export function AvailabilityRulesPanel({
   staffToken,
+  onAuthExpired,
   instructors,
   defaultDate,
   onConfigChanged,
@@ -107,7 +109,12 @@ export function AvailabilityRulesPanel({
           autoReleaseShortNoticeEmptySlots: autoReleaseShortNotice,
         }),
       });
-      const data = await res.json();
+      if (res.status === 401) {
+        onAuthExpired?.();
+        setFeedback({ type: 'err', text: 'Your staff session expired. Please unlock the portal again.' });
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({ type: 'err', text: data.error || 'Could not update working hours and rules.' });
         return;
@@ -138,7 +145,12 @@ export function AvailabilityRulesPanel({
         },
         body: JSON.stringify({ date: newBlockedDate }),
       });
-      const data = await res.json();
+      if (res.status === 401) {
+        onAuthExpired?.();
+        setFeedback({ type: 'err', text: 'Your staff session expired. Please unlock the portal again.' });
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({ type: 'err', text: data.error || 'Could not block date.' });
         return;
@@ -158,6 +170,11 @@ export function AvailabilityRulesPanel({
       method: 'DELETE',
       headers: { Authorization: `Bearer ${staffToken}` },
     });
+    if (res.status === 401) {
+      onAuthExpired?.();
+      setFeedback({ type: 'err', text: 'Your staff session expired. Please unlock the portal again.' });
+      return;
+    }
     if (res.ok) {
       setFeedback({ type: 'ok', text: `Unblocked ${date}.` });
       await loadConfig();
@@ -186,7 +203,12 @@ export function AvailabilityRulesPanel({
           note: overrideNote.trim() || undefined,
         }),
       });
-      const data = await res.json();
+      if (res.status === 401) {
+        onAuthExpired?.();
+        setFeedback({ type: 'err', text: 'Your staff session expired. Please unlock the portal again.' });
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({ type: 'err', text: data.error || 'Could not save slot override.' });
         return;

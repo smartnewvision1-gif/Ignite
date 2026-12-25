@@ -13,6 +13,7 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import * as dbRepo from './server/db.ts';
 import * as entDb from './server/enterpriseDb.ts';
 import { mountEnterpriseRoutes } from './server/enterpriseRoutes.ts';
+import { sendBankDetailsEmail } from './server/bankDetailsMailer.ts';
 import { INITIAL_GOOGLE_REVIEWS, INITIAL_INSTRUCTORS, INITIAL_SITE_SETTINGS } from './src/data/seedData.ts';
 import { mergeDeduplicatedReviews, parseGoogleReviewsImport } from './src/lib/reviewsParser.ts';
 import {
@@ -37,6 +38,12 @@ import {
   evaluateBookingWindow,
   normalizeSchedulingConfig,
 } from './server/availabilityRules.ts';
+import {
+  DEFAULT_ADMIN_COPY_EMAIL,
+  STRIPE_FEE_LABEL,
+  calculatePaymentBreakdown,
+  formatAdminCopyText,
+} from './src/lib/stripeFees.ts';
 import type { FinancialEntry, GoogleReviewItem, Instructor, LessonSlot, SchedulingConfig, SiteSettings, Student } from './src/types';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -180,12 +187,12 @@ const PACKAGE_PRICES: Record<
   string,
   { label: string; hours: number; basePrice: number; promoEligible: boolean }
 > = {
-  single1: { label: '1-Hour Single Lesson', hours: 1, basePrice: 34, promoEligible: false },
-  single1_5: { label: '1.5-Hour Single Lesson', hours: 1.5, basePrice: 52, promoEligible: false },
-  single2: { label: '2-Hour Single Lesson', hours: 2, basePrice: 65, promoEligible: false },
-  block5: { label: '5-Hour Lesson Block', hours: 5, basePrice: 160, promoEligible: true },
-  block10: { label: '10-Hour Lesson Block', hours: 10, basePrice: 310, promoEligible: true },
-  block20: { label: '20-Hour Lesson Block', hours: 20, basePrice: 600, promoEligible: true },
+  single1: { label: '1-Hour Single Lesson', hours: 1, basePrice: 36, promoEligible: false },
+  single1_5: { label: '1.5-Hour Single Lesson', hours: 1.5, basePrice: 54, promoEligible: false },
+  single2: { label: '2-Hour Single Lesson', hours: 2, basePrice: 68, promoEligible: false },
+  block5: { label: '5-Hour Lesson Block', hours: 5, basePrice: 170, promoEligible: true },
+  block10: { label: '10-Hour Lesson Block', hours: 10, basePrice: 330, promoEligible: true },
+  block20: { label: '20-Hour Lesson Block', hours: 20, basePrice: 640, promoEligible: true },
   offer_taster: { label: 'Taster Session (1.5 Hours)', hours: 1.5, basePrice: 45, promoEligible: false },
   offer_beginner: {
     label: 'Beginner Package (2hrs + 1.5hrs + Test Slot)',
@@ -199,10 +206,10 @@ const PACKAGE_PRICES: Record<
     basePrice: 300,
     promoEligible: false,
   },
-  intensive10: { label: '10-Hour Intensive Course', hours: 10, basePrice: 440, promoEligible: false },
-  intensive20: { label: '20-Hour Intensive Course', hours: 20, basePrice: 840, promoEligible: false },
-  intensive30: { label: '30-Hour Intensive Course', hours: 30, basePrice: 1260, promoEligible: false },
-  intensive40: { label: '40-Hour Intensive Course', hours: 40, basePrice: 1600, promoEligible: false },
+  intensive10: { label: '10 Hours Intensive', hours: 10, basePrice: 500, promoEligible: false },
+  intensive20: { label: '20 Hours Intensive', hours: 20, basePrice: 900, promoEligible: false },
+  intensive30: { label: '30 Hours Intensive', hours: 30, basePrice: 1300, promoEligible: false },
+  intensive40: { label: '40 Hours Intensive', hours: 40, basePrice: 1700, promoEligible: false },
   test_hire_2: {
     label: 'Test Day Car Hire (2 Hours — Ignite Learners Only)',
     hours: 2,
@@ -333,6 +340,7 @@ const serverCheckoutSchema = z
     isStudent: z.boolean().optional(),
     studentVerificationRef: z.string().trim().max(120).optional(),
     igniteLearnerConfirmed: z.boolean().optional(),
+    paymentMethod: z.enum(['bank_or_direct', 'stripe_checkout']).optional(),
     website: z.string().max(120).optional(),
   })
   .strict();
@@ -431,6 +439,12 @@ const settingsWorkspaceSchema = z.object({
   ogTitle: z.string().max(200),
   ogDescription: z.string().max(400),
   gaMeasurementId: z.string().max(32).optional(),
+  bankTransferEnabled: z.boolean().optional(),
+  bankName: z.string().max(100).optional(),
+  bankAccountName: z.string().max(120).optional(),
+  bankSortCode: z.string().max(20).optional(),
+  bankAccountNumber: z.string().max(20).optional(),
+  bankReferenceHint: z.string().max(120).optional(),
 });
 
 function isPrivateOrReservedIp(rawIp: string): boolean {
@@ -849,7 +863,8 @@ async function createStripeHostedCheckoutSession(opts: {
   transmission: string;
   postcode: string;
   customerEmail: string;
-  amountPence: number;
+  subtotalPence: number;
+  cardFeePence: number;
   origin: string;
 }): Promise<{ id: string; url: string }> {
   const params = new URLSearchParams();
@@ -860,8 +875,10 @@ async function createStripeHostedCheckoutSession(opts: {
   params.set('metadata[bookingId]', opts.bookingId);
   params.set('metadata[postcode]', opts.postcode);
   params.set('metadata[transmission]', opts.transmission);
+  params.set('metadata[subtotalPence]', String(opts.subtotalPence));
+  params.set('metadata[cardFeePence]', String(opts.cardFeePence));
   params.set('line_items[0][price_data][currency]', 'gbp');
-  params.set('line_items[0][price_data][unit_amount]', String(opts.amountPence));
+  params.set('line_items[0][price_data][unit_amount]', String(opts.subtotalPence));
   params.set(
     'line_items[0][price_data][product_data][name]',
     `${opts.packageLabel} (${opts.transmission})`
@@ -1209,7 +1226,18 @@ export async function createApp() {
   // Public bootstrap data (strictly published CMS fields — zero draft copy, learner PII, diary slots, or payroll data)
   app.get('/api/public/bootstrap', (_req, res) => {
     const cms = entDb.getCmsState();
-    const settings = cms.published || dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const rawSettings = cms.published || dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    // Security: never expose raw sort code or account number on public unauthenticated endpoints.
+    // Details are shared privately via WhatsApp/email once a lesson slot is confirmed.
+    const settings: SiteSettings = {
+      ...rawSettings,
+      bankName: '',
+      bankSortCode: '',
+      bankAccountNumber: '',
+      ...(rawSettings.bankTransferEnabled === false
+        ? { bankAccountName: '' }
+        : {}),
+    };
     const storedReviews = dbRepo.getCollection<GoogleReviewItem[]>('reviews', INITIAL_GOOGLE_REVIEWS);
     const reviews = storedReviews.length > 0 ? storedReviews : INITIAL_GOOGLE_REVIEWS;
     const allInstructors = dbRepo.getCollection<Instructor[]>('instructors', INITIAL_INSTRUCTORS);
@@ -1395,6 +1423,10 @@ export async function createApp() {
       'amount',
       'amountPence',
       'totalAmount',
+      'subtotal',
+      'subtotalPence',
+      'cardFee',
+      'cardFeePence',
     ]) {
       if (forbidden in rawBody) {
         res.status(400).json({ error: `Field "${forbidden}" is not accepted by this endpoint.` });
@@ -1481,9 +1513,20 @@ export async function createApp() {
         submittedPromo === activePromoCode
     );
 
-    const basePence = Math.round(pkg.basePrice * 100);
+    const rawOverride = (settings as { pricingOverrides?: Record<string, unknown> }).pricingOverrides?.[parsed.data.packageId];
+    const effectiveBasePrice =
+      typeof rawOverride === 'number' && Number.isFinite(rawOverride) && rawOverride >= 10 && rawOverride <= 5000
+        ? rawOverride
+        : pkg.basePrice;
+    const basePence = Math.round(effectiveBasePrice * 100);
     const discountPence = promoApplied ? Math.round((basePence * discountPct) / 100) : 0;
-    const amountPence = basePence - discountPence;
+    const subtotalPence = basePence - discountPence;
+    const selectedPaymentMethod = parsed.data.paymentMethod === 'stripe_checkout' ? 'stripe_checkout' : 'bank_or_direct';
+    const breakdown = calculatePaymentBreakdown(subtotalPence, selectedPaymentMethod);
+    const cardFeePence = 0; // UK-compliant: £0 surcharge to consumer cards
+    const amountPence = breakdown.totalPence; // Always equals subtotalPence
+    const estimatedProcessorFeePence = breakdown.estimatedStripeFeePence;
+    const estimatedNetPayoutPence = breakdown.estimatedNetPence;
 
     const id = `BK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const cleanName = cleanText(parsed.data.name, 80);
@@ -1620,9 +1663,9 @@ export async function createApp() {
 
     let stripeSessionId = `direct_${crypto.randomBytes(6).toString('hex')}`;
     let checkoutUrl: string | null = null;
-    let paymentMethod: dbRepo.ServerBooking['paymentMethod'] = 'bank_or_direct';
+    let paymentMethod: dbRepo.ServerBooking['paymentMethod'] = selectedPaymentMethod;
 
-    if (stripeKey) {
+    if (stripeKey && selectedPaymentMethod === 'stripe_checkout') {
       try {
         const session = await createStripeHostedCheckoutSession({
           stripeKey,
@@ -1631,7 +1674,8 @@ export async function createApp() {
           transmission: parsed.data.transmission,
           postcode: cleanPostcode,
           customerEmail: cleanEmail,
-          amountPence,
+          subtotalPence,
+          cardFeePence,
           origin: resolveRequestOrigin(req),
         });
         stripeSessionId = session.id;
@@ -1665,6 +1709,8 @@ export async function createApp() {
       studentVerified: Boolean(promoApplied && isAcUkEmail),
       amountPence,
       discountPence,
+      subtotalPence,
+      cardFeePence,
       status: 'pending',
       paymentMethod,
       stripeSession: stripeSessionId,
@@ -1732,6 +1778,10 @@ export async function createApp() {
     }
 
     const currentFinances = dbRepo.getCollection<FinancialEntry[]>('finances', []);
+    const internalFeeLabel =
+      estimatedProcessorFeePence > 0
+        ? ` · All-inclusive (£0 surcharge) · Est. Stripe fee -£${breakdown.estimatedStripeFeeGbp.toFixed(2)} · Net £${breakdown.estimatedNetGbp.toFixed(2)}`
+        : ' · Bank transfer (0% fee · preferred)';
     dbRepo.saveCollection('finances', [
       {
         id: `fin-${id}`,
@@ -1743,8 +1793,12 @@ export async function createApp() {
         studentName: cleanName,
         hours: pkg.hours,
         description: `${pkg.label} — ${cleanName} (${
-          checkoutUrl ? 'Stripe Checkout initiated' : 'Pending full upfront payment'
-        }${promoApplied ? ` · ${activePromoCode}` : ''})`,
+          checkoutUrl
+            ? 'Stripe Checkout initiated'
+            : paymentMethod === 'stripe_checkout'
+              ? 'Stripe Card / Payment Link requested'
+              : 'Pending bank transfer / upfront payment'
+        }${internalFeeLabel}${promoApplied ? ` · ${activePromoCode}` : ''})`,
         category: 'Lesson Income',
         type: 'Income',
         amount: totalGbp,
@@ -1756,10 +1810,46 @@ export async function createApp() {
 
     recordSubmission(checkoutDedupeKey, 8_000);
 
+    const adminCopyEmail = DEFAULT_ADMIN_COPY_EMAIL;
+    const adminCopySummary = formatAdminCopyText(
+      {
+        id,
+        studentName: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        postcode: cleanPostcode,
+        pickupAddress: cleanPickupAddress || undefined,
+        transmission: parsed.data.transmission,
+        packageLabel: pkg.label,
+        hours: pkg.hours,
+        lessonDate: cleanLessonDate,
+        lessonTime: cleanLessonTime || undefined,
+        basePrice: pkg.basePrice,
+        discountAmount: Number((discountPence / 100).toFixed(2)),
+        subtotalAmount: breakdown.subtotalGbp,
+        cardFeeAmount: 0,
+        totalAmount: totalGbp,
+        paymentMethod: record.paymentMethod,
+        status: record.status,
+        createdAt: record.createdAt,
+      },
+      settings.phoneNumber,
+      true
+    );
+
     appendAudit(
       'booking.created',
       'public',
-      `${id} · ${pkg.label} · £${totalGbp.toFixed(2)}${hasConcreteDateTime ? ` · ${cleanLessonDate} ${cleanLessonTime}` : ''}${stripeKey ? ' · stripe' : ''}`
+      `${id} · ${pkg.label} · £${totalGbp.toFixed(2)} (£0 surcharge)${
+        estimatedProcessorFeePence > 0
+          ? ` · internal est. fee -£${breakdown.estimatedStripeFeeGbp.toFixed(2)} net £${breakdown.estimatedNetGbp.toFixed(2)}`
+          : ' · bank'
+      }${hasConcreteDateTime ? ` · ${cleanLessonDate} ${cleanLessonTime}` : ''}`
+    );
+    appendAudit(
+      'admin.booking_copy',
+      'system',
+      `${id} · Admin copy logged for ${adminCopyEmail} · Gross £${totalGbp.toFixed(2)} · Est. net £${breakdown.estimatedNetGbp.toFixed(2)}`
     );
 
     res.json({
@@ -1768,6 +1858,15 @@ export async function createApp() {
       hours: pkg.hours,
       basePrice: pkg.basePrice,
       discountAmount: Number((discountPence / 100).toFixed(2)),
+      subtotalAmount: breakdown.subtotalGbp,
+      subtotalPence,
+      cardFeeAmount: 0,
+      cardFeePence: 0,
+      estimatedProcessorFeeAmount: breakdown.estimatedStripeFeeGbp,
+      estimatedProcessorFeePence,
+      estimatedNetPayoutAmount: breakdown.estimatedNetGbp,
+      estimatedNetPayoutPence,
+      stripeFeeRateLabel: STRIPE_FEE_LABEL,
       totalAmount: totalGbp,
       amountPence,
       promoApplied,
@@ -1783,10 +1882,13 @@ export async function createApp() {
       travelBufferMinutes,
       safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
       travelSource,
-      stripeSessionId: stripeKey ? stripeSessionId : undefined,
+      stripeSessionId: stripeKey && paymentMethod === 'stripe_checkout' ? stripeSessionId : undefined,
       stripeHostedReady: Boolean(checkoutUrl),
       checkoutUrl,
-      creditCardNotice: 'Credit card charges may apply for all payment methods.',
+      adminCopyEmail,
+      adminCopySummary,
+      creditCardNotice:
+        'All prices are all-inclusive — £0 extra fee for personal UK debit or credit cards. Bank transfer (Faster Payments) is preferred.',
       paymentPolicy: {
         slotStatus: 'provisional',
         confirmedOnlyWhenPaid: true,
@@ -1810,7 +1912,7 @@ export async function createApp() {
     res.json({ bookings: dbRepo.listBookings() });
   });
 
-  app.patch('/api/admin/bookings/:id', requireStaffSession, (req, res) => {
+  app.patch('/api/admin/bookings/:id', requireStaffSession, async (req, res) => {
     const id = cleanText(req.params.id, 40);
     const parsed = adminBookingPatchSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -1827,13 +1929,58 @@ export async function createApp() {
       res.status(400).json({ error: 'Status not in allow-list (pending, confirmed, cancelled, completed).' });
       return;
     }
+    const previous = dbRepo.getBookingById(id);
+    if (!previous) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
     const booking = dbRepo.updateBookingStatus(id, parsed.data.status as dbRepo.BookingStatus);
     if (!booking) {
       res.status(404).json({ error: 'Booking not found.' });
       return;
     }
     appendAudit('booking.status_updated', 'owner', `${id} -> ${booking.status}`);
-    res.json({ booking });
+
+    let bankDetailsEmail = null;
+    if (previous.status !== 'confirmed' && booking.status === 'confirmed') {
+      const cms = entDb.getCmsState();
+      const rawSettings =
+        cms.draft || cms.published || dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+      bankDetailsEmail = await sendBankDetailsEmail({
+        booking,
+        settings: rawSettings,
+      });
+      appendAudit(
+        bankDetailsEmail.sent ? 'booking.bank_details_email_sent' : 'booking.bank_details_email_skipped',
+        'owner',
+        `${id} (${bankDetailsEmail.mode})`
+      );
+    }
+
+    res.json({ booking, bankDetailsEmail });
+  });
+
+  app.post('/api/admin/bookings/:id/send-bank-details', requireStaffSession, async (req, res) => {
+    const id = cleanText(req.params.id, 40);
+    const booking = dbRepo.getBookingById(id);
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+    const cms = entDb.getCmsState();
+    const rawSettings =
+      cms.draft || cms.published || dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const bankDetailsEmail = await sendBankDetailsEmail({
+      booking,
+      settings: rawSettings,
+      force: true,
+    });
+    appendAudit(
+      bankDetailsEmail.sent ? 'booking.bank_details_email_resent' : 'booking.bank_details_email_failed',
+      'owner',
+      `${id} (${bankDetailsEmail.mode})`
+    );
+    res.json({ booking, bankDetailsEmail });
   });
 
   app.post('/api/admin/bookings/:id/verify-student', requireStaffSession, (req, res) => {
@@ -1906,8 +2053,8 @@ export async function createApp() {
       return;
     }
     const { scenario, replayEventId } = parsed.data;
-    const expectedPence = 3400; // £34.00 · 1-Hour Single Lesson
-    const receivedPence = scenario === 'tampered' ? 100 : 3400;
+    const expectedPence = 3600; // £36.00 · 1-Hour Single Lesson
+    const receivedPence = scenario === 'tampered' ? 100 : 3600;
     const eventId =
       scenario === 'replay' && replayEventId
         ? cleanText(replayEventId, 64)
@@ -1956,19 +2103,19 @@ export async function createApp() {
         eventId,
         expectedPence,
         receivedPence,
-        message: 'Rejected — Tampered amount does not match server package price (£34.00).',
+        message: 'Rejected — Tampered amount does not match server package price (£36.00).',
       });
       return;
     }
     dbRepo.recordProcessedEvent(eventId);
-    appendAudit('webhook_test.accepted', 'owner', `${eventId} (£34.00)`);
+    appendAudit('webhook_test.accepted', 'owner', `${eventId} (£36.00)`);
     res.json({
       ok: true,
       scenario,
       eventId,
       expectedPence,
       receivedPence,
-      message: 'Verified & persisted — Valid HMAC signature, fresh timestamp, unique SQLite event_id, exact £34.00 match.',
+      message: 'Verified & persisted — Valid HMAC signature, fresh timestamp, unique SQLite event_id, exact £36.00 match.',
     });
   });
 
@@ -2409,7 +2556,7 @@ export async function createApp() {
       'You are Alisha, the friendly, fast, calm AI assistant for Ignite Driving Academy in Coventry, UK.',
       'Use ONLY the verified facts below. Never invent emails, opening hours, diary slots, prices, or inactive discounts.',
       'Reply in 2–4 concise, plain-text British English sentences (no markdown headings or code fences) unless a full list is requested.',
-      `Uphold Coventry CV1–CV6 pick-up only, upfront payment for single lessons/blocks, 2 equal 50/50 payments available on intensive courses, 3-day payment deadline, 14-day cancellation right (proportionate refund of unused lessons if started within 14 days), and 24-hour notice (15-min pickup window). For live booking, direct to ${liveSettings.canonicalUrl || 'www.ignitedrivingacademy.com'} or call/WhatsApp ${liveSettings.phoneNumber}.`,
+      `Uphold Coventry CV1–CV6 pick-up only, full upfront payment for single lessons/blocks/intensive courses (no instalments or partial deposits), 3-day payment deadline, 14-day cancellation right (proportionate refund of unused lessons if started within 14 days), and 24-hour notice (15-min pickup window). For live booking, direct to ${liveSettings.canonicalUrl || 'www.ignitedrivingacademy.com'} or call/WhatsApp ${liveSettings.phoneNumber}.`,
       knowledge,
     ].join('\n\n');
 
@@ -3022,7 +3169,10 @@ Return warm, practical, accurate UK driving feedback with:
 - strengths: 3 concise bullet strings highlighting their strongest skills (level 4-5).
 - priorityTopics: exactly 3 objects ({ topic, tip, localPractice }) targeting their lowest/incomplete skills with a real Coventry/Warwick/Nuneaton/Bedworth road suggestion.
 - nextLessonPlan: 2-3 sentence structured plan for the next 2-hour lesson.
-- learnerMessage: friendly 3-4 sentence progress message ready to send to the learner via WhatsApp or push notification.`,
+- learnerMessage: friendly 3-4 sentence progress message ready to send to the learner via WhatsApp or push notification.
+- whatWentWell: 1-2 encouraging pupil-friendly sentences summarising what went well (safe to share on WhatsApp and My Progress).
+- focusNextLesson: 1-2 clear pupil-friendly sentences describing the main focus for the next lesson (safe to share on WhatsApp and My Progress).
+- instructorPrepBriefing: 2-3 private tactical sentences for the instructor only (coaching prompts, road spots to avoid/target, dual-control watchpoints — strictly private).`,
         config: {
           responseMimeType: 'application/json',
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -3046,6 +3196,9 @@ Return warm, practical, accurate UK driving feedback with:
               },
               nextLessonPlan: { type: Type.STRING },
               learnerMessage: { type: Type.STRING },
+              whatWentWell: { type: Type.STRING },
+              focusNextLesson: { type: Type.STRING },
+              instructorPrepBriefing: { type: Type.STRING },
             },
             required: [
               'readinessVerdict',
@@ -3054,6 +3207,9 @@ Return warm, practical, accurate UK driving feedback with:
               'priorityTopics',
               'nextLessonPlan',
               'learnerMessage',
+              'whatWentWell',
+              'focusNextLesson',
+              'instructorPrepBriefing',
             ],
           },
         },

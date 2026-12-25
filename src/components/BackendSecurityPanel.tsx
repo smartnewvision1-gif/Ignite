@@ -21,6 +21,7 @@ import { getApiUrl } from '../lib/portalConfig';
 
 interface BackendSecurityPanelProps {
   staffToken: string | null;
+  onAuthExpired?: () => void;
 }
 
 interface AuditEntry {
@@ -85,7 +86,7 @@ const API_ROUTES = [
   { method: 'POST', path: '/api/admin/bookings/:id/verify-student', desc: 'Owner · applies 10% student block discount & updates ledger' },
 ];
 
-export function BackendSecurityPanel({ staffToken }: BackendSecurityPanelProps) {
+export function BackendSecurityPanel({ staffToken, onAuthExpired }: BackendSecurityPanelProps) {
   const [summary, setSummary] = useState<SecuritySummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
 
@@ -111,6 +112,10 @@ export function BackendSecurityPanel({ staffToken }: BackendSecurityPanelProps) 
       const res = await fetch(getApiUrl('/api/admin/audit-log'), {
         headers: { Authorization: `Bearer ${staffToken}` },
       });
+      if (res.status === 401) {
+        onAuthExpired?.();
+        return;
+      }
       if (res.ok) {
         const data = (await res.json()) as SecuritySummary;
         setSummary(data);
@@ -136,7 +141,11 @@ export function BackendSecurityPanel({ staffToken }: BackendSecurityPanelProps) 
         },
         body: JSON.stringify({ scenario, replayEventId: lastEventId || undefined }),
       });
-      const data = (await res.json()) as WebhookTestResult;
+      if (res.status === 401) {
+        onAuthExpired?.();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as WebhookTestResult;
       setTestResult({ ...data, status: res.status });
       if (data.eventId && scenario !== 'replay') {
         setLastEventId(data.eventId);
@@ -293,7 +302,7 @@ export function BackendSecurityPanel({ staffToken }: BackendSecurityPanelProps) 
           <p className="text-xs sm:text-sm text-blue-100/80 mt-1">
             Runs real HMAC-SHA256 signature verification on the Node server and stores event IDs in SQLite{' '}
             <code className="text-amber-200">processed_events</code>. Expected package value:{' '}
-            <strong className="text-white">£34.00 (1-Hour Single Lesson)</strong>.
+            <strong className="text-white">£36.00 (1-Hour Single Lesson)</strong>.
           </p>
         </div>
 

@@ -7,6 +7,8 @@ import * as dbRepo from './db.ts';
 import * as entDb from './enterpriseDb.ts';
 import { buildOtpAuthUri, generateBase32Secret, verifyTotpCode } from './totp.ts';
 import { INITIAL_INSTRUCTORS, INITIAL_SITE_SETTINGS } from '../src/data/seedData.ts';
+import { calculateDvsaProgress, DVSA_27_SKILLS } from '../src/data/dvsaSkillsData.ts';
+import { mapSkillsToSixCompetencies } from '../src/lib/whatsappDebrief.ts';
 import {
   analyzeInstructorDaySchedule,
   evaluateSmartSlot,
@@ -25,8 +27,10 @@ import {
   normalizeSchedulingConfig,
 } from './availabilityRules.ts';
 import type {
+  DvsaSkillLevel,
   FinancialEntry,
   Instructor,
+  LessonDebriefRecord,
   LessonSlot,
   NotificationItem,
   PaymentReminderRecord,
@@ -636,8 +640,10 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
         .replace(/"/g, '&quot;');
     const netGbp = (booking.amountPence / 100).toFixed(2);
     const discountGbp = (booking.discountPence / 100).toFixed(2);
+    const cmsSettings = entDb.getCmsState().published || dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const businessEmail = (cmsSettings?.businessEmail || 'ignitedrivingacademyy@gmail.com').trim();
     const subject = `Ignite Driving Academy Receipt — ${booking.id} (£${netGbp})`;
-    const receiptHtml = `<!doctype html><html lang="en-GB"><body style="font-family:system-ui,sans-serif;background:#f6f7fb;padding:24px;color:#0f172a;"><div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;"><div style="background:#040c2b;color:#ffffff;padding:20px 24px;"><p style="margin:0;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#f2c144;">Official Payment &amp; Booking Receipt</p><h1 style="margin:6px 0 0;font-size:20px;">Ignite Driving Academy · Coventry</h1></div><div style="padding:24px;font-size:14px;line-height:1.6;"><p>Hi <strong>${esc(booking.name)}</strong>,</p><p>Thank you for booking with Ignite Driving Academy (DVSA APPROVED tuition starting in Coventry CV1–CV6).</p><table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;"><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Receipt / Booking ID</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;">${esc(booking.id)}</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Package</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:600;text-align:right;">${esc(booking.packageLabel)} (${esc(booking.transmission)})</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Total Hours</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">${booking.hours} hours</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Pick-Up Postcode</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">${esc(booking.postcode)} (Coventry CV1–CV6)</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Student Discount</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">-£${discountGbp}</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Status</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;text-transform:uppercase;">${esc(booking.status)}</td></tr><tr><td style="padding:10px 0;font-weight:700;">Total Amount</td><td style="padding:10px 0;font-weight:800;font-size:16px;text-align:right;">£${netGbp}</td></tr></table><p style="font-size:12px;color:#475569;"><strong>14-Day Refund Guarantee:</strong> Full refund within 14 days of purchase on unused lessons. <strong>24h Cancellation Notice:</strong> Call or WhatsApp 0786 66 77 66 7 at least 24 hours before your lesson start time.</p></div></div></body></html>`;
+    const receiptHtml = `<!doctype html><html lang="en-GB"><body style="font-family:system-ui,sans-serif;background:#f6f7fb;padding:24px;color:#0f172a;"><div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;"><div style="background:#040c2b;color:#ffffff;padding:20px 24px;"><p style="margin:0;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#f2c144;">Official Payment &amp; Booking Receipt</p><h1 style="margin:6px 0 0;font-size:20px;">Mohammed Farukh Khan trading as Ignite Driving Academy</h1><p style="margin:4px 0 0;font-size:12px;color:#cbd5e1;">Coventry (CV1–CV6) · 0786 66 77 66 7 · ${esc(businessEmail)}</p></div><div style="padding:24px;font-size:14px;line-height:1.6;"><p>Hi <strong>${esc(booking.name)}</strong>,</p><p>Thank you for booking with <strong>Mohammed Farukh Khan trading as Ignite Driving Academy</strong> (DVSA-approved tuition starting in Coventry CV1–CV6).</p><table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;"><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Receipt / Booking ID</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;">${esc(booking.id)}</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Package</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:600;text-align:right;">${esc(booking.packageLabel)} (${esc(booking.transmission)})</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Total Hours</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">${booking.hours} hours</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Pick-Up Postcode</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">${esc(booking.postcode)} (Coventry CV1–CV6)</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Student Discount</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">-£${discountGbp}</td></tr><tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#64748b;">Status</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;text-transform:uppercase;">${esc(booking.status)}</td></tr><tr><td style="padding:10px 0;font-weight:700;">Total Amount</td><td style="padding:10px 0;font-weight:800;font-size:16px;text-align:right;">£${netGbp}</td></tr></table><p style="font-size:12px;color:#475569;margin-bottom:8px;"><strong>Bank Transfer Security:</strong> Bank transfer details are sent securely on WhatsApp or email once your lesson slot is confirmed (never published publicly).</p><p style="font-size:12px;color:#475569;"><strong>14-Day Refund Guarantee:</strong> Full refund within 14 days of purchase on unused lessons. <strong>24h Cancellation Notice:</strong> Call or WhatsApp 0786 66 77 66 7 at least 24 hours before your lesson start time.</p></div></div></body></html>`;
 
     let deliveryMode: 'resend' | 'stored_receipt_copy' = 'stored_receipt_copy';
     const resendKey = process.env.RESEND_API_KEY?.trim();
@@ -1649,8 +1655,17 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
   // --- 4. CMS Draft / Publish / Revision History ---
   app.get('/api/cms/published', (_req, res) => {
     const cms = entDb.getCmsState();
+    const safePublished = cms.published
+      ? {
+          ...cms.published,
+          bankName: '',
+          bankSortCode: '',
+          bankAccountNumber: '',
+          ...(cms.published.bankTransferEnabled === false ? { bankAccountName: '' } : {}),
+        }
+      : cms.published;
     res.json({
-      published: cms.published,
+      published: safePublished,
       version: cms.publishedVersion,
       publishedAt: cms.publishedAt,
     });
@@ -2142,5 +2157,281 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       generatedAt: savedManifest?.generatedAt || null,
       portals,
     });
+  });
+
+  // --- 9. Pupil WhatsApp Profile, AI Lesson Debriefs & Read-Only "My Progress" Share Link ---
+  const PROGRESS_PIN_REGEX = /^\d{4,6}$/;
+  const PROGRESS_TOKEN_REGEX = /^[A-Za-z0-9_-]{16,64}$/;
+
+  function hashProgressPin(pin: string): string {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(pin, salt, 32).toString('hex');
+    return `${salt}:${derived}`;
+  }
+
+  function verifyProgressPin(pin: string, storedHash: string): boolean {
+    const parts = storedHash.split(':');
+    if (parts.length !== 2) return false;
+    const [salt, hexHash] = parts;
+    try {
+      const derived = crypto.scryptSync(pin, salt, 32);
+      const expected = Buffer.from(hexHash, 'hex');
+      return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+    } catch {
+      return false;
+    }
+  }
+
+  function generateProgressToken(): string {
+    return crypto.randomBytes(16).toString('base64url');
+  }
+
+  function findStudentByShareToken(token: string): Student | null {
+    if (!PROGRESS_TOKEN_REGEX.test(token)) return null;
+    const students = dbRepo.getFullWorkspaceData().students;
+    const tokenBuf = Buffer.from(token);
+    for (const s of students) {
+      if (!s.progressShareToken) continue;
+      const storedBuf = Buffer.from(s.progressShareToken);
+      if (storedBuf.length === tokenBuf.length && crypto.timingSafeEqual(storedBuf, tokenBuf)) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  function sanitizeStudentForStaff(s: Student): Student {
+    // Strip raw scrypt hash while exposing boolean progressPinEnabled
+    const { progressPinHash, ...rest } = s;
+    return {
+      ...rest,
+      progressPinEnabled: Boolean(progressPinHash || s.progressPinEnabled),
+    };
+  }
+
+  function buildPublicPupilProgressPayload(student: Student) {
+    const stats = calculateDvsaProgress(student.dvsaSkills);
+    const firstName = (student.name || 'Learner').trim().split(/\s+/)[0] || 'Learner';
+    const competencies = mapSkillsToSixCompetencies(student.dvsaSkills);
+    const testReadyScore =
+      typeof student.readinessScore === 'number' && student.readinessScore > 0
+        ? Math.min(100, Math.max(0, Math.round(student.readinessScore)))
+        : stats.percent;
+
+    // Strictly project pupil-friendly debrief fields only — NEVER include instructorPrepBriefing
+    const recentDebriefs = (Array.isArray(student.lessonDebriefs) ? student.lessonDebriefs : [])
+      .slice(0, 12)
+      .map((d) => ({
+        id: d.id,
+        date: d.date,
+        whatWentWell: d.whatWentWell,
+        focusNextLesson: d.focusNextLesson,
+        testReadyScore: d.testReadyScore,
+      }));
+
+    return {
+      requiresPin: false,
+      firstName,
+      displayName: firstName,
+      transmission: student.transmission,
+      hoursCompleted: student.hoursCompleted,
+      hoursBooked: student.hoursBooked,
+      testReadyScore,
+      syllabusProgress: stats.percent,
+      independentCount: stats.independentCount,
+      totalSkills: DVSA_27_SKILLS.length,
+      competencies,
+      recentDebriefs,
+    };
+  }
+
+  // Update pupil WhatsApp phone, generate/rotate share link token, or set/clear read-only PIN
+  app.patch('/api/staff/students/:id/progress-profile', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+
+    const studentId = helpers.cleanText(req.params.id, 80);
+    const full = dbRepo.getFullWorkspaceData();
+    const idx = full.students.findIndex((s) => s.id === studentId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Pupil record not found.' });
+      return;
+    }
+    const existing = full.students[idx];
+    if (sess.user.role === 'instructor' && sess.user.instructorId && existing.instructorId !== sess.user.instructorId) {
+      res.status(403).json({ error: 'You can only update your own assigned pupils.' });
+      return;
+    }
+
+    let nextPinHash = existing.progressPinHash;
+    if (req.body?.clearPin === true) {
+      nextPinHash = undefined;
+    } else if (typeof req.body?.progressPin === 'string' && req.body.progressPin.trim() !== '') {
+      const pin = req.body.progressPin.trim();
+      if (!PROGRESS_PIN_REGEX.test(pin)) {
+        res.status(400).json({ error: 'Progress PIN must be 4 to 6 digits.' });
+        return;
+      }
+      nextPinHash = hashProgressPin(pin);
+    }
+
+    const nextWhatsappPhone =
+      typeof req.body?.whatsappPhone === 'string'
+        ? helpers.cleanText(req.body.whatsappPhone, 32)
+        : existing.whatsappPhone;
+
+    const shouldRotate = req.body?.rotateToken === true;
+    const ensureToken = req.body?.ensureToken !== false;
+    const nextToken = shouldRotate
+      ? generateProgressToken()
+      : existing.progressShareToken || (ensureToken ? generateProgressToken() : undefined);
+
+    const updated: Student = {
+      ...existing,
+      whatsappPhone: nextWhatsappPhone,
+      progressShareToken: nextToken,
+      progressPinHash: nextPinHash,
+      progressPinEnabled: Boolean(nextPinHash),
+    };
+
+    const nextStudents = [...full.students];
+    nextStudents[idx] = updated;
+    dbRepo.saveCollection('students', nextStudents);
+    helpers.appendAudit('student.progress_profile_updated', sess.user.email, updated.id);
+
+    res.json({
+      ok: true,
+      student: sanitizeStudentForStaff(updated),
+    });
+  });
+
+  // Save lesson debrief (pupil-friendly What Went Well + Focus + private Instructor Prep Briefing) & DVSA skills
+  app.post('/api/staff/students/:id/debrief', (req, res) => {
+    const sess = requireRoles(req, res, ['owner', 'admin', 'instructor']);
+    if (!sess) return;
+
+    const studentId = helpers.cleanText(req.params.id, 80);
+    const full = dbRepo.getFullWorkspaceData();
+    const idx = full.students.findIndex((s) => s.id === studentId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Pupil record not found.' });
+      return;
+    }
+    const existing = full.students[idx];
+    if (sess.user.role === 'instructor' && sess.user.instructorId && existing.instructorId !== sess.user.instructorId) {
+      res.status(403).json({ error: 'You can only update your own assigned pupils.' });
+      return;
+    }
+
+    const whatWentWell = helpers.cleanText(req.body?.whatWentWell, 800);
+    const focusNextLesson = helpers.cleanText(req.body?.focusNextLesson, 800);
+    const instructorPrepBriefing = helpers.cleanText(req.body?.instructorPrepBriefing, 1200);
+    const learnerMessage = helpers.cleanText(req.body?.learnerMessage, 1200);
+    const whatsappPhone =
+      typeof req.body?.whatsappPhone === 'string'
+        ? helpers.cleanText(req.body.whatsappPhone, 32)
+        : existing.whatsappPhone;
+
+    const incomingSkills =
+      req.body?.dvsaSkills && typeof req.body.dvsaSkills === 'object'
+        ? (req.body.dvsaSkills as Record<string, unknown>)
+        : null;
+    const nextSkills: Record<string, DvsaSkillLevel> = { ...(existing.dvsaSkills ?? {}) };
+    if (incomingSkills) {
+      for (const skill of DVSA_27_SKILLS) {
+        const rawVal = incomingSkills[skill.id];
+        if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+          nextSkills[skill.id] = Math.max(0, Math.min(5, Math.round(rawVal))) as DvsaSkillLevel;
+        }
+      }
+    }
+
+    const stats = calculateDvsaProgress(nextSkills);
+    const computedReady = Math.min(
+      100,
+      Math.max(0, Math.round(stats.percent * 0.85 + (existing.attendanceRate || 95) * 0.15))
+    );
+    const testReadyScore =
+      typeof req.body?.testReadyScore === 'number' && Number.isFinite(req.body.testReadyScore)
+        ? Math.min(100, Math.max(0, Math.round(req.body.testReadyScore)))
+        : computedReady;
+
+    const existingDebriefs = Array.isArray(existing.lessonDebriefs) ? existing.lessonDebriefs : [];
+    const shouldAppendDebrief = Boolean(whatWentWell || focusNextLesson || instructorPrepBriefing);
+    const newDebrief: LessonDebriefRecord | null = shouldAppendDebrief
+      ? {
+          id: `deb-${crypto.randomBytes(6).toString('hex')}`,
+          date: helpers.cleanText(req.body?.date, 20) || getTodayUkDate(),
+          whatWentWell: whatWentWell || 'Steady progress and calm vehicle control throughout the lesson.',
+          focusNextLesson:
+            focusNextLesson || 'Continue building independent routines across Coventry junctions and roundabouts.',
+          testReadyScore,
+          instructorPrepBriefing: instructorPrepBriefing || undefined,
+          createdBy: sess.user.fullName,
+          createdAt: new Date().toISOString(),
+        }
+      : null;
+
+    const updated: Student = {
+      ...existing,
+      whatsappPhone,
+      dvsaSkills: nextSkills,
+      syllabusProgress: stats.percent,
+      readinessScore: testReadyScore,
+      status: stats.percent >= 85 ? 'Test Ready' : existing.status === 'Paused' ? 'Paused' : 'Active',
+      lastAiSkillsSummary: learnerMessage || existing.lastAiSkillsSummary,
+      lastInstructorPrepBriefing: instructorPrepBriefing || existing.lastInstructorPrepBriefing,
+      progressShareToken: existing.progressShareToken || generateProgressToken(),
+      lessonDebriefs: newDebrief ? [newDebrief, ...existingDebriefs].slice(0, 30) : existingDebriefs,
+    };
+
+    const nextStudents = [...full.students];
+    nextStudents[idx] = updated;
+    dbRepo.saveCollection('students', nextStudents);
+    helpers.appendAudit('student.debrief_saved', sess.user.email, updated.id);
+
+    res.json({
+      ok: true,
+      student: sanitizeStudentForStaff(updated),
+      debrief: newDebrief,
+    });
+  });
+
+  // Public Read-Only "My Progress" endpoint (never exposes private instructor notes or other pupils)
+  const progressAuthMiddleware = helpers.authRateLimiter ? [helpers.authRateLimiter] : [];
+
+  app.get('/api/progress/:token', (req, res) => {
+    const token = helpers.cleanText(req.params.token, 80);
+    const student = findStudentByShareToken(token);
+    if (!student) {
+      res.status(404).json({ error: 'This progress link is invalid or has been refreshed by your instructor.' });
+      return;
+    }
+    if (student.progressPinHash) {
+      const firstName = (student.name || 'Learner').trim().split(/\s+/)[0] || 'Learner';
+      res.json({
+        requiresPin: true,
+        firstName,
+      });
+      return;
+    }
+    res.json(buildPublicPupilProgressPayload(student));
+  });
+
+  app.post('/api/progress/:token', ...progressAuthMiddleware, (req, res) => {
+    const token = helpers.cleanText(req.params.token, 80);
+    const student = findStudentByShareToken(token);
+    if (!student) {
+      res.status(404).json({ error: 'This progress link is invalid or has been refreshed by your instructor.' });
+      return;
+    }
+    if (student.progressPinHash) {
+      const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+      if (!PROGRESS_PIN_REGEX.test(pin) || !verifyProgressPin(pin, student.progressPinHash)) {
+        res.status(401).json({ error: 'Incorrect PIN. Please check with your instructor and try again.' });
+        return;
+      }
+    }
+    res.json(buildPublicPupilProgressPayload(student));
   });
 }

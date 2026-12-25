@@ -20,6 +20,7 @@ import {
   LESSON_PACKAGES,
   SINGLE_LESSON_PACKAGES,
   TEST_DAY_HIRE_PACKAGES,
+  getPackagePrice,
 } from '../data/seedData';
 import {
   isCoventryPostcode,
@@ -28,6 +29,14 @@ import {
   sanitizeInput,
 } from '../lib/sanitize';
 import { getApiUrl } from '../lib/portalConfig';
+import {
+  DEFAULT_ADMIN_COPY_EMAIL,
+  calculatePaymentBreakdown,
+  formatAdminCopyText,
+  formatMoneyGbp,
+  type CheckoutPaymentMethod,
+} from '../lib/stripeFees';
+import { BankTransferDetailsBox } from './BankTransferDetailsBox';
 
 interface CheckoutModalProps {
   open: boolean;
@@ -123,10 +132,11 @@ export function CheckoutModal({
   const [confirmIgniteLearner, setConfirmIgniteLearner] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [copiedTerms, setCopiedTerms] = useState(false);
+  const [copiedAdminSummary, setCopiedAdminSummary] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>('bank_or_direct');
   const [error, setError] = useState<string | null>(null);
   const [honeypot, setHoneypot] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [intensivePaymentPlan, setIntensivePaymentPlan] = useState<'full' | 'split2'>('full');
   const [receipt, setReceipt] = useState<BookingRecord | null>(null);
 
   const availableTransmissions: TransmissionType[] = [
@@ -155,7 +165,8 @@ export function CheckoutModal({
       setConfirmIgniteLearner(false);
       setAcceptedTerms(false);
       setHoneypot('');
-      setIntensivePaymentPlan('full');
+      setPaymentMethod('bank_or_direct');
+      setCopiedAdminSummary(false);
       setError(null);
       setReceipt(null);
       fetch(getApiUrl('/api/scheduling/config'))
@@ -193,6 +204,9 @@ export function CheckoutModal({
   if (!open) return null;
 
   const selectedPkg = ALL_LESSON_PACKAGES.find((p) => p.id === packageId) || LESSON_PACKAGES[1];
+  const effectiveBasePrice = getPackagePrice(selectedPkg, settings);
+  const single1Price = getPackagePrice({ id: 'single1', basePrice: 36 }, settings);
+  const single2Price = getPackagePrice({ id: 'single2', basePrice: 68 }, settings);
   const isTestHire = selectedPkg.group === 'test_hire';
   const isIntensivePkg = selectedPkg.group === 'intensive';
   const promoEligible = Boolean(settings.studentDiscountEnabled && selectedPkg.promoEligible);
@@ -205,9 +219,11 @@ export function CheckoutModal({
     hasStudentVerification &&
     promoInput.trim().toUpperCase() === settings.promoCode.toUpperCase();
   const discountAmount = promoApplied
-    ? Number(((selectedPkg.basePrice * settings.discountPct) / 100).toFixed(2))
+    ? Number(((effectiveBasePrice * settings.discountPct) / 100).toFixed(2))
     : 0;
-  const totalAmount = Number((selectedPkg.basePrice - discountAmount).toFixed(2));
+  const lessonSubtotalPence = Math.max(0, Math.round((effectiveBasePrice - discountAmount) * 100));
+  const fullPaymentBreakdown = calculatePaymentBreakdown(lessonSubtotalPence, paymentMethod);
+  const activeBreakdown = fullPaymentBreakdown;
   const telHref = `tel:${settings.phoneNumber.replace(/\s+/g, '')}`;
   const cleanWaDigits = settings.phoneNumber.replace(/\D/g, '');
   const waTarget = cleanWaDigits.startsWith('0') ? `44${cleanWaDigits.slice(1)}` : cleanWaDigits;
@@ -386,6 +402,7 @@ export function CheckoutModal({
           studentVerificationRef:
             promoEligible && claimStudentDiscount ? sanitizeInput(studentVerificationRef, 120).trim() || undefined : undefined,
           igniteLearnerConfirmed: isTestHire ? confirmIgniteLearner : undefined,
+          paymentMethod,
           website: honeypot || undefined,
         }),
       });
@@ -412,6 +429,11 @@ export function CheckoutModal({
         travelSource: data.travelSource,
         basePrice: data.basePrice,
         discountAmount: data.discountAmount,
+        subtotalAmount:
+          typeof data.subtotalAmount === 'number'
+            ? data.subtotalAmount
+            : Number((data.basePrice - data.discountAmount).toFixed(2)),
+        cardFeeAmount: typeof data.cardFeeAmount === 'number' ? data.cardFeeAmount : 0,
         totalAmount: data.totalAmount,
         promoApplied: Boolean(data.promoApplied),
         status: data.status,
@@ -419,6 +441,8 @@ export function CheckoutModal({
         stripeSessionId: data.stripeSessionId,
         checkoutUrl: data.checkoutUrl || null,
         stripeHostedReady: Boolean(data.stripeHostedReady),
+        adminCopyEmail: data.adminCopyEmail || DEFAULT_ADMIN_COPY_EMAIL,
+        adminCopySummary: typeof data.adminCopySummary === 'string' ? data.adminCopySummary : undefined,
         createdAt: new Date(data.createdAt || Date.now()).toLocaleDateString('en-GB'),
       };
 
@@ -444,7 +468,7 @@ export function CheckoutModal({
           <div>
             <h2 className="text-lg font-semibold text-slate-900">Lesson &amp; Course Checkout.</h2>
             <p className="text-[13px] text-slate-600">
-              All lessons start in Coventry (CV1–CV6 pick-up only) · Server-priced · Credit card charges may apply
+              CV1–CV6 pick-up only · Server-priced · All-inclusive (£0 card fee) · Bank transfer preferred
             </p>
           </div>
           <button
@@ -480,33 +504,33 @@ export function CheckoutModal({
                     onChange={(e) => setPackageId(e.target.value as LessonPackage['id'])}
                     className="w-full min-h-[44px] px-3 py-2 text-base bg-white border border-slate-300 rounded-lg"
                   >
-                    <optgroup label="Single Lessons (2 hrs recommended)">
+                    <optgroup label="Manual Lessons">
                       {SINGLE_LESSON_PACKAGES.map((pkg) => (
                         <option key={pkg.id} value={pkg.id}>
-                          {pkg.name} — £{pkg.basePrice}
+                          {pkg.name} — £{getPackagePrice(pkg, settings).toLocaleString('en-GB')}
                           {pkg.id === 'single2' ? ' (Recommended)' : ''}
                         </option>
                       ))}
                     </optgroup>
-                    <optgroup label="Block Bookings (Best value per hour)">
+                    <optgroup label="Manual Lesson Blocks">
                       {LESSON_PACKAGES.map((pkg) => (
                         <option key={pkg.id} value={pkg.id}>
-                          {pkg.name} Block — £{pkg.basePrice}
+                          {pkg.name} — £{getPackagePrice(pkg, settings).toLocaleString('en-GB')}
                         </option>
                       ))}
                     </optgroup>
                     <optgroup label="Hot Offers">
                       {HOT_OFFER_PACKAGES.map((pkg) => (
                         <option key={pkg.id} value={pkg.id}>
-                          {pkg.name} ({pkg.subtitle}) — £{pkg.basePrice}
+                          {pkg.name} ({pkg.subtitle}) — £{getPackagePrice(pkg, settings).toLocaleString('en-GB')}
                         </option>
                       ))}
                     </optgroup>
                     {settings.intensiveCoursesEnabled !== false && (
-                      <optgroup label="Intensive Courses (Paid in full)">
+                      <optgroup label="Intensive Courses (Manual · 1-to-1)">
                         {INTENSIVE_PACKAGES.map((pkg) => (
                           <option key={pkg.id} value={pkg.id}>
-                            {pkg.name} — £{pkg.basePrice.toLocaleString('en-GB')}
+                            {pkg.name} — £{getPackagePrice(pkg, settings).toLocaleString('en-GB')}
                           </option>
                         ))}
                       </optgroup>
@@ -515,7 +539,7 @@ export function CheckoutModal({
                       <optgroup label="Test Day Car Hire (Ignite Learners Only)">
                         {TEST_DAY_HIRE_PACKAGES.map((pkg) => (
                           <option key={pkg.id} value={pkg.id}>
-                            {pkg.name} — £{pkg.basePrice}
+                            {pkg.name} — £{getPackagePrice(pkg, settings).toLocaleString('en-GB')}
                           </option>
                         ))}
                       </optgroup>
@@ -546,14 +570,14 @@ export function CheckoutModal({
               {selectedPkg.group === 'single' && selectedPkg.hours < 2 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[#FEF8E8] border border-[#F2C144]/55 text-[13px] text-[#061133]">
                   <span>
-                    <strong>2hrs booking recommended</strong> — double lessons give you more test-route time and save £3 (£65 vs £68).
+                    <strong>2hrs booking recommended</strong> — double lessons give you more test-route time and save £{Math.max(0, single1Price * 2 - single2Price)} (£{single2Price} vs £{single1Price * 2}).
                   </span>
                   <button
                     type="button"
                     onClick={() => setPackageId('single2')}
                     className="min-h-[44px] px-2 text-base font-bold text-[#1B43B8] hover:text-[#0A1B4D] underline underline-offset-2 whitespace-nowrap"
                   >
-                    Switch to 2 Hours (£65)
+                    Switch to 2 Hours (£{single2Price})
                   </button>
                 </div>
               )}
@@ -720,10 +744,10 @@ export function CheckoutModal({
                 <div className="sm:col-span-2">
                   <div className="px-3 py-2.5 text-[13px] bg-[#F7F8FB] border border-slate-200 rounded-lg text-slate-600 leading-[1.5]">
                     {isIntensivePkg
-                      ? 'Intensive courses can be paid in full or split into 2 equal payments (50% deposit to reserve dates, 50% balance before day 1).'
+                      ? 'Manual 1-to-1 intensive course. Practical test fee is not included. Paid in full upfront with a 14-day unused refund guarantee.'
                       : promoEligible
-                        ? `Best value per hour (Save £3/hr on 10 hrs · Save £4/hr on 20 hrs). Promotional ${settings.discountPct}% verified student offer is enabled below.`
-                        : 'Best value per hour (Save £3/hr on 10 hrs · Save £4/hr on 20 hrs) · 14-day cancellation right on unused hours.'}
+                        ? `Best value per hour. Promotional ${settings.discountPct}% verified student offer is enabled below.`
+                        : 'Full payment upfront via Bank Transfer or card · 14-day cancellation right on unused hours.'}
                   </div>
                 </div>
               </div>
@@ -790,7 +814,41 @@ export function CheckoutModal({
                 </span>
               </div>
 
-              <div className="bg-[#F7F8FB] border border-slate-200 rounded-lg p-4 space-y-1.5 text-base">
+              <div className="bg-[#F7F8FB] border border-slate-200 rounded-lg p-4 space-y-2 text-base">
+                <div className="space-y-1.5 pb-2 border-b border-slate-200">
+                  <p className="text-[13px] font-bold text-[#061133]">Choose payment method</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('bank_or_direct')}
+                      className={`min-h-[44px] px-3 py-2 rounded-lg border text-left transition-colors ${
+                        paymentMethod === 'bank_or_direct'
+                          ? 'border-sky-400 bg-sky-50 text-[#061133]'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="block text-[13px] font-bold">Pay by Bank Transfer (No Fee)</span>
+                      <span className="block text-[11px] font-mono text-[#1B43B8]">
+                        Faster Payments · £0 extra
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('stripe_checkout')}
+                      className={`min-h-[44px] px-3 py-2 rounded-lg border text-left transition-colors ${
+                        paymentMethod === 'stripe_checkout'
+                          ? 'border-[#1B43B8] bg-[#EEF2FC] text-[#0A1B4D]'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="block text-[13px] font-bold">Stripe Card / Payment Link</span>
+                      <span className="block text-[11px] font-mono text-[#1B43B8]">
+                        Same price · £0 extra
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
                 <div className="flex justify-between text-slate-700">
                   <span>
                     {selectedPkg.name} ({selectedPkg.hours}h · {transmission})
@@ -805,45 +863,25 @@ export function CheckoutModal({
                     <span className="font-mono tabular-nums">−£{discountAmount.toFixed(2)}</span>
                   </div>
                 )}
-                {isIntensivePkg && (
-                  <div className="py-2.5 border-t border-slate-200 space-y-2">
-                    <p className="text-[13px] font-semibold text-slate-800">Intensive payment option</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setIntensivePaymentPlan('full')}
-                        className={`min-h-[44px] px-3 py-2 rounded-lg text-[13px] font-semibold border text-left transition-colors ${
-                          intensivePaymentPlan === 'full'
-                            ? 'border-[#1B43B8] bg-[#EEF2FC] text-[#0A1B4D]'
-                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        Pay in full (£{totalAmount.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIntensivePaymentPlan('split2')}
-                        className={`min-h-[44px] px-3 py-2 rounded-lg text-[13px] font-semibold border text-left transition-colors ${
-                          intensivePaymentPlan === 'split2'
-                            ? 'border-[#1B43B8] bg-[#EEF2FC] text-[#0A1B4D]'
-                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        Split into 2 payments (£{(totalAmount / 2).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} deposit)
-                      </button>
-                    </div>
-                  </div>
-                )}
-                <div className="flex justify-between font-semibold text-slate-900 pt-2 border-t border-slate-200">
-                  <span>
-                    {isIntensivePkg && intensivePaymentPlan === 'split2'
-                      ? '50% deposit now (remaining 50% before day 1)'
-                      : 'Total due'}
-                  </span>
-                  <span className="font-mono tabular-nums text-base">
-                    £{(isIntensivePkg && intensivePaymentPlan === 'split2' ? totalAmount / 2 : totalAmount).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <div className="flex justify-between text-sm text-emerald-800">
+                  <span>Card surcharge / booking fee</span>
+                  <span className="font-mono tabular-nums font-semibold">£0.00</span>
+                </div>
+                <div className="flex justify-between font-bold text-slate-900 pt-2 border-t border-slate-200">
+                  <span>Total amount to be paid</span>
+                  <span className="font-mono tabular-nums text-lg text-[#061133]">
+                    {formatMoneyGbp(activeBreakdown.totalGbp)}
                   </span>
                 </div>
+                {paymentMethod === 'bank_or_direct' && settings.bankTransferEnabled !== false && (
+                  <div className="pt-2">
+                    <BankTransferDetailsBox
+                      settings={settings}
+                      amountGbp={activeBreakdown.totalGbp}
+                      compact
+                    />
+                  </div>
+                )}
                 <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-[13px] text-slate-700 leading-[1.5] space-y-1 mt-2">
                   <p className="font-bold text-[#040C2B]">Booking, 14-day refund &amp; 24-hour notice rules:</p>
                   <p>
@@ -856,8 +894,8 @@ export function CheckoutModal({
                     • <strong>Changing or cancelling:</strong> Give at least <strong>24 hours&apos; notice</strong> to change, refund or credit a lesson. Under 24 hours&apos; notice or not at pick-up within 15 minutes = full lesson fee (genuine emergencies may be waived). To cancel, message or call {settings.phoneNumber}.
                   </p>
                 </div>
-                <p className="text-[13px] font-medium text-amber-900 pt-1 leading-[1.5]">
-                  Pick-up strictly in Coventry (CV1–CV6 only). Credit card charges may apply for all payment methods.
+                <p className="text-[13px] font-medium text-emerald-900 pt-1 leading-[1.5]">
+                  Pick-up strictly in Coventry (CV1–CV6 only). All-inclusive pricing — £0 extra card fee for personal UK cards. Bank transfer is preferred.
                 </p>
               </div>
 
@@ -998,6 +1036,15 @@ export function CheckoutModal({
                 </div>
               )}
 
+              {settings.bankTransferEnabled !== false && (
+                <BankTransferDetailsBox
+                  settings={settings}
+                  amountGbp={receipt.totalAmount}
+                  referenceId={receipt.id}
+                  compact
+                />
+              )}
+
               <dl className="divide-y divide-slate-200 border-y border-slate-200 text-base">
                 <div className="py-2.5 flex justify-between">
                   <dt className="text-slate-600">Reference</dt>
@@ -1038,58 +1085,128 @@ export function CheckoutModal({
                   </div>
                 )}
                 <div className="py-2.5 flex justify-between">
+                  <dt className="text-slate-600">Payment method</dt>
+                  <dd className="text-right font-medium text-slate-900">
+                    {receipt.paymentMethod === 'stripe_checkout'
+                      ? 'Stripe Card / Payment Link'
+                      : 'Bank Transfer (Preferred)'}
+                  </dd>
+                </div>
+                <div className="py-2.5 flex justify-between">
+                  <dt className="text-slate-600">Lesson / course fee</dt>
+                  <dd className="font-mono tabular-nums text-slate-900">{formatMoneyGbp(receipt.basePrice)}</dd>
+                </div>
+                {receipt.discountAmount > 0 && (
+                  <div className="py-2.5 flex justify-between text-emerald-700">
+                    <dt>Student discount</dt>
+                    <dd className="font-mono tabular-nums">−{formatMoneyGbp(receipt.discountAmount)}</dd>
+                  </div>
+                )}
+                <div className="py-2.5 flex justify-between">
+                  <dt className="text-slate-600">Card surcharge / booking fee</dt>
+                  <dd className="font-mono tabular-nums font-medium text-emerald-700">£0.00</dd>
+                </div>
+                <div className="py-2.5 flex justify-between">
                   <dt className="text-slate-600">Status</dt>
                   <dd className="font-mono text-[13px] uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                     {receipt.status}
                   </dd>
                 </div>
-                <div className="py-2.5 flex justify-between font-semibold">
-                  <dt className="text-slate-900">Server-verified total</dt>
-                  <dd className="font-mono tabular-nums text-slate-900">£{receipt.totalAmount.toFixed(2)}</dd>
+                <div className="py-2.5 flex justify-between font-bold">
+                  <dt className="text-slate-900">Total amount to be paid</dt>
+                  <dd className="font-mono tabular-nums text-lg text-[#061133]">
+                    {formatMoneyGbp(receipt.totalAmount)}
+                  </dd>
                 </div>
               </dl>
 
               {(() => {
                 const termsUrl = `${window.location.origin}/?policy=terms`;
-                const emailSubject = `Ignite Driving Academy — Booking ${receipt.id} & Terms & Conditions`;
-                const messageBody = `Hi ${receipt.studentName},\n\nThank you for booking ${receipt.packageLabel} (${receipt.transmission}) with IGNITE DRIVING ACADEMY (Ref: ${receipt.id}).\n\nPlease note: All lessons start in Coventry (CV1–CV6 pick-up only). We can take you to Warwick or Nuneaton for practice and practical tests only — no pick-up from Warwick or Nuneaton.\n\nPlease review our Terms & Conditions (including our 24-hour cancellation policy — late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund):\n${termsUrl}\n\nCredit card charges may apply for all payment methods.\nNeed to rearrange? Call or msg on ${settings.phoneNumber} direct or on WhatsApp.`;
+                const adminEmail = receipt.adminCopyEmail || DEFAULT_ADMIN_COPY_EMAIL;
+                const publicCopyText = formatAdminCopyText(receipt, settings.phoneNumber, false);
+                const adminCopyText =
+                  receipt.adminCopySummary || formatAdminCopyText(receipt, settings.phoneNumber, true);
+                const feeLine =
+                  receipt.paymentMethod === 'stripe_checkout'
+                    ? `All-inclusive total: ${formatMoneyGbp(receipt.totalAmount)} (£0 extra card surcharge)`
+                    : `Bank transfer (preferred · £0 fee): ${formatMoneyGbp(receipt.totalAmount)} total`;
+                const emailSubject = `Ignite Driving Academy — Booking ${receipt.id} & Payment Receipt`;
+                const bizEmail = settings.businessEmail || 'ignitedrivingacademyy@gmail.com';
+                const messageBody = `Hi ${receipt.studentName},\n\nThank you for booking ${receipt.packageLabel} (${receipt.transmission}) with ${settings.leadInstructorName} trading as IGNITE DRIVING ACADEMY (Ref: ${receipt.id}).\n\nPayment details:\n${feeLine}\nBank transfer details are sent securely on WhatsApp or email once your lesson slot is confirmed.\n\nPlease note: All lessons start in Coventry (CV1–CV6 pick-up only, including Gallagher/Ricoh/Arena & Exhall area). We can take you to Warwick or Nuneaton for practice and practical tests only — no pick-up from Warwick or Nuneaton.\n\nPlease review our Terms & Conditions (including our 24-hour cancellation policy — late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund):\n${termsUrl}\n\nNeed to rearrange or have a complaint? Contact ${settings.leadInstructorName} at ${bizEmail} or call/WhatsApp ${settings.phoneNumber}.`;
                 return (
-                  <div className="bg-[#EEF2FC]/80 border border-[#1B43B8]/25 rounded-xl p-4 space-y-2.5 text-[13px]">
-                    <p className="font-semibold text-[#0F276F]">
-                      Terms &amp; Conditions link prepared for {receipt.email}
-                    </p>
-                    <p className="text-slate-600 leading-[1.5]">
-                      Includes the 24-hour cancellation policy &amp; 14-day unused refund details. Save or share a copy:
-                    </p>
-                    <div className="flex flex-wrap gap-2 pt-0.5">
-                      <a
-                        href={`mailto:${encodeURIComponent(receipt.email)}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(messageBody)}`}
-                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg"
-                      >
-                        <Mail className="w-4 h-4" aria-hidden="true" />
-                        Email Terms Link
-                      </a>
-                      <a
-                        href={`https://wa.me/?text=${encodeURIComponent(messageBody)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-semibold text-white bg-[#1FAF38] hover:bg-[#18912C] rounded-lg"
-                      >
-                        <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                        WhatsApp Link
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(termsUrl);
-                          setCopiedTerms(true);
-                          window.setTimeout(() => setCopiedTerms(false), 2000);
-                        }}
-                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
-                      >
-                        <Copy className="w-4 h-4" aria-hidden="true" />
-                        {copiedTerms ? 'Link Copied' : 'Copy Link'}
-                      </button>
+                  <div className="space-y-3">
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5 text-[13px]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-bold text-[#061133]">
+                          Booking summary &amp; admin copy
+                        </p>
+                        <span className="font-mono text-[11px] text-slate-600">
+                          {receipt.id} · {formatMoneyGbp(receipt.totalAmount)}
+                        </span>
+                      </div>
+                      <pre className="whitespace-pre-wrap font-mono text-[11px] leading-[1.45] bg-white border border-slate-200 rounded-lg p-3 text-slate-700 max-h-40 overflow-y-auto">
+                        {publicCopyText}
+                      </pre>
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href={`mailto:${encodeURIComponent(adminEmail)}?subject=${encodeURIComponent(`Admin Copy — Booking ${receipt.id} (${formatMoneyGbp(receipt.totalAmount)})`)}&body=${encodeURIComponent(adminCopyText)}`}
+                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0A1B4D] hover:bg-[#1B43B8] rounded-lg"
+                        >
+                          <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                          Send Copy to Admin
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(publicCopyText);
+                            setCopiedAdminSummary(true);
+                            window.setTimeout(() => setCopiedAdminSummary(false), 2000);
+                          }}
+                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg"
+                        >
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          {copiedAdminSummary ? 'Summary Copied' : 'Copy Summary'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="bg-[#EEF2FC]/80 border border-[#1B43B8]/25 rounded-xl p-4 space-y-2.5 text-[13px]">
+                      <p className="font-semibold text-[#0F276F]">
+                        Learner receipt &amp; Terms link prepared for {receipt.email}
+                      </p>
+                      <p className="text-slate-600 leading-[1.5]">
+                        Includes your payment summary ({feeLine}), 24-hour cancellation policy &amp; 14-day unused refund details:
+                      </p>
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        <a
+                          href={`mailto:${encodeURIComponent(receipt.email)}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(messageBody)}`}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg"
+                        >
+                          <Mail className="w-4 h-4" aria-hidden="true" />
+                          Email Receipt &amp; Terms
+                        </a>
+                        <a
+                          href={`https://wa.me/?text=${encodeURIComponent(messageBody)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-semibold text-white bg-[#1FAF38] hover:bg-[#18912C] rounded-lg"
+                        >
+                          <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                          WhatsApp Copy
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(termsUrl);
+                            setCopiedTerms(true);
+                            window.setTimeout(() => setCopiedTerms(false), 2000);
+                          }}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                        >
+                          <Copy className="w-4 h-4" aria-hidden="true" />
+                          {copiedTerms ? 'Link Copied' : 'Copy Link'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );

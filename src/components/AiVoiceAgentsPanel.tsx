@@ -14,6 +14,7 @@ import {
 import type { SiteSettings } from '../types';
 import { sanitizeInput } from '../lib/sanitize';
 import { getApiUrl } from '../lib/portalConfig';
+import { safeReadJsonResponse } from '../lib/safeJson';
 
 type VoiceMode = 'call_sim' | 'ivr_greeting' | 'dvsa_audio' | 'promo_voiceover';
 type VoicePreset = 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
@@ -294,8 +295,10 @@ export function AiVoiceAgentsPanel({ settings }: { settings: SiteSettings }) {
             })),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not reach Alisha.');
+      const { data, parseError } = await safeReadJsonResponse<{ reply?: string; error?: string }>(res);
+      if (!res.ok || parseError || !data?.reply) {
+        throw new Error(data?.error || 'Could not reach Alisha right now.');
+      }
       const replyText = String(data.reply || '').trim();
       setCallLines((prev) => [
         ...prev,

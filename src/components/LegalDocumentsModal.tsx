@@ -120,11 +120,12 @@ export function LegalDocumentsModal({
               <div className="bg-[#EEF2FC]/70 border border-[#1B43B8]/25 rounded-xl p-4 text-[13px] text-[#0F276F] leading-[1.5]">
                 These Terms &amp; Conditions govern all driving lessons, block bookings, promotional offers,
                 intensive courses, and test day car hire provided by{' '}
-                <strong>IGNITE DRIVING ACADEMY</strong> (operated independently in Coventry by{' '}
-                <strong>{settings.leadInstructorName}</strong>, previously trading as Lucky Driving School
-                Coventry). <strong>All driving lessons start in Coventry (pick-up postcode CV1–CV6
-                only).</strong> By booking, requesting a provisional slot, paying for, or attending any lesson or test
-                hire, you agree to be legally bound by these terms in full.
+                <strong>{settings.leadInstructorName} trading as Ignite Driving Academy</strong> (operated
+                independently in Coventry, previously trading as Lucky Driving School Coventry).{' '}
+                <strong>All driving lessons start in Coventry (pick-up postcode CV1–CV6 only, including
+                Gallagher/Ricoh/Arena &amp; Exhall area).</strong> By booking, requesting a provisional slot,
+                paying for, or attending any lesson or test hire, you agree to be legally bound by these terms
+                in full.
               </div>
 
               <section className="space-y-2">
@@ -147,17 +148,20 @@ export function LegalDocumentsModal({
                     Coventry are welcome to meet their instructor at an agreed starting point within Coventry.
                   </li>
                   <li>
-                    Single lessons, block bookings, promotional offers, and test day car hire are payable upfront
-                    prior to the lesson start time.{' '}
-                    <strong>Intensive courses may be paid in full or split into two equal payments</strong>{' '}
-                    (50% deposit to reserve your course dates, and the remaining 50% balance payable before day
-                    1 begins).
+                    Single lessons, block bookings, promotional offers, intensive courses, and test day car hire are
+                    payable <strong>in full upfront</strong> prior to the lesson or course start time (no
+                    instalments or partial deposits).
                   </li>
                   <li>
-                    <strong>Payment Methods &amp; Card Charges:</strong> We accept bank transfer, cash, debit
-                    card, and credit card payments.{' '}
-                    <strong>Credit card charges may apply for all payment methods</strong> (where applicable to
-                    the payment method or processor used) and will be confirmed prior to processing.
+                    <strong>Payment Methods &amp; Private Bank Details:</strong> We accept{' '}
+                    <strong>Bank Transfer (Faster Payments / BACS — preferred)</strong>, cash, and{' '}
+                    <strong>Stripe (Standard UK Cards / Payment Links)</strong>. For security against scams and
+                    scraping, we do not publish our raw sort code or account number publicly on the website —{' '}
+                    <strong>bank transfer details are sent securely on WhatsApp or email once your lesson slot is
+                    confirmed</strong>. All advertised lesson and course prices are{' '}
+                    <strong>all-inclusive</strong> — in line with the UK Consumer Rights (Payment Surcharges)
+                    Regulations, we charge <strong>£0 extra surcharge for personal consumer UK debit or credit
+                    cards</strong>. The price shown at checkout is the exact total you pay.
                   </li>
                   <li>
                     <strong>3-Day Payment Policy &amp; Provisional Slots:</strong> You may submit a booking request
@@ -203,10 +207,11 @@ export function LegalDocumentsModal({
                     you appear unfit to drive.
                   </li>
                   <li>
-                    Ignite Driving Academy reserves the right to rearrange or cancel a lesson at short notice due
-                    to instructor illness, severe weather, dangerous road conditions, mechanical failure, or
-                    examiner/DVSA action. In such cases, the lesson will be rescheduled at no extra cost (or
-                    refunded if unused).
+                    <strong>Disruptions Outside Our Control:</strong> Ignite Driving Academy cannot be held
+                    liable for <strong>DVSA test cancellations, examiner strikes, severe weather, dangerous road
+                    conditions, traffic delays, instructor illness, or mechanical faults outside our control</strong>.
+                    Any missed tuition hours that you have paid for will be rearranged promptly at no extra cost
+                    (or refunded if unused).
                   </li>
                 </ul>
               </section>
@@ -519,7 +524,34 @@ export function LegalDocumentsModal({
 
               <section className="space-y-2">
                 <h3 className="text-base font-bold text-slate-900">
-                  9. Limitation of Liability &amp; Governing Law
+                  9. Safeguarding &amp; Complaints
+                </h3>
+                <p>
+                  <strong>{settings.leadInstructorName} trading as Ignite Driving Academy</strong> (DVSA-approved
+                  ADI, <strong>Registered Pass Plus Instructor</strong>, and{' '}
+                  <strong>NSPCC Safeguarding Certified</strong>) aims to maintain the highest standards of
+                  respect, road safety, and professionalism on every lesson. Completed CPD-certified NSPCC
+                  Learning courses include <em>Introduction to safeguarding and child protection</em>{' '}
+                  (18/08/2026) and <em>Keeping 16 to 25 year olds safe from abuse</em> (19/08/2026). If you have
+                  any safeguarding concern, feedback, or complaint, please contact{' '}
+                  <strong>{settings.leadInstructorName}</strong> directly by email at{' '}
+                  <a
+                    href={`mailto:${settings.businessEmail || 'ignitedrivingacademyy@gmail.com'}`}
+                    className="text-[#1B43B8] font-medium hover:underline"
+                  >
+                    {settings.businessEmail || 'ignitedrivingacademyy@gmail.com'}
+                  </a>{' '}
+                  or call/WhatsApp{' '}
+                  <a href={phoneHref} className="text-[#1B43B8] font-mono font-semibold hover:underline">
+                    {settings.phoneNumber}
+                  </a>
+                  , and we will respond promptly to resolve it fairly.
+                </p>
+              </section>
+
+              <section className="space-y-2">
+                <h3 className="text-base font-bold text-slate-900">
+                  10. Limitation of Liability &amp; Governing Law
                 </h3>
                 <ul className="list-disc pl-5 space-y-1.5">
                   <li>
@@ -551,12 +583,13 @@ export function LegalDocumentsModal({
           {activeDoc === 'privacy' && (
             <>
               <div className="bg-[#EEF2FC]/70 border border-[#1B43B8]/25 rounded-xl p-4 text-xs text-[#0F276F]">
-                <strong>IGNITE DRIVING ACADEMY</strong> (Data Controller:{' '}
-                <strong>{settings.leadInstructorName}</strong>, formerly Lucky Driving School Coventry) is
-                committed to protecting your personal data in line with the <strong>UK GDPR</strong> and the{' '}
-                <strong>Data Protection Act 2018</strong>. All driving lessons start in Coventry (pick-up from
-                Coventry CV1–CV6 postcodes only; Warwick and Nuneaton are attended for practice and practical
-                tests only with no pick-up there).
+                <strong>Data Controller: {settings.leadInstructorName} trading as Ignite Driving Academy</strong>{' '}
+                (formerly Lucky Driving School Coventry) is committed to protecting your personal data in line
+                with the <strong>UK GDPR</strong> and the <strong>Data Protection Act 2018</strong>. Pupil
+                names, phone numbers, pickup addresses, and emails are stored solely to deliver lessons and
+                manage bookings, and are never sold. All driving lessons start in Coventry (pick-up from
+                Coventry CV1–CV6 postcodes only, including Gallagher/Ricoh/Arena &amp; Exhall area; Warwick and
+                Nuneaton are attended for practice and practical tests only with no pick-up there).
               </div>
 
               <section className="space-y-2">
@@ -674,8 +707,14 @@ export function LegalDocumentsModal({
                   .
                 </p>
                 <p>
-                  To submit any privacy request, call or message{' '}
-                  <strong>{settings.leadInstructorName}</strong> on{' '}
+                  To submit any privacy request, email{' '}
+                  <a
+                    href={`mailto:${settings.businessEmail || 'ignitedrivingacademyy@gmail.com'}`}
+                    className="text-[#1B43B8] font-medium hover:underline"
+                  >
+                    {settings.businessEmail || 'ignitedrivingacademyy@gmail.com'}
+                  </a>{' '}
+                  or call/message <strong>{settings.leadInstructorName}</strong> on{' '}
                   <a href={phoneHref} className="text-[#1B43B8] font-mono font-semibold hover:underline">
                     {settings.phoneNumber}
                   </a>
@@ -751,8 +790,9 @@ export function LegalDocumentsModal({
           {activeDoc === 'cookies' && (
             <>
               <div className="bg-[#EEF2FC]/70 border border-[#1B43B8]/25 rounded-xl p-4 text-[13px] text-[#0F276F] leading-[1.5]">
-                This Cookie &amp; Local Storage Policy explains how <strong>IGNITE DRIVING ACADEMY</strong> uses
-                cookies, browser local storage, and similar technologies on{' '}
+                This Cookie &amp; Local Storage Policy explains how{' '}
+                <strong>{settings.leadInstructorName} trading as Ignite Driving Academy</strong> uses cookies,
+                browser local storage, and similar technologies on{' '}
                 <span className="font-mono">{settings.canonicalUrl}</span> in compliance with the UK Privacy and
                 Electronic Communications Regulations (PECR) and UK GDPR. All driving lessons start in Coventry
                 (pick-up postcode CV1–CV6 only; Warwick and Nuneaton for practice and tests only, with no

@@ -98,6 +98,16 @@ function toCspOrigin(raw, fallback) {
 function buildHtaccess(noindex, portalTarget) {
   const apiOrigin = toCspOrigin(process.env.VITE_API_BASE_URL, 'https://api.ignitedrivingacademy.com');
   const supabaseOrigin = toCspOrigin(process.env.VITE_SUPABASE_URL, 'https://*.supabase.co');
+  const connectOrigins = Array.from(
+    new Set([
+      "'self'",
+      apiOrigin,
+      supabaseOrigin,
+      'https://www.ignitedrivingacademy.com',
+      'https://www.google-analytics.com',
+      'https://region1.google-analytics.com',
+    ])
+  ).join(' ');
   const robotsHeader = noindex ? '\n  Header always set X-Robots-Tag "noindex, nofollow"' : '';
   const httpsRedirect = isStaging
     ? ''
@@ -115,7 +125,7 @@ DirectoryIndex index.html
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Permissions-Policy "camera=(), microphone=(self), geolocation=(self), payment=()"${robotsHeader}
-  Header always set Content-Security-Policy "default-src 'self'; frame-src 'self' https://maps.google.com https://www.google.com https://www.openstreetmap.org; img-src 'self' https: data: blob:; media-src 'self' https: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; script-src 'self' https://www.googletagmanager.com; connect-src 'self' ${apiOrigin} ${supabaseOrigin} https://www.ignitedrivingacademy.com https://www.google-analytics.com https://region1.google-analytics.com;"
+  Header always set Content-Security-Policy "default-src 'self'; frame-src 'self' https://maps.google.com https://www.google.com https://www.openstreetmap.org; img-src 'self' https: data: blob:; media-src 'self' https: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; script-src 'self' https://www.googletagmanager.com; connect-src ${connectOrigins};"
 </IfModule>
 
 <IfModule mod_deflate.c>
@@ -389,6 +399,26 @@ async function run() {
         html = html.replace(
           /<meta\s+name="description"\s+content="[\s\S]*?"\s*\/>/i,
           `<meta name="description" content="${portal.description}" />`
+        );
+        html = html.replace(
+          /<meta\s+property="og:title"\s+content="[\s\S]*?"\s*\/>/i,
+          `<meta property="og:title" content="${effectiveTitle}" />`
+        );
+        html = html.replace(
+          /<meta\s+property="og:description"\s+content="[\s\S]*?"\s*\/>/i,
+          `<meta property="og:description" content="${portal.description}" />`
+        );
+        html = html.replace(
+          /<meta\s+property="og:url"\s+content="[^"]*"\s*\/>/i,
+          `<meta property="og:url" content="${origin}/" />`
+        );
+        html = html.replace(
+          /<meta\s+name="twitter:title"\s+content="[\s\S]*?"\s*\/>/i,
+          `<meta name="twitter:title" content="${effectiveTitle}" />`
+        );
+        html = html.replace(
+          /<meta\s+name="twitter:description"\s+content="[\s\S]*?"\s*\/>/i,
+          `<meta name="twitter:description" content="${portal.description}" />`
         );
         html = html.replace(
           /<link\s+rel="canonical"\s+href="[^"]*"\s*\/>/i,

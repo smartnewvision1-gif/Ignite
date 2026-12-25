@@ -114,11 +114,24 @@ export interface LessonPackage {
   highlights: string[];
 }
 
+export interface LessonDebriefRecord {
+  id: string;
+  date: string;
+  whatWentWell: string;
+  focusNextLesson: string;
+  testReadyScore: number;
+  /** Strictly private instructor note — never sent to WhatsApp or public read-only progress view. */
+  instructorPrepBriefing?: string;
+  createdBy?: string;
+  createdAt: string;
+}
+
 export interface Student {
   id: string;
   name: string;
   email: string;
   phone: string;
+  whatsappPhone?: string;
   postcode: string;
   transmission: TransmissionType;
   instructorId: string;
@@ -130,6 +143,11 @@ export interface Student {
   lastPaymentReminderAt?: string;
   dvsaSkills?: Record<string, DvsaSkillLevel>;
   lastAiSkillsSummary?: string;
+  lastInstructorPrepBriefing?: string;
+  lessonDebriefs?: LessonDebriefRecord[];
+  progressShareToken?: string;
+  progressPinHash?: string;
+  progressPinEnabled?: boolean;
   attendanceRate: number;
   syllabusProgress: number;
   readinessScore: number;
@@ -307,6 +325,15 @@ export interface SiteSettings {
   ogTitle: string;
   ogDescription: string;
   gaMeasurementId?: string;
+  businessEmail?: string;
+  bankTransferEnabled?: boolean;
+  autoSendBankDetailsOnConfirm?: boolean;
+  bankName?: string;
+  bankAccountName?: string;
+  bankSortCode?: string;
+  bankAccountNumber?: string;
+  bankReferenceHint?: string;
+  pricingOverrides?: Partial<Record<LessonPackageId, number>>;
 }
 
 export interface PassMediaPost {
@@ -400,6 +427,8 @@ export interface BookingRecord {
   travelSource?: string;
   basePrice: number;
   discountAmount: number;
+  subtotalAmount?: number;
+  cardFeeAmount?: number;
   totalAmount: number;
   promoApplied: boolean;
   status: 'pending' | 'paid' | 'confirmed' | 'cancelled' | 'completed';
@@ -407,6 +436,8 @@ export interface BookingRecord {
   stripeSessionId?: string;
   checkoutUrl?: string | null;
   stripeHostedReady: boolean;
+  adminCopyEmail?: string;
+  adminCopySummary?: string;
   createdAt: string;
 }
 
@@ -431,6 +462,8 @@ export interface ServerBooking {
   studentVerified: boolean;
   amountPence: number;
   discountPence: number;
+  subtotalPence?: number;
+  cardFeePence?: number;
   status: 'pending' | 'paid' | 'confirmed' | 'cancelled' | 'completed';
   paymentMethod: 'stripe_checkout' | 'bank_or_direct';
   stripeSession: string;

@@ -9,6 +9,7 @@ import {
   FileUp,
   Globe,
   Lock,
+  MessageCircle,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -49,6 +50,9 @@ import { SmartSchedulingPanel } from './SmartSchedulingPanel';
 import { AvailabilityRulesPanel } from './AvailabilityRulesPanel';
 import { WorkspaceShell } from './WorkspaceShell';
 import { getApiUrl } from '../lib/portalConfig';
+import { DEFAULT_BANK_REFERENCE_INSTRUCTIONS, formatUkSortCode } from './BankTransferDetailsBox';
+import { DEFAULT_PRICING_OVERRIDES } from '../data/seedData';
+import type { LessonPackageId } from '../types';
 
 export type AdminTab =
   | 'editor'
@@ -63,12 +67,13 @@ interface AdminSecurityCenterProps {
   initialTab?: AdminTab;
   onNavigate: (view: WorkspaceView) => void;
   onLockStaff: () => void;
+  onAuthExpired?: () => void;
   staffToken: string | null;
   staffPinMode: 'env' | 'claimed';
   unreadCount: number;
   onOpenNotifications: () => void;
   settings: SiteSettings;
-  onUpdateSettings: (patch: Partial<SiteSettings>) => void;
+  onUpdateSettings: (patch: Partial<SiteSettings>) => Promise<boolean> | void;
   onResetSettings: () => void;
   instructors: Instructor[];
   onUpdateInstructors: (next: Instructor[]) => void;
@@ -153,6 +158,7 @@ export function AdminSecurityCenter({
   initialTab = 'editor',
   onNavigate,
   onLockStaff,
+  onAuthExpired,
   staffToken,
   staffPinMode,
   unreadCount,
@@ -186,6 +192,50 @@ export function AdminSecurityCenter({
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [pinMsg, setPinMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Manual Bank Transfer Details & Business Contact Email local draft state
+  const [businessEmailDraft, setBusinessEmailDraft] = useState(
+    settings.businessEmail ?? 'ignitedrivingacademyy@gmail.com'
+  );
+  const [bankAccountNameDraft, setBankAccountNameDraft] = useState(settings.bankAccountName ?? '');
+  const [bankSortCodeDraft, setBankSortCodeDraft] = useState(settings.bankSortCode ?? '');
+  const [bankAccountNumberDraft, setBankAccountNumberDraft] = useState(settings.bankAccountNumber ?? '');
+  const [bankRefHintDraft, setBankRefHintDraft] = useState(
+    settings.bankReferenceHint ?? DEFAULT_BANK_REFERENCE_INSTRUCTIONS
+  );
+  const [bankSavedNotice, setBankSavedNotice] = useState(false);
+  const [bankSaveError, setBankSaveError] = useState<string | null>(null);
+  const [bankSaving, setBankSaving] = useState(false);
+
+  useEffect(() => {
+    setBusinessEmailDraft(settings.businessEmail ?? 'ignitedrivingacademyy@gmail.com');
+    setBankAccountNameDraft(settings.bankAccountName ?? '');
+    setBankSortCodeDraft(settings.bankSortCode ?? '');
+    setBankAccountNumberDraft(settings.bankAccountNumber ?? '');
+    setBankRefHintDraft(settings.bankReferenceHint ?? DEFAULT_BANK_REFERENCE_INSTRUCTIONS);
+  }, [
+    settings.businessEmail,
+    settings.bankAccountName,
+    settings.bankSortCode,
+    settings.bankAccountNumber,
+    settings.bankReferenceHint,
+  ]);
+
+  // Editable Manual Lessons & Intensive Courses pricing draft state
+  const [priceDrafts, setPriceDrafts] = useState<Partial<Record<LessonPackageId, number>>>(() => ({
+    ...DEFAULT_PRICING_OVERRIDES,
+    ...(settings.pricingOverrides ?? {}),
+  }));
+  const [pricesSavedNotice, setPricesSavedNotice] = useState(false);
+  const [pricesSaveError, setPricesSaveError] = useState<string | null>(null);
+  const [pricesSaving, setPricesSaving] = useState(false);
+
+  useEffect(() => {
+    setPriceDrafts({
+      ...DEFAULT_PRICING_OVERRIDES,
+      ...(settings.pricingOverrides ?? {}),
+    });
+  }, [settings.pricingOverrides]);
 
   // Single review form, multi-row batch builder & bulk import state
   const [reviewerName, setReviewerName] = useState('');
@@ -249,6 +299,10 @@ export function AdminSecurityCenter({
       const res = await fetch(getApiUrl('/api/admin/payment-reminders'), {
         headers: { Authorization: `Bearer ${staffToken}` },
       });
+      if (res.status === 401) {
+        onAuthExpired?.();
+        return;
+      }
       if (!res.ok) return;
       const data = (await res.json()) as {
         dispatches?: PaymentReminderRecord[];
@@ -259,7 +313,7 @@ export function AdminSecurityCenter({
     } catch {
       // Non-blocking fallback
     }
-  }, [staffToken]);
+  }, [staffToken, onAuthExpired]);
 
   useEffect(() => {
     if (staffToken && tab === 'editor') {
@@ -280,7 +334,11 @@ export function AdminSecurityCenter({
         },
         body: JSON.stringify({}),
       });
-      const data = (await res.json()) as {
+      if (res.status === 401) {
+        onAuthExpired?.();
+        throw new Error('Your staff session expired. Please unlock the portal again.');
+      }
+      const data = (await res.json().catch(() => ({}))) as {
         sentCount?: number;
         allDispatches?: PaymentReminderRecord[];
         error?: string;
@@ -320,7 +378,14 @@ export function AdminSecurityCenter({
           gaMeasurementId: settings.gaMeasurementId || '',
         }),
       });
-      const data = await res.json();
+      if (res.status === 401) {
+        onAuthExpired?.();
+        throw new Error('Your staff session expired. Please unlock the portal again.');
+      }
+      if (res.status === 404) {
+        throw new Error('Live server SSL audit is only available on the local Node server, not the Supabase Edge API.');
+      }
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not complete security scan.');
       setScanResult(data as SecurityAuditResponse);
     } catch (err) {
@@ -497,7 +562,14 @@ export function AdminSecurityCenter({
         },
         body: JSON.stringify({ profileUrlOrPlaceId: gbpInput.trim() || settings.googleReviewsUrl }),
       });
-      const data = (await res.json()) as {
+      if (res.status === 401) {
+        onAuthExpired?.();
+        throw new Error('Your staff session expired. Please unlock the portal again.');
+      }
+      if (res.status === 404) {
+        throw new Error('Automated Google Business Profile sync is unavailable on this API host. Use manual or batch import below.');
+      }
+      const data = (await res.json().catch(() => ({}))) as {
         mode?: 'google_places_live' | 'verified_gbp_archive';
         reviews?: GoogleReviewItem[];
         settings?: SiteSettings;
@@ -586,7 +658,10 @@ export function AdminSecurityCenter({
         },
         body: JSON.stringify({ currentPin, newPin }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && data.error === 'Unlock the staff portal first.') {
+        onAuthExpired?.();
+      }
       if (!res.ok) throw new Error(data.error || 'Could not update PIN.');
       setCurrentPin('');
       setNewPin('');
@@ -979,7 +1054,7 @@ export function AdminSecurityCenter({
                       },
                       {
                         label: 'Verification Required Notice (Strict Students Only)',
-                        hint: 'Public pricing never auto-applies student discounts — blocks stay £160 / £310 / £600 until verified at checkout.',
+                        hint: 'Public pricing never auto-applies student discounts — blocks stay £170 / £330 / £640 until verified at checkout.',
                         checked: false,
                         disabled: true,
                         onToggle: () =>
@@ -1113,6 +1188,430 @@ export function AdminSecurityCenter({
                   </div>
                 </div>
 
+                {/* Lesson & Intensive Courses Pricing Editor Card */}
+                <div className="pt-4 border-t border-slate-200 space-y-4">
+                  <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4 sm:p-5 space-y-4">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[#061133]">
+                        Manual Lessons &amp; Intensive Course Pricing
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        Edit the amounts below to update prices live across your website, booking page, and checkout.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[#1B43B8]">
+                        Manual Driving Lessons
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {(
+                          [
+                            { id: 'single1', label: '1 Hour', hours: 1, fallback: 36 },
+                            { id: 'single2', label: '2 Hours', hours: 2, fallback: 68 },
+                            { id: 'block5', label: '5 Hours', hours: 5, fallback: 170 },
+                            { id: 'block10', label: '10 Hours', hours: 10, fallback: 330 },
+                            { id: 'block20', label: '20 Hours', hours: 20, fallback: 640 },
+                          ] as Array<{ id: LessonPackageId; label: string; hours: number; fallback: number }>
+                        ).map((item) => {
+                          const val = priceDrafts[item.id] ?? item.fallback;
+                          const perHr = val / item.hours;
+                          return (
+                            <div key={item.id}>
+                              <div className="flex items-center justify-between text-xs mb-1">
+                                <label htmlFor={`price-${item.id}`} className="font-medium text-slate-700">
+                                  {item.label} (£)
+                                </label>
+                                <span className="font-mono text-[#1B43B8]">
+                                  £{Number.isInteger(perHr) ? perHr : perHr.toFixed(2)}/hr
+                                </span>
+                              </div>
+                              <input
+                                id={`price-${item.id}`}
+                                type="number"
+                                min="10"
+                                max="5000"
+                                step="1"
+                                value={val}
+                                onChange={(e) => {
+                                  const num = Number(e.target.value);
+                                  setPriceDrafts((prev) => ({
+                                    ...prev,
+                                    [item.id]: Number.isFinite(num) ? num : item.fallback,
+                                  }));
+                                }}
+                                className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-[#1B43B8]"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5 pt-2 border-t border-sky-200/70">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[#1B43B8]">
+                        Intensive Driving Courses (Manual · 1-to-1)
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        {(
+                          [
+                            { id: 'intensive10', label: '10 Hours Intensive', hours: 10, fallback: 500 },
+                            { id: 'intensive20', label: '20 Hours Intensive', hours: 20, fallback: 900 },
+                            { id: 'intensive30', label: '30 Hours Intensive', hours: 30, fallback: 1300 },
+                            { id: 'intensive40', label: '40 Hours Intensive', hours: 40, fallback: 1700 },
+                          ] as Array<{ id: LessonPackageId; label: string; hours: number; fallback: number }>
+                        ).map((item) => {
+                          const val = priceDrafts[item.id] ?? item.fallback;
+                          const perHr = val / item.hours;
+                          return (
+                            <div key={item.id}>
+                              <div className="flex items-center justify-between text-xs mb-1">
+                                <label htmlFor={`price-${item.id}`} className="font-medium text-slate-700">
+                                  {item.label} (£)
+                                </label>
+                                <span className="font-mono text-[#1B43B8]">
+                                  £{Number.isInteger(perHr) ? perHr : perHr.toFixed(2)}/hr
+                                </span>
+                              </div>
+                              <input
+                                id={`price-${item.id}`}
+                                type="number"
+                                min="10"
+                                max="5000"
+                                step="1"
+                                value={val}
+                                onChange={(e) => {
+                                  const num = Number(e.target.value);
+                                  setPriceDrafts((prev) => ({
+                                    ...prev,
+                                    [item.id]: Number.isFinite(num) ? num : item.fallback,
+                                  }));
+                                }}
+                                className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-[#1B43B8]"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <p className="text-[11px] text-slate-600">
+                        Practical test fee is not included on intensive courses. No booking fees shown.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {pricesSaveError && (
+                          <span className="text-xs font-semibold text-rose-700">{pricesSaveError}</span>
+                        )}
+                        {pricesSavedNotice && (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            Prices Saved!
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={pricesSaving}
+                          onClick={async () => {
+                            setPricesSaveError(null);
+                            setPricesSavedNotice(false);
+                            const cleaned: Partial<Record<LessonPackageId, number>> = {
+                              ...DEFAULT_PRICING_OVERRIDES,
+                            };
+                            for (const [k, v] of Object.entries(priceDrafts)) {
+                              const num = Number(v);
+                              if (Number.isFinite(num) && num >= 10 && num <= 5000) {
+                                cleaned[k as LessonPackageId] = Math.round(num * 100) / 100;
+                              }
+                            }
+                            setPricesSaving(true);
+                            try {
+                              const result = await onUpdateSettings({
+                                pricingOverrides: cleaned,
+                                defaultHourlyRate: cleaned.single1 ?? 36,
+                              });
+                              if (result === false) {
+                                setPricesSaveError(
+                                  staffToken
+                                    ? 'Could not save prices. Please unlock and try again.'
+                                    : 'Unlock the staff portal first to save prices.'
+                                );
+                                return;
+                              }
+                              setPricesSavedNotice(true);
+                              window.setTimeout(() => setPricesSavedNotice(false), 2500);
+                            } finally {
+                              setPricesSaving(false);
+                            }
+                          }}
+                          className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-60 rounded-lg transition-colors"
+                        >
+                          {pricesSaving ? 'Saving...' : 'Save Prices'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Manual Bank Transfer Details Card */}
+                <div className="pt-4 border-t border-slate-200 space-y-4">
+                  <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4 sm:p-5 space-y-4">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <h3 className="text-sm font-semibold text-[#061133]">
+                          Private Bank Transfer Details (Admin Only)
+                        </h3>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          Stored privately here and <strong>never published publicly</strong> on the website (protects against scams and scraping). Pupils see: &ldquo;Bank transfer details are sent securely on WhatsApp or email once your lesson slot is confirmed.&rdquo;
+                        </p>
+                      </div>
+                      <label className="inline-flex items-center gap-2.5 shrink-0 cursor-pointer select-none">
+                        <span className="text-xs font-medium text-slate-700 hidden sm:inline">
+                          Enable Bank Transfer Option
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={settings.bankTransferEnabled !== false}
+                          aria-label="Enable Bank Transfer Option"
+                          onClick={() =>
+                            onUpdateSettings({
+                              bankTransferEnabled: settings.bankTransferEnabled === false,
+                            })
+                          }
+                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                            settings.bankTransferEnabled !== false ? 'bg-[#1B43B8]' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                              settings.bankTransferEnabled !== false ? 'translate-x-6' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </label>
+                    </div>
+                    <p className="text-xs font-medium text-slate-700 sm:hidden">
+                      Enable Bank Transfer Option:{' '}
+                      <span className={settings.bankTransferEnabled !== false ? 'text-[#1B43B8] font-semibold' : 'text-slate-500'}>
+                        {settings.bankTransferEnabled !== false ? 'On' : 'Off'}
+                      </span>
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="sm:col-span-2">
+                        <label
+                          htmlFor="admin-business-email"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          Business Contact Email (swap easily when you buy your Hostinger email)
+                        </label>
+                        <input
+                          id="admin-business-email"
+                          type="email"
+                          value={businessEmailDraft}
+                          onChange={(e) => setBusinessEmailDraft(sanitizeInput(e.target.value, 160))}
+                          placeholder="ignitedrivingacademyy@gmail.com"
+                          className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-[#1B43B8]"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label
+                          htmlFor="admin-bank-account-name"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          Account Name
+                        </label>
+                        <input
+                          id="admin-bank-account-name"
+                          type="text"
+                          value={bankAccountNameDraft}
+                          onChange={(e) => setBankAccountNameDraft(sanitizeInput(e.target.value, 120))}
+                          placeholder="Mohammed Farukh Khan trading as Ignite Driving Academy"
+                          className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-[#1B43B8]"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="admin-bank-sort-code"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          Sort Code
+                        </label>
+                        <input
+                          id="admin-bank-sort-code"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={8}
+                          value={bankSortCodeDraft}
+                          onChange={(e) => setBankSortCodeDraft(formatUkSortCode(e.target.value))}
+                          placeholder="XX-XX-XX"
+                          className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-[#1B43B8]"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="admin-bank-account-number"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          Account Number
+                        </label>
+                        <input
+                          id="admin-bank-account-number"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={8}
+                          value={bankAccountNumberDraft}
+                          onChange={(e) =>
+                            setBankAccountNumberDraft(e.target.value.replace(/\D/g, '').slice(0, 8))
+                          }
+                          placeholder="8 digits"
+                          className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-[#1B43B8]"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label
+                          htmlFor="admin-bank-reference"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          Payment Reference Instructions
+                        </label>
+                        <textarea
+                          id="admin-bank-reference"
+                          rows={2}
+                          value={bankRefHintDraft}
+                          onChange={(e) => setBankRefHintDraft(sanitizeInput(e.target.value, 240))}
+                          placeholder={DEFAULT_BANK_REFERENCE_INSTRUCTIONS}
+                          className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-300 focus:border-[#1B43B8]"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-center justify-between gap-3 rounded-lg bg-white border border-sky-200 px-3.5 py-2.5 cursor-pointer select-none">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#061133]">
+                          Auto-email bank details when a booking is confirmed
+                        </p>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          Sends your private sort code &amp; account number automatically to the pupil&apos;s email when you tap Confirm (uses <span className="font-mono">RESEND_API_KEY</span> on your server/Supabase).
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={settings.autoSendBankDetailsOnConfirm !== false}
+                        aria-label="Auto-email bank details when a booking is confirmed"
+                        onClick={() =>
+                          onUpdateSettings({
+                            autoSendBankDetailsOnConfirm: settings.autoSendBankDetailsOnConfirm === false,
+                          })
+                        }
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                          settings.autoSendBankDetailsOnConfirm !== false ? 'bg-[#1B43B8]' : 'bg-slate-300'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                            settings.autoSendBankDetailsOnConfirm !== false ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </label>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <p className="text-[11px] text-slate-600">
+                        {settings.bankTransferEnabled !== false
+                          ? 'Bank transfer option is ON publicly (raw sort code & account number stay hidden — sent automatically on confirm or via WhatsApp below).'
+                          : 'Hidden: turn on "Enable Bank Transfer Option" above to offer bank transfer on booking pages.'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {bankSaveError && (
+                          <span className="text-xs font-semibold text-rose-700">
+                            {bankSaveError}
+                          </span>
+                        )}
+                        {bankSavedNotice && (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            Saved!
+                          </span>
+                        )}
+                        <a
+                          href={`https://wa.me/?text=${encodeURIComponent(
+                            [
+                              `*${(bankAccountNameDraft || 'Mohammed Farukh Khan trading as Ignite Driving Academy').trim()}*`,
+                              'Bank Transfer Details (No Fee):',
+                              `• Account Name: ${(bankAccountNameDraft || 'Mohammed Farukh Khan trading as Ignite Driving Academy').trim()}`,
+                              `• Sort Code: ${formatUkSortCode(bankSortCodeDraft) || '[Add Sort Code in Admin]'}`,
+                              `• Account Number: ${bankAccountNumberDraft.replace(/\D/g, '').slice(0, 8) || '[Add Account Number in Admin]'}`,
+                              `• Reference: ${(bankRefHintDraft || DEFAULT_BANK_REFERENCE_INSTRUCTIONS).trim()}`,
+                              '',
+                              'Your booking will be confirmed once your transfer is received.',
+                              'Terms & Conditions: https://www.ignitedrivingacademy.com/?policy=terms',
+                              `Questions? Call/WhatsApp 0786 66 77 66 7 · ${(businessEmailDraft || 'ignitedrivingacademyy@gmail.com').trim()}`,
+                            ].join('\n')
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-[#1FAF38] hover:bg-[#18912C] rounded-lg transition-colors"
+                        >
+                          <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                          Share via WhatsApp
+                        </a>
+                        <button
+                          type="button"
+                          disabled={bankSaving}
+                          onClick={async () => {
+                            setBankSaveError(null);
+                            setBankSavedNotice(false);
+                            const cleanedEmail =
+                              sanitizeInput(businessEmailDraft, 160).trim() ||
+                              'ignitedrivingacademyy@gmail.com';
+                            const cleanedAccountName = sanitizeInput(bankAccountNameDraft, 120).trim();
+                            const cleanedSortCode = formatUkSortCode(bankSortCodeDraft);
+                            const cleanedAccountNumber = bankAccountNumberDraft
+                              .replace(/\D/g, '')
+                              .slice(0, 8);
+                            const cleanedRef =
+                              sanitizeInput(bankRefHintDraft, 240).trim() ||
+                              DEFAULT_BANK_REFERENCE_INSTRUCTIONS;
+                            setBusinessEmailDraft(cleanedEmail);
+                            setBankAccountNameDraft(cleanedAccountName);
+                            setBankSortCodeDraft(cleanedSortCode);
+                            setBankAccountNumberDraft(cleanedAccountNumber);
+                            setBankRefHintDraft(cleanedRef);
+                            setBankSaving(true);
+                            try {
+                              const result = await onUpdateSettings({
+                                businessEmail: cleanedEmail,
+                                bankAccountName: cleanedAccountName,
+                                bankSortCode: cleanedSortCode,
+                                bankAccountNumber: cleanedAccountNumber,
+                                bankReferenceHint: cleanedRef,
+                              });
+                              if (result === false) {
+                                setBankSaveError(
+                                  staffToken
+                                    ? 'Could not save to server. Please unlock and try again.'
+                                    : 'Unlock the staff portal first to save bank details.'
+                                );
+                                return;
+                              }
+                              setBankSavedNotice(true);
+                              window.setTimeout(() => setBankSavedNotice(false), 2500);
+                            } finally {
+                              setBankSaving(false);
+                            }
+                          }}
+                          className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-60 rounded-lg transition-colors"
+                        >
+                          {bankSaving ? 'Saving...' : 'Save Bank Details'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="pt-4 border-t border-slate-200 space-y-4">
                   <h3 className="text-sm font-semibold text-slate-900">SEO &amp; Open Graph Tags</h3>
                   <div>
@@ -1129,7 +1628,7 @@ export function AdminSecurityCenter({
                         onUpdateSettings({
                           canonicalUrl: sanitizeUrl(
                             e.target.value,
-                            'https://www.ignitedrivingacademy.com?v=2'
+                            'https://www.ignitedrivingacademy.com'
                           ),
                         })
                       }
@@ -1387,6 +1886,7 @@ export function AdminSecurityCenter({
         {tab === 'instructors' && (
           <InstructorEnterpriseDashboard
             staffToken={staffToken || ''}
+            onAuthExpired={onAuthExpired}
             instructors={instructors}
             students={students}
             lessons={lessons}
@@ -1911,7 +2411,7 @@ export function AdminSecurityCenter({
             </div>
 
             {/* Secure Backend Architecture, Checklist, Live HMAC Webhook Demo & AI Crew */}
-            <BackendSecurityPanel staffToken={staffToken} />
+            <BackendSecurityPanel staffToken={staffToken} onAuthExpired={onAuthExpired} />
 
             {/* Interactive Website Security Scan & SSL Certificate Validator */}
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
@@ -2196,6 +2696,7 @@ export function AdminSecurityCenter({
             />
             <AvailabilityRulesPanel
               staffToken={staffToken}
+              onAuthExpired={onAuthExpired}
               instructors={instructors}
               defaultDate={lessons[0]?.date}
             />
@@ -2205,6 +2706,7 @@ export function AdminSecurityCenter({
         {tab === 'governance' && (
           <EnterpriseGovPanel
             staffToken={staffToken}
+            onAuthExpired={onAuthExpired}
             settings={settings}
             instructors={instructors}
             onAppliedSettings={(applied) => onUpdateSettings(applied)}

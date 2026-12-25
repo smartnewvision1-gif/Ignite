@@ -135,13 +135,12 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
       {
         heading: 'Typical lesson prices at Ignite Driving Academy (Coventry)',
         paragraphs: [
-          'Understanding the true cost of learning to drive starts with transparent hourly rates and no surprise add-ons. At Ignite Driving Academy, all tuition starts in Coventry (CV1–CV6 pick-up only). Single lessons and blocks are paid upfront, while intensive courses can be paid in full or split into two equal payments.',
+          'Understanding the true cost of learning to drive starts with transparent hourly rates and no surprise add-ons. At Ignite Driving Academy, all tuition starts in Coventry (CV1–CV6 pick-up only). All lessons, blocks, and intensive courses are paid in full upfront with £0 consumer card surcharge and no instalments or partial deposits.',
         ],
         bullets: [
-          'Single lessons: 1 hour £34.00 | 1.5 hours £52.00 | 2 hours £65.00 (recommended — saves £3 vs two 1-hour lessons).',
-          'Prepaid block bookings: 5 hours £160.00 (£32/hr) | 10 hours £310.00 (£31/hr) | 20 hours £600.00 (£30/hr).',
-          'Introductory deals: 1.5-hour Taster Session £45.00 | Beginner Package (3.5 hours + mock test slot) £90.00 (when active).',
-          'Intensive driving courses: 10 hours £440.00 | 20 hours £840.00 | 30 hours £1,260.00 | 40 hours £1,600.00.',
+          'Manual Driving Lessons: 1 hour £36 (£36/hr) | 2 hours £68 (£34/hr) | 5 hours £170 (£34/hr) | 10 hours £330 (£33/hr) | 20 hours £640 (£32/hr).',
+          'Payment for Manual Lessons: Full payment upfront via Manual Bank Transfer (or card option). No instalments or partial deposits.',
+          'Intensive Driving Courses (Manual · 1-to-1): 10 hours £500 | 20 hours £900 | 30 hours £1,300 | 40 hours £1,700. Practical test fee is not included.',
           'Test day car hire (strictly existing Ignite learners only): 2 hours £65.00 | 2.5 hours £82.00.',
         ],
       },

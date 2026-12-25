@@ -51,7 +51,8 @@ export function buildAcademyKnowledgeContext(settings: SiteSettings): string {
 === IGNITE DRIVING ACADEMY — VERIFIED WEBSITE KNOWLEDGE ===
 Brand: Ignite Driving Academy ("Ignite your independence")
 Former Name: Lucky Driving School Coventry
-Lead Instructor: ${settings.leadInstructorName} (DVSA Approved Driving Instructor, ADI)
+Lead Instructor: ${settings.leadInstructorName} (DVSA Approved Driving Instructor, ADI · Registered Pass Plus Instructor · NSPCC Safeguarding Certified)
+Safeguarding Certificates (CPD Certified, NSPCC Learning): Introduction to safeguarding and child protection (18/08/2026) & Keeping 16 to 25 year olds safe from abuse (19/08/2026).
 Status: Independent driving academy based exclusively in Coventry.
 Google Rating: ${settings.googleRating.toFixed(1)} out of 5.0 stars across ${settings.googleReviewCount} verified Google reviews.
 Google Reviews Link: ${settings.googleReviewsUrl}
@@ -244,16 +245,16 @@ export function matchInstantConciergeAnswer(settings: SiteSettings, rawQuery: st
 
   const phone = settings.phoneNumber || '0786 66 77 66 7';
   const siteUrl = settings.canonicalUrl || 'https://www.ignitedrivingacademy.com';
-  const hourly = settings.defaultHourlyRate || 34;
+  const hourly = settings.defaultHourlyRate || 36;
 
   // 1. Exact quick-prompt & core intent matches (instant, zero API wait)
   if (/^(hi|hello|hey|hiya|good\s+(morning|afternoon|evening)|yo|salam|assalam)[!.\s]*$/i.test(q)) {
     return `Hi! I'm Alisha from Ignite Driving Academy in Coventry. I can help straight away with lesson prices, CV1–CV6 pick-up areas, refunds, cancellations, or booking with ${settings.leadInstructorName}. What would you like to know?`;
   }
 
-  // Exact/core quick prompt: Cancellation, 14-day refund & payment policy (check before pricing so "split an intensive payment" gets the policy answer)
+  // Exact/core quick prompt: Cancellation, 14-day refund & payment policy
   if (/cancel|refund|14[\s-]*day|24[\s-]*h|payment|instalment|installment|split|deposit|no[\s-]*show|late|deadline|3[\s-]*day/i.test(q)) {
-    return `Single lessons and blocks are paid upfront, while intensive courses can be paid in full or split into 2 equal payments (50% deposit to reserve dates, 50% before day 1). You can cancel your booking or package within 14 days of purchase for a refund of any unused lessons (if lessons start within 14 days, we deduct the proportionate cost of lessons already delivered, e.g. 2 hrs of a 10-hr block refunds 8 hrs at the block rate) — refunded to your original payment method within 14 days. Give at least 24 hours' notice to change, refund or credit a lesson; under 24 hours or not at pick-up within 15 minutes is charged in full (genuine emergencies may be waived). To cancel, message or call ${phone}.`;
+    return `All lessons, blocks, and intensive courses are paid in full upfront via Manual Bank Transfer or card (no instalments or partial deposits, and no extra booking fees). You can cancel your booking or package within 14 days of purchase for a refund of any unused lessons (if lessons start within 14 days, we deduct the proportionate cost of lessons already delivered, e.g. 2 hrs of a 10-hr block refunds 8 hrs at the block rate) — refunded to your original payment method within 14 days. Give at least 24 hours' notice to change, refund or credit a lesson; under 24 hours or not at pick-up within 15 minutes is charged in full (genuine emergencies may be waived). To cancel, message or call ${phone}.`;
   }
 
   // Exact/core quick prompt: Pricing & block deals
@@ -261,10 +262,20 @@ export function matchInstantConciergeAnswer(settings: SiteSettings, rawQuery: st
     /lesson prices|block deals|how much|prices?|pricing|cost|taster|beginner package|intensive|test day car hire|tariff|fee/i.test(q) &&
     !/theory\s*test\s*fee|practical\s*test\s*fee|dvsa\s*fee/i.test(q)
   ) {
+    const ov = settings.pricingOverrides || {};
+    const p1 = typeof ov.single1 === 'number' ? ov.single1 : hourly;
+    const p2 = typeof ov.single2 === 'number' ? ov.single2 : 68;
+    const p5 = typeof ov.block5 === 'number' ? ov.block5 : 170;
+    const p10 = typeof ov.block10 === 'number' ? ov.block10 : 330;
+    const p20 = typeof ov.block20 === 'number' ? ov.block20 : 640;
+    const i10 = typeof ov.intensive10 === 'number' ? ov.intensive10 : 500;
+    const i20 = typeof ov.intensive20 === 'number' ? ov.intensive20 : 900;
+    const i30 = typeof ov.intensive30 === 'number' ? ov.intensive30 : 1300;
+    const i40 = typeof ov.intensive40 === 'number' ? ov.intensive40 : 1700;
     const promoLine = settings.studentDiscountEnabled
       ? ` A ${settings.discountPct}% verified-student block discount is currently active (code ${settings.promoCode}, valid Student ID required).`
       : '';
-    return `Single lessons (CV1–CV6 pick-up, paid upfront): 1 hr £${hourly}, 1.5 hrs £52, 2 hrs £65 (recommended). Block bookings: 5 hrs £160, 10 hrs £310 (save £3/hr), 20 hrs £600 (save £4/hr). Offers: 1.5-hr Taster £45, Beginner Package (3.5 hrs + mock slot) £90 (was £120), Bank Holiday 10 hrs £300. Intensive courses (pay in full or 50/50 split): 10 hrs £440, 20 hrs £840, 30 hrs £1,260, 40 hrs £1,600. Test day car hire (existing Ignite pupils only): 2 hrs £65, 2.5 hrs £82.${promoLine} Book online at ${siteUrl} or call/WhatsApp ${phone}.`;
+    return `Manual Driving Lessons (CV1–CV6 pick-up, full payment upfront, no booking fees): 1 hr £${p1} (£${p1}/hr), 2 hrs £${p2} (£${Math.round(p2 / 2)}/hr), 5 hrs £${p5} (£${Math.round(p5 / 5)}/hr), 10 hrs £${p10} (£${Math.round(p10 / 10)}/hr), 20 hrs £${p20} (£${Math.round(p20 / 20)}/hr). Intensive Driving Courses (Manual, 1-to-1): 10 hrs £${i10}, 20 hrs £${i20}, 30 hrs £${i30.toLocaleString('en-GB')}, 40 hrs £${i40.toLocaleString('en-GB')}. Practical test fee is not included.${promoLine} Book online at ${siteUrl} or call/WhatsApp ${phone}.`;
   }
 
   // Exact/core quick prompt: Postcodes & coverage (CV1–CV6 vs Warwick/Nuneaton)
@@ -295,7 +306,7 @@ export function matchInstantConciergeAnswer(settings: SiteSettings, rawQuery: st
     /^(phone|number|call|whatsapp|contact|how\s+do\s+i\s+book|book|instructor|who\s+teaches|review|rating|expanding|team)\b/i.test(q) ||
     /phone\s*number|contact\s*number|whatsapp|who\s+is\s+(the\s+)?instructor|how\s+to\s+book/i.test(q)
   ) {
-    return `Every lesson is taught personally by DVSA Approved Driving Instructor (ADI) ${settings.leadInstructorName} (formerly Lucky Driving School Coventry, ${settings.googleRating.toFixed(1)}★ across ${settings.googleReviewCount} Google reviews). Demand is growing and we're working towards adding more DVSA-approved instructors soon. Call or WhatsApp ${phone} or book directly online at ${siteUrl}.`;
+    return `Every lesson is taught personally by ${settings.leadInstructorName} — DVSA Approved Driving Instructor (ADI), Registered Pass Plus Instructor, and NSPCC Safeguarding Certified (Introduction to safeguarding and child protection & Keeping 16 to 25 year olds safe from abuse), formerly Lucky Driving School Coventry (${settings.googleRating.toFixed(1)}★ across ${settings.googleReviewCount} Google reviews). Call or WhatsApp ${phone} or book directly online at ${siteUrl}.`;
   }
 
   // Theory test overview
