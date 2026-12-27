@@ -30,6 +30,12 @@ import {
 } from '../lib/sanitize';
 import { getApiUrl } from '../lib/portalConfig';
 import {
+  addUkCalendarDays,
+  extractResponseError,
+  getUkTodayDate,
+  readJsonSafe,
+} from '../lib/safeJson';
+import {
   DEFAULT_ADMIN_COPY_EMAIL,
   calculatePaymentBreakdown,
   formatAdminCopyText,
@@ -64,6 +70,86 @@ interface TravelPreviewState {
   source?: string;
   trafficAware?: boolean;
   conflictType?: string;
+}
+
+interface TravelJourneyInfo {
+  estimatedMinutes?: number;
+  requiredBufferMinutes?: number;
+  source?: string;
+  trafficAware?: boolean;
+}
+
+interface TravelEvaluationInfo {
+  available?: boolean;
+  beforeJourney?: TravelJourneyInfo;
+  afterJourney?: TravelJourneyInfo;
+  requiredBufferBeforeMinutes?: number;
+  requiredBufferAfterMinutes?: number;
+  conflict?: { type?: string; message?: string };
+}
+
+interface TravelEstimateApiResponse {
+  available?: boolean;
+  safetyAllowanceMinutes?: number;
+  evaluation?: TravelEvaluationInfo;
+  beforeJourney?: TravelJourneyInfo;
+  afterJourney?: TravelJourneyInfo;
+  requiredBufferBeforeMinutes?: number;
+  requiredBufferAfterMinutes?: number;
+  conflict?: { type?: string; message?: string };
+  error?: string;
+}
+
+interface CheckoutApiResponse {
+  bookingId?: string;
+  packageLabel?: string;
+  hours?: number;
+  lessonTime?: string;
+  instructorId?: string;
+  travelEstimatedMinutes?: number;
+  travelBufferMinutes?: number;
+  travelSource?: string;
+  basePrice?: number;
+  discountAmount?: number;
+  subtotalAmount?: number;
+  cardFeeAmount?: number;
+  totalAmount?: number;
+  promoApplied?: boolean;
+  status?: BookingRecord['status'];
+  paymentMethod?: CheckoutPaymentMethod;
+  stripeSessionId?: string;
+  checkoutUrl?: string | null;
+  stripeHostedReady?: boolean;
+  adminCopyEmail?: string;
+  adminCopySummary?: string;
+  createdAt?: string | number;
+  error?: string;
+}
+
+interface SlotOverrideEntry {
+  id?: string;
+  instructorId?: string;
+  date: string;
+  time?: string;
+  durationHours?: number;
+  mode: 'open' | 'blocked';
+  reason?: string;
+}
+
+function buildDefaultSchedPolicy() {
+  const todayUk = getUkTodayDate();
+  return {
+    todayUk,
+    earliestStartTime: '09:00',
+    latestFinishTime: '19:00',
+    advanceNoticeDays: 7,
+    standardBookingStartsDate: addUkCalendarDays(todayUk, 7),
+    autoReleaseShortNoticeEmptySlots: false,
+    showPreferredTimeSlot: false,
+    hasShortNoticeRelease: false,
+    blockedDates: [] as string[],
+    slotOverrides: [] as SlotOverrideEntry[],
+  };
 }
 
 function buildStartOptions(earliest: string, latestFinish: string, durationHours: number): string[] {
@@ -112,20 +198,17 @@ export function CheckoutModal({
   const [instructorId, setInstructorId] = useState(initialInstructorId || '');
   const [travelPreview, setTravelPreview] = useState<TravelPreviewState>({ loading: false });
   const [schedPolicy, setSchedPolicy] = useState<{
+    todayUk: string;
     earliestStartTime: string;
     latestFinishTime: string;
     advanceNoticeDays: number;
     standardBookingStartsDate: string;
     autoReleaseShortNoticeEmptySlots: boolean;
+    showPreferredTimeSlot: boolean;
     hasShortNoticeRelease: boolean;
-  }>({
-    earliestStartTime: '09:00',
-    latestFinishTime: '19:00',
-    advanceNoticeDays: 7,
-    standardBookingStartsDate: '',
-    autoReleaseShortNoticeEmptySlots: false,
-    hasShortNoticeRelease: false,
-  });
+    blockedDates: string[];
+    slotOverrides: SlotOverrideEntry[];
+  }>(() => buildDefaultSchedPolicy());
   const [claimStudentDiscount, setClaimStudentDiscount] = useState(false);
   const [studentVerificationRef, setStudentVerificationRef] = useState('');
   const [promoInput, setPromoInput] = useState('');
@@ -169,17 +252,45 @@ export function CheckoutModal({
       setCopiedAdminSummary(false);
       setError(null);
       setReceipt(null);
+      setSchedPolicy(buildDefaultSchedPolicy());
       fetch(getApiUrl('/api/scheduling/config'))
-        .then((r) => (r.ok ? r.json() : null))
+        .then(async (r) => {
+          const { data } = await readJsonSafe<Record<string, unknown>>(r);
+          return r.ok ? data : null;
+        })
         .then((cfg) => {
           if (cfg && typeof cfg.earliestStartTime === 'string') {
+            const todayUk =
+              typeof cfg.todayUk === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cfg.todayUk)
+                ? cfg.todayUk
+                : getUkTodayDate();
+            const advanceNoticeDays =
+              typeof cfg.advanceNoticeDays === 'number' && Number.isFinite(cfg.advanceNoticeDays)
+                ? cfg.advanceNoticeDays
+                : 7;
+            const standardBookingStartsDate =
+              typeof cfg.standardBookingStartsDate === 'string' &&
+              /^\d{4}-\d{2}-\d{2}$/.test(cfg.standardBookingStartsDate)
+                ? cfg.standardBookingStartsDate
+                : addUkCalendarDays(todayUk, advanceNoticeDays);
             setSchedPolicy({
+              todayUk,
               earliestStartTime: cfg.earliestStartTime,
-              latestFinishTime: cfg.latestFinishTime,
-              advanceNoticeDays: cfg.advanceNoticeDays ?? 7,
-              standardBookingStartsDate: cfg.standardBookingStartsDate || '',
+              latestFinishTime:
+                typeof cfg.latestFinishTime === 'string' ? cfg.latestFinishTime : '19:00',
+              advanceNoticeDays,
+              standardBookingStartsDate,
               autoReleaseShortNoticeEmptySlots: cfg.autoReleaseShortNoticeEmptySlots === true,
+              showPreferredTimeSlot: cfg.showPreferredTimeSlot === true,
               hasShortNoticeRelease: Boolean(cfg.hasShortNoticeRelease),
+              blockedDates: Array.isArray(cfg.blockedDates)
+                ? cfg.blockedDates.filter((d): d is string => typeof d === 'string')
+                : [],
+              slotOverrides: Array.isArray(cfg.slotOverrides)
+                ? (cfg.slotOverrides as SlotOverrideEntry[]).filter(
+                    (o) => o && typeof o.date === 'string' && (o.mode === 'open' || o.mode === 'blocked')
+                  )
+                : [],
             });
           }
         })
@@ -228,6 +339,58 @@ export function CheckoutModal({
   const cleanWaDigits = settings.phoneNumber.replace(/\D/g, '');
   const waTarget = cleanWaDigits.startsWith('0') ? `44${cleanWaDigits.slice(1)}` : cleanWaDigits;
 
+  const effectiveTodayUk = schedPolicy.todayUk || getUkTodayDate();
+  const effectiveMinStandardDate =
+    schedPolicy.standardBookingStartsDate ||
+    addUkCalendarDays(effectiveTodayUk, schedPolicy.advanceNoticeDays || 7);
+
+  const openShortNoticeOverrides = schedPolicy.slotOverrides.filter(
+    (o) =>
+      o.mode === 'open' &&
+      o.date >= effectiveTodayUk &&
+      o.date < effectiveMinStandardDate &&
+      (!instructorId || !o.instructorId || o.instructorId === instructorId)
+  );
+  const openShortNoticeDates = Array.from(new Set(openShortNoticeOverrides.map((o) => o.date))).sort();
+  const datePickerMin = schedPolicy.autoReleaseShortNoticeEmptySlots
+    ? effectiveTodayUk
+    : openShortNoticeDates.length > 0
+      ? openShortNoticeDates[0]
+      : effectiveMinStandardDate;
+
+  function validateSelectedDate(dateValue: string, timeValue?: string): string | null {
+    const d = dateValue.trim();
+    if (!d) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      return 'Enter a valid booking date.';
+    }
+    if (d < effectiveTodayUk) {
+      return 'That date is in the past. Please choose a future date.';
+    }
+    if (schedPolicy.blockedDates.includes(d)) {
+      return 'That date is blocked for online bookings. Please choose another date.';
+    }
+    if (d < effectiveMinStandardDate && !schedPolicy.autoReleaseShortNoticeEmptySlots) {
+      const matchingDateOverrides = openShortNoticeOverrides.filter((o) => o.date === d);
+      if (matchingDateOverrides.length === 0) {
+        return `No open slot is available on ${d}. Online bookings start from ${effectiveMinStandardDate} (${schedPolicy.advanceNoticeDays} full days from today), unless the instructor has opened a slot on that date.`;
+      }
+      const t = (timeValue || '').trim();
+      if (t) {
+        const matchesTime = matchingDateOverrides.some((o) => !o.time || o.time === t);
+        if (!matchesTime) {
+          const allowedTimes = Array.from(
+            new Set(matchingDateOverrides.map((o) => o.time).filter(Boolean))
+          ).join(', ');
+          return allowedTimes
+            ? `Only manually opened slot time(s) on ${d} can be booked (${allowedTimes}). Please pick one of those times or a date from ${effectiveMinStandardDate}.`
+            : `No open slot is available on ${d} at ${t}.`;
+        }
+      }
+    }
+    return null;
+  }
+
   async function handleCheckTravelBuffer() {
     const cleanAddr = sanitizeInput(pickupAddress, 160).trim();
     const cleanPc = sanitizeInput(postcode, 12).trim().toUpperCase();
@@ -271,16 +434,16 @@ export function CheckoutModal({
           transmission,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const { data, text } = await readJsonSafe<TravelEstimateApiResponse>(res);
+      if (!res.ok || !data) {
         setTravelPreview({
           loading: false,
           available: false,
-          message: data.error || 'Could not calculate travel buffer.',
+          message: extractResponseError(res, data, text, 'Could not calculate travel buffer.'),
         });
         return;
       }
-      const evalData = data.evaluation || data;
+      const evalData: TravelEvaluationInfo = data.evaluation || data;
       const journey = evalData.beforeJourney || evalData.afterJourney;
       const est = journey?.estimatedMinutes ?? 0;
       const reqBuf = Math.max(
@@ -345,16 +508,10 @@ export function CheckoutModal({
       setError('Enter the complete pickup street address (house number & road) for accurate travel-time scheduling.');
       return;
     }
-    if (
-      lessonDate &&
-      schedPolicy.standardBookingStartsDate &&
-      !schedPolicy.autoReleaseShortNoticeEmptySlots &&
-      !schedPolicy.hasShortNoticeRelease &&
-      lessonDate < schedPolicy.standardBookingStartsDate
-    ) {
-      setError(
-        `Online bookings are only available after ${schedPolicy.advanceNoticeDays} full days from today (earliest date: ${schedPolicy.standardBookingStartsDate}).`
-      );
+    const activeLessonTime = schedPolicy.showPreferredTimeSlot ? lessonTime.trim() : '';
+    const dateValidationError = validateSelectedDate(lessonDate, activeLessonTime);
+    if (dateValidationError) {
+      setError(dateValidationError);
       return;
     }
     if (isTestHire && !confirmIgniteLearner) {
@@ -395,7 +552,7 @@ export function CheckoutModal({
           postcode: cleanPostcode,
           pickupAddress: cleanPickupAddress,
           lessonDate: lessonDate.trim() || undefined,
-          lessonTime: lessonTime.trim() || undefined,
+          lessonTime: activeLessonTime || undefined,
           instructorId: instructorId || undefined,
           promoCode: promoEligible && claimStudentDiscount ? promoInput.trim().toUpperCase() || undefined : undefined,
           isStudent: Boolean(promoEligible && claimStudentDiscount),
@@ -406,11 +563,19 @@ export function CheckoutModal({
           website: honeypot || undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not create your booking. Please try again.');
+      const { data, text } = await readJsonSafe<CheckoutApiResponse>(res);
+      if (!res.ok || !data || typeof data.bookingId !== 'string') {
+        throw new Error(
+          extractResponseError(res, data, text, 'Could not create your booking. Please try again.')
+        );
       }
 
+      const basePriceNum = typeof data.basePrice === 'number' ? data.basePrice : effectiveBasePrice;
+      const discountNum = typeof data.discountAmount === 'number' ? data.discountAmount : discountAmount;
+      const totalNum =
+        typeof data.totalAmount === 'number'
+          ? data.totalAmount
+          : Number((basePriceNum - discountNum).toFixed(2));
       const record: BookingRecord = {
         id: data.bookingId,
         studentName: cleanName,
@@ -419,26 +584,29 @@ export function CheckoutModal({
         postcode: cleanPostcode,
         pickupAddress: cleanPickupAddress,
         transmission,
-        packageLabel: data.packageLabel,
-        hours: data.hours,
+        packageLabel: typeof data.packageLabel === 'string' ? data.packageLabel : selectedPkg.name,
+        hours: typeof data.hours === 'number' ? data.hours : selectedPkg.hours,
         lessonDate: lessonDate.trim() || 'TBC',
-        lessonTime: data.lessonTime || lessonTime.trim() || undefined,
-        instructorId: data.instructorId || undefined,
+        lessonTime:
+          typeof data.lessonTime === 'string' && data.lessonTime
+            ? data.lessonTime
+            : activeLessonTime || undefined,
+        instructorId: typeof data.instructorId === 'string' ? data.instructorId : undefined,
         travelEstimatedMinutes: data.travelEstimatedMinutes,
         travelBufferMinutes: data.travelBufferMinutes,
         travelSource: data.travelSource,
-        basePrice: data.basePrice,
-        discountAmount: data.discountAmount,
+        basePrice: basePriceNum,
+        discountAmount: discountNum,
         subtotalAmount:
           typeof data.subtotalAmount === 'number'
             ? data.subtotalAmount
-            : Number((data.basePrice - data.discountAmount).toFixed(2)),
+            : Number((basePriceNum - discountNum).toFixed(2)),
         cardFeeAmount: typeof data.cardFeeAmount === 'number' ? data.cardFeeAmount : 0,
-        totalAmount: data.totalAmount,
+        totalAmount: totalNum,
         promoApplied: Boolean(data.promoApplied),
-        status: data.status,
-        paymentMethod: data.paymentMethod,
-        stripeSessionId: data.stripeSessionId,
+        status: data.status || 'pending',
+        paymentMethod: data.paymentMethod || paymentMethod,
+        stripeSessionId: data.stripeSessionId || '',
         checkoutUrl: data.checkoutUrl || null,
         stripeHostedReady: Boolean(data.stripeHostedReady),
         adminCopyEmail: data.adminCopyEmail || DEFAULT_ADMIN_COPY_EMAIL,
@@ -625,60 +793,78 @@ export function CheckoutModal({
                   </label>
                   <input
                     type="date"
-                    min={
-                      !schedPolicy.autoReleaseShortNoticeEmptySlots &&
-                      !schedPolicy.hasShortNoticeRelease &&
-                      (!initialLessonDate ||
-                        !schedPolicy.standardBookingStartsDate ||
-                        initialLessonDate >= schedPolicy.standardBookingStartsDate)
-                        ? schedPolicy.standardBookingStartsDate || undefined
-                        : undefined
-                    }
+                    min={datePickerMin}
                     value={lessonDate}
-                    onChange={(e) => setLessonDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      setLessonDate(nextDate);
+                      setTravelPreview({ loading: false });
+                      const dateErr = validateSelectedDate(nextDate, lessonTime);
+                      setError(dateErr);
+                    }}
                     className="w-full min-h-[44px] px-3 py-2 text-base border border-slate-300 rounded-lg"
                   />
+                  {openShortNoticeDates.length > 0 && !schedPolicy.autoReleaseShortNoticeEmptySlots && (
+                    <p className="text-[11px] text-[#1B43B8] mt-1">
+                      Manually opened short-notice date(s): {openShortNoticeDates.join(', ')}.
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1">
-                    Preferred start time (optional · {schedPolicy.earliestStartTime}–{schedPolicy.latestFinishTime})
-                  </label>
-                  <select
-                    value={lessonTime}
-                    onChange={(e) => {
-                      setLessonTime(e.target.value);
-                      setTravelPreview({ loading: false });
-                    }}
-                    className="w-full min-h-[44px] px-3 py-2 text-base bg-white border border-slate-300 rounded-lg"
-                  >
-                    <option value="">Arrange later (TBC)</option>
-                    {buildStartOptions(
-                      schedPolicy.earliestStartTime,
-                      schedPolicy.latestFinishTime,
-                      selectedPkg.hours <= 2.5 ? selectedPkg.hours : 2
-                    ).map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                  {schedPolicy.standardBookingStartsDate && (
-                    <p className="text-[12px] text-slate-600 mt-1">
-                      {schedPolicy.autoReleaseShortNoticeEmptySlots ? (
-                        <>
-                          Standard booking starts <strong>{schedPolicy.standardBookingStartsDate}</strong> ({schedPolicy.advanceNoticeDays}-day rolling rule). Within {schedPolicy.advanceNoticeDays} days, empty travel-safe gaps only.
-                        </>
-                      ) : (
-                        <>
-                          No immediate availability — online bookings start <strong>{schedPolicy.standardBookingStartsDate}</strong> ({schedPolicy.advanceNoticeDays} full days from today).
-                        </>
-                      )}
-                    </p>
-                  )}
-                </div>
+                {schedPolicy.showPreferredTimeSlot ? (
+                  <div>
+                    <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                      Preferred start time (optional · {schedPolicy.earliestStartTime}–{schedPolicy.latestFinishTime})
+                    </label>
+                    <select
+                      value={lessonTime}
+                      onChange={(e) => {
+                        const nextTime = e.target.value;
+                        setLessonTime(nextTime);
+                        setTravelPreview({ loading: false });
+                        const dateErr = validateSelectedDate(lessonDate, nextTime);
+                        setError(dateErr);
+                      }}
+                      className="w-full min-h-[44px] px-3 py-2 text-base bg-white border border-slate-300 rounded-lg"
+                    >
+                      <option value="">Arrange later (TBC)</option>
+                      {buildStartOptions(
+                        schedPolicy.earliestStartTime,
+                        schedPolicy.latestFinishTime,
+                        selectedPkg.hours <= 2.5 ? selectedPkg.hours : 2
+                      ).map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                    {schedPolicy.standardBookingStartsDate && (
+                      <p className="text-[12px] text-slate-600 mt-1">
+                        {schedPolicy.autoReleaseShortNoticeEmptySlots ? (
+                          <>
+                            Standard booking starts <strong>{schedPolicy.standardBookingStartsDate}</strong> ({schedPolicy.advanceNoticeDays}-day rolling rule). Within {schedPolicy.advanceNoticeDays} days, empty travel-safe gaps only.
+                          </>
+                        ) : (
+                          <>
+                            No immediate availability — online bookings start <strong>{schedPolicy.standardBookingStartsDate}</strong> ({schedPolicy.advanceNoticeDays} full days from today).
+                          </>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-lg bg-[#F7F8FB] border border-slate-200 px-3 py-2.5 text-[12px] text-slate-600 leading-[1.45]">
+                    <strong className="text-slate-800 block mb-0.5">Time confirmed after booking</strong>
+                    We&apos;ll check our diary and confirm the best available start time with you on WhatsApp or email.
+                    {schedPolicy.standardBookingStartsDate && (
+                      <span className="block mt-1">
+                        Online bookings start <strong>{schedPolicy.standardBookingStartsDate}</strong> ({schedPolicy.advanceNoticeDays} full days from today).
+                      </span>
+                    )}
+                  </div>
+                )}
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">
                     Pick-up postcode (Coventry only · CV1–CV6)
@@ -717,15 +903,17 @@ export function CheckoutModal({
                     <p className="text-[13px] text-slate-600">
                       Used to calculate live travel time + 5 min safety allowance between lessons (no fixed 25-min gap).
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => void handleCheckTravelBuffer()}
-                      disabled={travelPreview.loading}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1B43B8] bg-[#EEF2FC] hover:bg-[#dfe7fa] border border-[#1B43B8]/25 rounded-lg whitespace-nowrap"
-                    >
-                      {travelPreview.loading && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-                      Check Travel Buffer
-                    </button>
+                    {schedPolicy.showPreferredTimeSlot && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCheckTravelBuffer()}
+                        disabled={travelPreview.loading}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1B43B8] bg-[#EEF2FC] hover:bg-[#dfe7fa] border border-[#1B43B8]/25 rounded-lg whitespace-nowrap"
+                      >
+                        {travelPreview.loading && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                        Check Travel Buffer
+                      </button>
+                    )}
                   </div>
                   {travelPreview.message && (
                     <p
@@ -932,8 +1120,15 @@ export function CheckoutModal({
               <label className="flex items-start gap-2.5 text-[13px] text-slate-600 cursor-pointer leading-[1.5]">
                 <input
                   type="checkbox"
+                  required
                   checked={acceptedTerms}
-                  onChange={(e) => setAcceptedTerms(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setAcceptedTerms(checked);
+                    if (checked && error && error.toLowerCase().includes('terms')) {
+                      setError(null);
+                    }
+                  }}
                   className="mt-1 h-4 w-4 rounded border-slate-300 text-[#1B43B8] shrink-0"
                 />
                 <span>
@@ -962,8 +1157,8 @@ export function CheckoutModal({
 
               <button
                 type="submit"
-                disabled={submitting}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 py-3 px-4 text-base font-medium text-white bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-60 rounded-lg transition-colors"
+                disabled={submitting || !acceptedTerms}
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 py-3 px-4 text-base font-medium text-white bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
               >
                 {submitting ? (
                   <>
@@ -974,6 +1169,11 @@ export function CheckoutModal({
                   'Confirm Booking & Continue'
                 )}
               </button>
+              {!acceptedTerms && (
+                <p className="text-[12px] text-amber-800 text-center font-medium">
+                  Tick the Terms &amp; Conditions box above to enable booking.
+                </p>
+              )}
               <p className="text-[13px] text-slate-600 text-center">Free cancellation 24+ hrs before.</p>
             </form>
           )}

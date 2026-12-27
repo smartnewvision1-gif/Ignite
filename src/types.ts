@@ -224,6 +224,7 @@ export interface SchedulingConfig {
   latestFinishTime: string;
   advanceNoticeDays: number;
   autoReleaseShortNoticeEmptySlots: boolean;
+  showPreferredTimeSlot?: boolean;
   blockedDates: string[];
   slotOverrides: SlotOverrideRecord[];
   updatedAt: string;

@@ -39,6 +39,7 @@ import {
   DVSA_SKILL_LEVELS,
 } from '../data/dvsaSkillsData';
 import { isCoventryPostcode, isValidEmail, sanitizeEmail, sanitizeInput } from '../lib/sanitize';
+import { addUkCalendarDays, extractResponseError, getUkTodayDate, readJsonSafe } from '../lib/safeJson';
 import { BankTransferDetailsBox } from './BankTransferDetailsBox';
 import { PricingTabsSection } from './PricingTabsSection';
 
@@ -67,6 +68,7 @@ interface AvailabilityMeta {
   advanceNoticeDays?: number;
   autoReleaseShortNoticeEmptySlots?: boolean;
   hasShortNoticeRelease?: boolean;
+  openShortNoticeDates?: string[];
   workingHours?: {
     earliestStartTime: string;
     latestFinishTime: string;
@@ -300,13 +302,14 @@ export function CustomerBookingPortal({
       if (slotAddress.trim()) qs.set('address', slotAddress.trim());
       const res = await fetch(getApiUrl(`/api/diary/availability?${qs.toString()}`));
       if (!res.ok) return;
-      const data = (await res.json()) as {
+      const { data } = await readJsonSafe<{
         slots: AvailabilitySlot[];
         todayUk?: string;
         standardBookingStartsDate?: string;
         advanceNoticeDays?: number;
         autoReleaseShortNoticeEmptySlots?: boolean;
         hasShortNoticeRelease?: boolean;
+        openShortNoticeDates?: string[];
         workingHours?: {
           earliestStartTime: string;
           latestFinishTime: string;
@@ -314,7 +317,8 @@ export function CustomerBookingPortal({
         };
         dateBlocked?: boolean;
         dateBlockedReason?: string | null;
-      };
+      }>(res);
+      if (!data) return;
       setAvailableSlots(data.slots || []);
       setAvailMeta({
         todayUk: data.todayUk,
@@ -322,6 +326,9 @@ export function CustomerBookingPortal({
         advanceNoticeDays: data.advanceNoticeDays,
         autoReleaseShortNoticeEmptySlots: data.autoReleaseShortNoticeEmptySlots,
         hasShortNoticeRelease: data.hasShortNoticeRelease,
+        openShortNoticeDates: Array.isArray(data.openShortNoticeDates)
+          ? data.openShortNoticeDates.filter((d): d is string => typeof d === 'string').sort()
+          : [],
         workingHours: data.workingHours,
         dateBlocked: data.dateBlocked,
         dateBlockedReason: data.dateBlockedReason,
@@ -336,7 +343,7 @@ export function CustomerBookingPortal({
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return;
-    const data = (await res.json()) as {
+    const { data } = await readJsonSafe<{
       user: AuthUser;
       bookings: ServerBooking[];
       learnerProfiles: Student[];
@@ -346,7 +353,8 @@ export function CustomerBookingPortal({
       refundRequests: RefundRequestRecord[];
       receiptDispatches?: ReceiptDispatchRecord[];
       summary?: PortalSummary;
-    };
+    }>(res);
+    if (!data) return;
     setAuthUser(data.user);
     setBookings(data.bookings || []);
     setLearnerProfiles(data.learnerProfiles || []);
@@ -383,12 +391,22 @@ export function CustomerBookingPortal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Authentication failed.');
+      const { data, text } = await readJsonSafe<{
+        error?: string;
+        mfaChallengeRequired?: boolean;
+        token?: string;
+        user?: AuthUser;
+      }>(res);
+      if (!res.ok || !data) {
+        throw new Error(extractResponseError(res, data, text, 'Authentication failed.'));
+      }
 
-      if (data.mfaChallengeRequired) {
+      if (data.mfaChallengeRequired && data.token) {
         setMfaChallengeToken(data.token);
         return;
+      }
+      if (!data.token || !data.user) {
+        throw new Error('Authentication response was incomplete. Please try again.');
       }
       setAuthToken(data.token);
       setAuthUser(data.user);
@@ -413,9 +431,9 @@ export function CustomerBookingPortal({
       },
       body: JSON.stringify({ code: mfaCode }),
     });
-    const data = await res.json();
-    if (!res.ok) {
-      setAuthError(data.error || 'Invalid authenticator code.');
+    const { data, text } = await readJsonSafe<{ error?: string; user?: AuthUser }>(res);
+    if (!res.ok || !data?.user) {
+      setAuthError(extractResponseError(res, data, text, 'Invalid authenticator code.'));
       return;
     }
     setMfaChallengeToken(null);
@@ -435,8 +453,8 @@ export function CustomerBookingPortal({
       method: 'POST',
       headers: { Authorization: `Bearer ${authToken}` },
     });
-    const data = await res.json();
-    if (res.ok) {
+    const { data } = await readJsonSafe<{ secret?: string; otpauthUri?: string }>(res);
+    if (res.ok && data?.secret && data.otpauthUri) {
       setMfaSetupSecret(data.secret);
       setMfaSetupUri(data.otpauthUri);
     }
@@ -451,14 +469,14 @@ export function CustomerBookingPortal({
         method: 'POST',
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      const data = (await res.json()) as {
+      const { data, text } = await readJsonSafe<{
         dispatched?: boolean;
         dispatch?: ReceiptDispatchRecord;
         receiptHtml?: string;
         error?: string;
-      };
-      if (!res.ok) {
-        setReceiptFeedback(data.error || 'Could not generate email receipt.');
+      }>(res);
+      if (!res.ok || !data) {
+        setReceiptFeedback(extractResponseError(res, data, text, 'Could not generate email receipt.'));
         return;
       }
       if (data.dispatch && data.receiptHtml) {
@@ -506,9 +524,9 @@ export function CustomerBookingPortal({
         reason: refundReason,
       }),
     });
-    const data = await res.json();
+    const { data, text } = await readJsonSafe<{ error?: string }>(res);
     if (!res.ok) {
-      setRefundFeedback(data.error || 'Could not submit request.');
+      setRefundFeedback(extractResponseError(res, data, text, 'Could not submit request.'));
       return;
     }
     setRefundReason('');
@@ -821,9 +839,12 @@ export function CustomerBookingPortal({
                     type="date"
                     aria-label="Lesson date"
                     min={
-                      !availMeta?.autoReleaseShortNoticeEmptySlots && !availMeta?.hasShortNoticeRelease
-                        ? availMeta?.standardBookingStartsDate || getDefaultUkDatePlusDays(availMeta?.advanceNoticeDays ?? 7)
-                        : undefined
+                      availMeta?.autoReleaseShortNoticeEmptySlots
+                        ? availMeta.todayUk || getUkTodayDate()
+                        : availMeta?.openShortNoticeDates?.length
+                          ? availMeta.openShortNoticeDates[0]
+                          : availMeta?.standardBookingStartsDate ||
+                            addUkCalendarDays(availMeta?.todayUk || getUkTodayDate(), availMeta?.advanceNoticeDays ?? 7)
                     }
                     value={slotDate}
                     onChange={(e) => setSlotDate(e.target.value)}
@@ -1285,9 +1306,12 @@ export function CustomerBookingPortal({
                         type="date"
                         aria-label="Lesson date"
                         min={
-                          !availMeta?.autoReleaseShortNoticeEmptySlots && !availMeta?.hasShortNoticeRelease
-                            ? availMeta?.standardBookingStartsDate || getDefaultUkDatePlusDays(availMeta?.advanceNoticeDays ?? 7)
-                            : undefined
+                          availMeta?.autoReleaseShortNoticeEmptySlots
+                            ? availMeta.todayUk || getUkTodayDate()
+                            : availMeta?.openShortNoticeDates?.length
+                              ? availMeta.openShortNoticeDates[0]
+                              : availMeta?.standardBookingStartsDate ||
+                                addUkCalendarDays(availMeta?.todayUk || getUkTodayDate(), availMeta?.advanceNoticeDays ?? 7)
                         }
                         value={slotDate}
                         onChange={(e) => setSlotDate(e.target.value)}
@@ -1961,6 +1985,24 @@ export function CustomerBookingPortal({
             setSlotError('Pick-up covers Coventry postcodes only (CV1–CV6, e.g. CV1 2GT).');
             return;
           }
+          const todayUk = availMeta?.todayUk || getUkTodayDate();
+          const standardStart =
+            availMeta?.standardBookingStartsDate ||
+            addUkCalendarDays(todayUk, availMeta?.advanceNoticeDays ?? 7);
+          if (pendingSlot.date < todayUk) {
+            setSlotError('That date is in the past. Please choose a future date.');
+            return;
+          }
+          if (
+            pendingSlot.date < standardStart &&
+            !availMeta?.autoReleaseShortNoticeEmptySlots &&
+            !(availMeta?.openShortNoticeDates || []).includes(pendingSlot.date)
+          ) {
+            setSlotError(
+              `Online bookings start from ${standardStart} (${availMeta?.advanceNoticeDays ?? 7} full days from today), unless the instructor has opened a slot on ${pendingSlot.date}.`
+            );
+            return;
+          }
           if (!slotAcceptedTerms) {
             setSlotError('Please accept the Terms & Conditions and Privacy Policy to confirm.');
             return;
@@ -1985,14 +2027,16 @@ export function CustomerBookingPortal({
                 paymentMethod: 'bank_or_direct',
               }),
             });
-            const data = (await res.json()) as {
+            const { data, text } = await readJsonSafe<{
               error?: string;
               bookingId?: string;
               totalAmount?: number;
               status?: string;
-            };
-            if (!res.ok || !data.bookingId) {
-              throw new Error(data.error || 'Could not confirm your booking. Please try again.');
+            }>(res);
+            if (!res.ok || !data?.bookingId) {
+              throw new Error(
+                extractResponseError(res, data, text, 'Could not confirm your booking. Please try again.')
+              );
             }
             setSlotReceipt({
               bookingId: data.bookingId,
@@ -2235,8 +2279,15 @@ export function CustomerBookingPortal({
                     <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer leading-relaxed">
                       <input
                         type="checkbox"
+                        required
                         checked={slotAcceptedTerms}
-                        onChange={(e) => setSlotAcceptedTerms(e.target.checked)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setSlotAcceptedTerms(checked);
+                          if (checked && slotError && slotError.toLowerCase().includes('terms')) {
+                            setSlotError(null);
+                          }
+                        }}
                         className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1B43B8] shrink-0"
                       />
                       <span>
@@ -2269,13 +2320,18 @@ export function CustomerBookingPortal({
                     <div className="flex flex-col gap-2 pt-1">
                       <button
                         type="submit"
-                        disabled={slotSubmitting}
-                        className="w-full min-h-[46px] px-4 py-3 text-sm sm:text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-60 rounded-lg transition-colors"
+                        disabled={slotSubmitting || !slotAcceptedTerms}
+                        className="w-full min-h-[46px] px-4 py-3 text-sm sm:text-base font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
                       >
                         {slotSubmitting
                           ? 'Saving booking…'
                           : 'Confirm Booking Request'}
                       </button>
+                      {!slotAcceptedTerms && (
+                        <p className="text-[12px] text-amber-800 text-center font-medium">
+                          Tick the Terms &amp; Conditions box above to enable booking.
+                        </p>
+                      )}
                       <p className="text-[12px] text-slate-600 text-center">
                         Free cancellation 24+ hrs before. We&apos;ll send bank transfer details securely on WhatsApp or email once your slot is confirmed.
                       </p>

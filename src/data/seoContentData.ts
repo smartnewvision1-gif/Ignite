@@ -141,7 +141,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
           'Manual Driving Lessons: 1 hour £36 (£36/hr) | 2 hours £68 (£34/hr) | 5 hours £170 (£34/hr) | 10 hours £330 (£33/hr) | 20 hours £640 (£32/hr).',
           'Payment for Manual Lessons: Full payment upfront via Manual Bank Transfer (or card option). No instalments or partial deposits.',
           'Intensive Driving Courses (Manual · 1-to-1): 10 hours £500 | 20 hours £900 | 30 hours £1,300 | 40 hours £1,700. Practical test fee is not included.',
-          'Test day car hire (strictly existing Ignite learners only): 2 hours £65.00 | 2.5 hours £82.00.',
+          'Test day car hire (strictly existing Ignite learners only): 2 hours £68.00 | 2.5 hours £85.00.',
         ],
       },
       {

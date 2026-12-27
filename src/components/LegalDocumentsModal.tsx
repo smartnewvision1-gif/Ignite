@@ -262,8 +262,8 @@ export function LegalDocumentsModal({
                   <li>
                     All test day car hires <strong>start in Coventry (pick-up from Coventry postcodes CV1–CV6
                     only — strictly no pick-up from Warwick or Nuneaton)</strong>. Standard test day car hire
-                    requires a <strong>2-hour minimum booking at £65.00</strong> when leaving close to the
-                    practical test centre, or <strong>2.5 hours at £82.00</strong> for extended pre-test warm-up
+                    requires a <strong>2-hour minimum booking at £68.00</strong> when leaving close to the
+                    practical test centre, or <strong>2.5 hours at £85.00</strong> for extended pre-test warm-up
                     and extra buffer time. Starting from Coventry, we can take current Ignite learners to
                     Warwick (Wedgnock House) or Nuneaton for their practical driving test only; extra travel
                     time beyond the standard slot must be booked and paid in advance.

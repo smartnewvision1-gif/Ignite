@@ -54,8 +54,8 @@ const PACKAGE_PRICES: Record<string, { label: string; hours: number; basePricePe
   offer_taster: { label: 'Taster Session (1.5 Hours)', hours: 1.5, basePricePence: 4500, promoEligible: false },
   offer_beginner: { label: 'Beginner Package (3.5 Hours)', hours: 3.5, basePricePence: 9000, promoEligible: false },
   offer_bank_holiday: { label: 'Bank Holiday Deal (10 Hours)', hours: 10, basePricePence: 30000, promoEligible: false },
-  test_hire_2: { label: 'Test Day Car Hire (2 Hours)', hours: 2, basePricePence: 6500, promoEligible: false },
-  test_hire_2_5: { label: 'Test Day Car Hire (2.5 Hours)', hours: 2.5, basePricePence: 8200, promoEligible: false },
+  test_hire_2: { label: 'Test Day Car Hire (2 Hours)', hours: 2, basePricePence: 6800, promoEligible: false },
+  test_hire_2_5: { label: 'Test Day Car Hire (2.5 Hours)', hours: 2.5, basePricePence: 8500, promoEligible: false },
 };
 
 const DEFAULT_SCHEDULING = {
@@ -63,6 +63,7 @@ const DEFAULT_SCHEDULING = {
   latestFinishTime: '19:00',
   advanceNoticeDays: 7,
   autoReleaseShortNoticeEmptySlots: false,
+  showPreferredTimeSlot: false,
   blockedDates: [] as string[],
   slotOverrides: [] as Array<{
     id: string;
@@ -432,7 +433,14 @@ function buildSchedulingResponse(raw: unknown) {
   const todayUk = getTodayUkDate();
   const standardBookingStartsDate = addCalendarDays(todayUk, Number(cfg.advanceNoticeDays) || 7);
   const overrides = Array.isArray(cfg.slotOverrides) ? cfg.slotOverrides : [];
-  const hasShortNoticeRelease = overrides.some((o) => o.mode === 'open' && o.date >= todayUk && o.date < standardBookingStartsDate);
+  const openShortNoticeDates = Array.from(
+    new Set(
+      overrides
+        .filter((o) => o && o.mode === 'open' && o.date >= todayUk && o.date < standardBookingStartsDate)
+        .map((o) => o.date)
+    )
+  ).sort();
+  const hasShortNoticeRelease = openShortNoticeDates.length > 0;
   return {
     todayUk,
     standardBookingStartsDate,
@@ -440,7 +448,9 @@ function buildSchedulingResponse(raw: unknown) {
     latestFinishTime: cfg.latestFinishTime || '19:00',
     advanceNoticeDays: Number(cfg.advanceNoticeDays) || 7,
     autoReleaseShortNoticeEmptySlots: Boolean(cfg.autoReleaseShortNoticeEmptySlots),
+    showPreferredTimeSlot: cfg.showPreferredTimeSlot === true,
     hasShortNoticeRelease,
+    openShortNoticeDates,
     blockedDates: Array.isArray(cfg.blockedDates) ? cfg.blockedDates : [],
     slotOverrides: overrides,
     updatedAt: cfg.updatedAt || new Date().toISOString(),
@@ -896,12 +906,27 @@ Deno.serve(async (req: Request) => {
       const hasConcreteDateTime = hasConcreteDate && /^\d{2}:\d{2}$/.test(lessonTime);
       const firstSessionHours = pkg.hours <= 2.5 ? pkg.hours : 2;
       if (hasConcreteDate) {
+        if (lessonDate < cfgResp.todayUk) {
+          return json(req, { error: 'That date is in the past. Please choose a future date.' }, 400);
+        }
         if (cfgResp.blockedDates.includes(lessonDate)) {
           return json(req, { error: 'This date is blocked for online bookings. Please choose another date.' }, 409);
         }
-        const openRelease = cfgResp.slotOverrides.some((o) => o.mode === 'open' && o.date === lessonDate);
+        const openRelease = cfgResp.slotOverrides.some((o) => {
+          if (o.mode !== 'open' || o.date !== lessonDate) return false;
+          if (o.instructorId && o.instructorId !== instructorId) return false;
+          if (hasConcreteDateTime && o.time && o.time !== lessonTime) return false;
+          return true;
+        });
         if (lessonDate < cfgResp.standardBookingStartsDate && !cfgResp.autoReleaseShortNoticeEmptySlots && !openRelease) {
-          return json(req, { error: `Online bookings start from ${cfgResp.standardBookingStartsDate} (7 full days ahead).` }, 409);
+          return json(
+            req,
+            {
+              error: `Online bookings start from ${cfgResp.standardBookingStartsDate} (${cfgResp.advanceNoticeDays} full days ahead), unless the instructor has opened a slot on ${lessonDate}.`,
+              standardBookingStartsDate: cfgResp.standardBookingStartsDate,
+            },
+            409
+          );
         }
       }
       if (hasConcreteDateTime) {
@@ -994,7 +1019,7 @@ Deno.serve(async (req: Request) => {
         `Academy phone: ${academyPhone}`,
       ].join('\n');
 
-      await adminDb.from('portal_bookings').insert({
+      const { error: insertBookingErr } = await adminDb.from('portal_bookings').insert({
         id: bookingId,
         name,
         phone,
@@ -1022,6 +1047,10 @@ Deno.serve(async (req: Request) => {
         stripe_session: `direct_${toHex(crypto.getRandomValues(new Uint8Array(6)))}`,
         created_at: createdAt,
       });
+      if (insertBookingErr) {
+        console.error('[ignite-api] portal_bookings insert failed:', insertBookingErr.message);
+        return json(req, { error: 'Could not save booking. Please try again.' }, 500);
+      }
 
       // Mirror provisional booking into workspace students/lessons/finances
       const [studentsRaw, lessonsRaw, financesRaw] = await Promise.all([
@@ -1254,10 +1283,14 @@ Deno.serve(async (req: Request) => {
           typeof body?.autoReleaseShortNoticeEmptySlots === 'boolean'
             ? body.autoReleaseShortNoticeEmptySlots
             : current.autoReleaseShortNoticeEmptySlots,
+        showPreferredTimeSlot:
+          typeof body?.showPreferredTimeSlot === 'boolean'
+            ? body.showPreferredTimeSlot
+            : current.showPreferredTimeSlot,
         updatedAt: new Date().toISOString(),
       };
       await setCollection('scheduling_config', next);
-      await appendAudit('scheduling.config_updated', 'owner', `${next.earliestStartTime}-${next.latestFinishTime}`);
+      await appendAudit('scheduling.config_updated', 'owner', `${next.earliestStartTime}-${next.latestFinishTime} · showTimeSlot=${next.showPreferredTimeSlot}`);
       return json(req, {
         todayUk: getTodayUkDate(),
         standardBookingStartsDate: addCalendarDays(getTodayUkDate(), Number(next.advanceNoticeDays) || 7),
@@ -1373,10 +1406,14 @@ Deno.serve(async (req: Request) => {
         ? (instructorsRaw as Array<Record<string, unknown>>)
         : [{ id: 'inst-1', name: 'Mohammed Farukh Khan', transmission: 'Manual' }];
 
+      const isPast = date < cfgResp.todayUk;
       const isBlocked = cfgResp.blockedDates.includes(date);
       const isTooSoon = date < cfgResp.standardBookingStartsDate;
+      const dateOpenOverrides = cfgResp.slotOverrides.filter((o) => o.date === date && o.mode === 'open');
+      const dateClosedOverrides = cfgResp.slotOverrides.filter((o) => o.date === date && o.mode === 'blocked');
+      const hasDateWideOpen = dateOpenOverrides.some((o) => !o.time);
       const openOverrideTimes = new Set(
-        cfgResp.slotOverrides.filter((o) => o.date === date && o.mode === 'open').map((o) => o.time)
+        dateOpenOverrides.map((o) => o.time).filter((t): t is string => Boolean(t))
       );
 
       const startMin = parseMinutes(cfgResp.earliestStartTime);
@@ -1385,15 +1422,25 @@ Deno.serve(async (req: Request) => {
       const latestStart = endMin - durMin;
       const slots: Array<Record<string, unknown>> = [];
 
-      if (!isBlocked) {
+      if (!isPast && !isBlocked) {
         for (let t = startMin; t <= latestStart; t += 30) {
           const hhmm = formatMinutes(t);
-          if (isTooSoon && !openOverrideTimes.has(hhmm)) continue;
+          if (isTooSoon && !cfgResp.autoReleaseShortNoticeEmptySlots && !hasDateWideOpen && !openOverrideTimes.has(hhmm)) continue;
           const matchingInst = instructors.find((inst) => {
+            const instId = String(inst.id || 'inst-1');
+            if (dateClosedOverrides.some((o) => (!o.instructorId || o.instructorId === instId) && (!o.time || o.time === hhmm))) {
+              return false;
+            }
+            if (isTooSoon && !cfgResp.autoReleaseShortNoticeEmptySlots) {
+              const allowedForInst = dateOpenOverrides.some(
+                (o) => (!o.instructorId || o.instructorId === instId) && (!o.time || o.time === hhmm)
+              );
+              if (!allowedForInst) return false;
+            }
             const txOk = !transmission || transmission === 'All' || String(inst.transmission || 'Manual').toLowerCase().includes(transmission.toLowerCase()) || String(inst.transmission || '').toLowerCase() === 'both';
             if (!txOk) return false;
             const instLessons = allLessons.filter(
-              (l) => l.date === date && String(l.instructorId || 'inst-1') === String(inst.id || 'inst-1') && l.status !== 'Cancelled'
+              (l) => l.date === date && String(l.instructorId || 'inst-1') === instId && l.status !== 'Cancelled'
             );
             return !instLessons.some((l) => {
               const ls = parseMinutes(String(l.time));
@@ -1419,6 +1466,14 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      const dateBlockedReason = isPast
+        ? 'That date is in the past. Please choose a future date.'
+        : isBlocked
+          ? 'This date is blocked for online bookings.'
+          : isTooSoon && !cfgResp.autoReleaseShortNoticeEmptySlots && !hasDateWideOpen && openOverrideTimes.size === 0
+            ? `No open slots on ${date}. Online bookings start from ${cfgResp.standardBookingStartsDate} (${cfgResp.advanceNoticeDays} full days ahead), unless released by the instructor.`
+            : null;
+
       return json(req, {
         date,
         slots,
@@ -1426,14 +1481,16 @@ Deno.serve(async (req: Request) => {
         standardBookingStartsDate: cfgResp.standardBookingStartsDate,
         advanceNoticeDays: cfgResp.advanceNoticeDays,
         autoReleaseShortNoticeEmptySlots: cfgResp.autoReleaseShortNoticeEmptySlots,
-        hasShortNoticeRelease: openOverrideTimes.size > 0,
+        showPreferredTimeSlot: cfgResp.showPreferredTimeSlot,
+        hasShortNoticeRelease: cfgResp.hasShortNoticeRelease,
+        openShortNoticeDates: cfgResp.openShortNoticeDates,
         workingHours: {
           earliestStartTime: cfgResp.earliestStartTime,
           latestFinishTime: cfgResp.latestFinishTime,
           latestStartTime: formatMinutes(latestStart),
         },
-        dateBlocked: isBlocked,
-        dateBlockedReason: isBlocked ? 'This date is blocked for online bookings.' : null,
+        dateBlocked: isPast || isBlocked || Boolean(dateBlockedReason && slots.length === 0),
+        dateBlockedReason,
       });
     }
 

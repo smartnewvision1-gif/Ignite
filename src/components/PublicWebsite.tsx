@@ -407,7 +407,7 @@ export function PublicWebsite({
                     { label: 'Courses & Lesson Prices', href: '#pricing', show: true },
                     { label: '3-Day Payment Policy', href: '#payment-policy', show: true },
                     { label: 'Intensive Crash Courses', href: '#intensive', show: intensiveOn },
-                    { label: 'Test Day Car Hire (£65 / £82)', href: '#test-day-hire', show: settings.showTestDayHire !== false },
+                    { label: 'Test Day Car Hire (£68 / £85)', href: '#test-day-hire', show: settings.showTestDayHire !== false },
                     { label: 'Learners Hub & Portal Link', href: '#learners-hub', show: true },
                     { label: 'Roundabout Aerial Guide', href: '#roundabouts', show: settings.showRoundaboutsGuide !== false },
                     { label: 'How Practical Test Works (~40 Mins)', href: '#practical-test-guide', show: settings.showPracticalTestGuide !== false },
@@ -1242,7 +1242,9 @@ export function PublicWebsite({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
-              {TEST_DAY_HIRE_PACKAGES.map((pkg) => (
+              {TEST_DAY_HIRE_PACKAGES.map((pkg) => {
+                const effectivePrice = getPackagePrice(pkg, settings);
+                return (
                 <div
                   key={pkg.id}
                   className={`gold-rule-top rounded-2xl bg-white overflow-hidden flex flex-col justify-between luxury-card-hover leading-[1.5] ${
@@ -1267,7 +1269,7 @@ export function PublicWebsite({
                         <p className="text-sm text-slate-200 mt-0.5">{pkg.subtitle}</p>
                       </div>
                       <span className="text-4xl font-extrabold font-mono tabular-nums gold-text-gradient shrink-0">
-                        {formatGbp(pkg.basePrice)}
+                        {formatGbp(effectivePrice)}
                       </span>
                     </div>
                     <div className="p-7">
@@ -1299,7 +1301,7 @@ export function PublicWebsite({
                         pkg.featured ? 'book-lesson-pop text-white' : 'book-btn-flash-amber font-extrabold'
                       }`}
                     >
-                      Book &amp; Pay {pkg.hours} hrs ({formatGbp(pkg.basePrice)})
+                      Book &amp; Pay {pkg.hours} hrs ({formatGbp(effectivePrice)})
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </button>
                     <p className="text-[13px] text-slate-600 text-center">
@@ -1307,13 +1309,14 @@ export function PublicWebsite({
                     </p>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="mt-7 luxury-light-card border-[#F2C144]/45 rounded-xl p-5 flex items-start gap-3.5 leading-[1.5]">
               <ShieldAlert className="w-5 h-5 text-[#AD7508] shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-sm text-slate-700">
-                <strong className="text-[#061133]">Important conditions:</strong> Strictly available to existing Ignite Driving Academy learners taking regular lessons — no external test hires. Prices cover the 2-hour minimum (£65) or 2.5-hour slot (£82) leaving close to the test centre (DVSA test fee not included). Please confirm instructor availability and test readiness before booking. Your instructor reserves the right to withhold the car on safety grounds. Late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund — call or msg on {settings.phoneNumber} direct or on WhatsApp.{' '}
+                <strong className="text-[#061133]">Important conditions:</strong> Strictly available to existing Ignite Driving Academy learners taking regular lessons — no external test hires. Prices cover the 2-hour minimum (£68) or 2.5-hour slot (£85) leaving close to the test centre (DVSA test fee not included). Please confirm instructor availability and test readiness before booking. Your instructor reserves the right to withhold the car on safety grounds. Late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund — call or msg on {settings.phoneNumber} direct or on WhatsApp.{' '}
                 <span className="font-semibold text-[#061133]">
                   All prices are all-inclusive — £0 card surcharge for personal cards. Bank transfer preferred.
                 </span>{' '}
@@ -1746,7 +1749,7 @@ export function PublicWebsite({
               )}
               {settings.showTestDayHire !== false && (
                 <a href="#test-day-hire" className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
-                  Test Day Car Hire (£65 / £82)
+                  Test Day Car Hire (£68 / £85)
                 </a>
               )}
               {settings.showRoundaboutsGuide !== false && (

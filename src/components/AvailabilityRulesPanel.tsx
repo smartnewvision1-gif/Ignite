@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { Instructor, SlotOverrideRecord } from '../types';
 import { getApiUrl } from '../lib/portalConfig';
+import { extractResponseError, readJsonSafe } from '../lib/safeJson';
 
 interface SchedulingConfigResponse {
   todayUk: string;
@@ -19,6 +20,7 @@ interface SchedulingConfigResponse {
   latestFinishTime: string;
   advanceNoticeDays: number;
   autoReleaseShortNoticeEmptySlots: boolean;
+  showPreferredTimeSlot?: boolean;
   blockedDates: string[];
   slotOverrides: SlotOverrideRecord[];
 }
@@ -54,6 +56,7 @@ export function AvailabilityRulesPanel({
   const [latestFinishTime, setLatestFinishTime] = useState('19:00');
   const [advanceNoticeDays, setAdvanceNoticeDays] = useState(7);
   const [autoReleaseShortNotice, setAutoReleaseShortNotice] = useState(false);
+  const [showPreferredTimeSlot, setShowPreferredTimeSlot] = useState(false);
 
   const [newBlockedDate, setNewBlockedDate] = useState('');
   const [overrideInstructorId, setOverrideInstructorId] = useState(instructors[0]?.id || 'inst-1');
@@ -69,12 +72,14 @@ export function AvailabilityRulesPanel({
     try {
       const res = await fetch(getApiUrl('/api/scheduling/config'));
       if (!res.ok) return;
-      const data = (await res.json()) as SchedulingConfigResponse;
+      const { data } = await readJsonSafe<SchedulingConfigResponse>(res);
+      if (!data) return;
       setConfig(data);
       setEarliestStartTime(data.earliestStartTime);
       setLatestFinishTime(data.latestFinishTime);
       setAdvanceNoticeDays(data.advanceNoticeDays);
       setAutoReleaseShortNotice(data.autoReleaseShortNoticeEmptySlots);
+      setShowPreferredTimeSlot(data.showPreferredTimeSlot === true);
       if (!newBlockedDate && data.todayUk) {
         setNewBlockedDate(data.todayUk);
       }
@@ -107,6 +112,7 @@ export function AvailabilityRulesPanel({
           latestFinishTime,
           advanceNoticeDays,
           autoReleaseShortNoticeEmptySlots: autoReleaseShortNotice,
+          showPreferredTimeSlot,
         }),
       });
       if (res.status === 401) {
@@ -114,14 +120,17 @@ export function AvailabilityRulesPanel({
         setFeedback({ type: 'err', text: 'Your staff session expired. Please unlock the portal again.' });
         return;
       }
-      const data = await res.json().catch(() => ({}));
+      const { data, text } = await readJsonSafe<{ standardBookingStartsDate?: string; error?: string }>(res);
       if (!res.ok) {
-        setFeedback({ type: 'err', text: data.error || 'Could not update working hours and rules.' });
+        setFeedback({
+          type: 'err',
+          text: extractResponseError(res, data, text, 'Could not update working hours and rules.'),
+        });
         return;
       }
       setFeedback({
         type: 'ok',
-        text: `Saved! Hours ${earliestStartTime}–${latestFinishTime}, rolling ${advanceNoticeDays}-day notice (standard bookings from ${data.standardBookingStartsDate}).`,
+        text: `Saved! Hours ${earliestStartTime}–${latestFinishTime}, rolling ${advanceNoticeDays}-day notice (standard bookings from ${data?.standardBookingStartsDate || ''}). Preferred time slot in checkout: ${showPreferredTimeSlot ? 'ON' : 'OFF'}.`,
       });
       await loadConfig();
       onConfigChanged?.();
@@ -150,9 +159,12 @@ export function AvailabilityRulesPanel({
         setFeedback({ type: 'err', text: 'Your staff session expired. Please unlock the portal again.' });
         return;
       }
-      const data = await res.json().catch(() => ({}));
+      const { data, text } = await readJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        setFeedback({ type: 'err', text: data.error || 'Could not block date.' });
+        setFeedback({
+          type: 'err',
+          text: extractResponseError(res, data, text, 'Could not block date.'),
+        });
         return;
       }
       setFeedback({ type: 'ok', text: `Blocked ${newBlockedDate} for all online bookings.` });
@@ -208,9 +220,12 @@ export function AvailabilityRulesPanel({
         setFeedback({ type: 'err', text: 'Your staff session expired. Please unlock the portal again.' });
         return;
       }
-      const data = await res.json().catch(() => ({}));
+      const { data, text } = await readJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        setFeedback({ type: 'err', text: data.error || 'Could not save slot override.' });
+        setFeedback({
+          type: 'err',
+          text: extractResponseError(res, data, text, 'Could not save slot override.'),
+        });
         return;
       }
       setOverrideNote('');
@@ -322,27 +337,43 @@ export function AvailabilityRulesPanel({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#F7F8FB] border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700">
+          <div className="flex flex-col gap-3 rounded-lg bg-[#F7F8FB] border border-slate-200 px-3.5 py-3 text-xs text-slate-700">
             <label className="flex items-start gap-2.5 cursor-pointer">
               <input
                 type="checkbox"
-                checked={autoReleaseShortNotice}
-                onChange={(e) => setAutoReleaseShortNotice(e.target.checked)}
+                checked={showPreferredTimeSlot}
+                onChange={(e) => setShowPreferredTimeSlot(e.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-slate-300"
               />
               <span>
-                <strong className="text-slate-900">Allow genuinely empty slots within {advanceNoticeDays} days:</strong>{' '}
-                When ON, unused travel-safe gaps inside the {advanceNoticeDays}-day window appear automatically as short-notice slots. When OFF, only manually released slots below can be booked within {advanceNoticeDays} days.
+                <strong className="text-slate-900">
+                  Show &ldquo;Preferred start time&rdquo; dropdown in checkout ({showPreferredTimeSlot ? 'ON' : 'OFF'}):
+                </strong>{' '}
+                Keep OFF so learners cannot pick times when your diary is already booked — they submit their preferred date and you confirm the exact time after checking your diary (or they use the live booking portal).
               </span>
             </label>
-            <button
-              type="submit"
-              disabled={savingRules || !staffToken || loading}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-60 rounded-lg whitespace-nowrap"
-            >
-              {savingRules && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-              Save Working Hours &amp; Rules
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/80">
+              <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-[240px]">
+                <input
+                  type="checkbox"
+                  checked={autoReleaseShortNotice}
+                  onChange={(e) => setAutoReleaseShortNotice(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                />
+                <span>
+                  <strong className="text-slate-900">Allow genuinely empty slots within {advanceNoticeDays} days:</strong>{' '}
+                  When ON, unused travel-safe gaps inside the {advanceNoticeDays}-day window appear automatically as short-notice slots. When OFF, only manually released slots below can be booked within {advanceNoticeDays} days.
+                </span>
+              </label>
+              <button
+                type="submit"
+                disabled={savingRules || !staffToken || loading}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-60 rounded-lg whitespace-nowrap"
+              >
+                {savingRules && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                Save Working Hours &amp; Rules
+              </button>
+            </div>
           </div>
 
           <p className="text-xs text-slate-600 font-mono">

@@ -265,7 +265,7 @@ export const TEST_DAY_HIRE_PACKAGES: LessonPackage[] = [
     subtitle: 'Minimum hire leaving close to the test centre',
     audience: 'Exclusively for existing Ignite Driving Academy learners taking regular lessons',
     hours: 2,
-    basePrice: 65,
+    basePrice: 68,
     highlights: [
       '1-hour pre-test warm-up + practical test slot drive',
       'Fully insured dual-control tuition vehicle for DL25 test',
@@ -279,7 +279,7 @@ export const TEST_DAY_HIRE_PACKAGES: LessonPackage[] = [
     subtitle: 'Recommended extra buffer & warm-up time',
     audience: 'Recommended when driving from south/west Coventry to Coventry test centre (Bayton Road), Warwick, or Nuneaton',
     hours: 2.5,
-    basePrice: 82,
+    basePrice: 85,
     featured: true,
     highlights: [
       '90-minute calm warm-up + manoeuvres + test hour',

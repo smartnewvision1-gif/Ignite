@@ -213,13 +213,13 @@ const PACKAGE_PRICES: Record<
   test_hire_2: {
     label: 'Test Day Car Hire (2 Hours — Ignite Learners Only)',
     hours: 2,
-    basePrice: 65,
+    basePrice: 68,
     promoEligible: false,
   },
   test_hire_2_5: {
     label: 'Test Day Car Hire (2.5 Hours — Ignite Learners Only)',
     hours: 2.5,
-    basePrice: 82,
+    basePrice: 85,
     promoEligible: false,
   },
 };

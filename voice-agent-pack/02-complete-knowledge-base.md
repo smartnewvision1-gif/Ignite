@@ -86,8 +86,8 @@ Upload this file directly to your AI Voice Agent's **Knowledge Base / Documents*
 
 ### Practical Test Day Car Hire (Existing Ignite Learners Only)
 *Strictly for current Ignite Driving Academy pupils taking regular lessons whose instructor confirms test-ready safety. DVSA test fee is NOT included.*
-- **2-Hour Test Day Hire:** £65.00 — 1-hour pre-test warm-up + practical test slot drive. Minimum hire leaving close to the test centre.
-- **2.5-Hour Test Day Hire (Recommended):** £82.00 — 90-minute warm-up + manoeuvres + test hour. Recommended when driving from south/west Coventry to Bayton Road, Warwick, or Nuneaton DTC.
+- **2-Hour Test Day Hire:** £68.00 — 1-hour pre-test warm-up + practical test slot drive. Minimum hire leaving close to the test centre.
+- **2.5-Hour Test Day Hire (Recommended):** £85.00 — 90-minute warm-up + manoeuvres + test hour. Recommended when driving from south/west Coventry to Bayton Road, Warwick, or Nuneaton DTC.
 
 ---
 
@@ -251,4 +251,4 @@ Progress scale: `0` Not started · `1` Introduced · `2` Helped · `3` Prompted 
 - **Who is the lead instructor?** Mohammed Farukh Khan (DVSA ADI), formerly Lucky Driving School Coventry, 5.0 stars across 91 Google reviews.
 - **Is Ignite Driving Academy based locally?** Yes — an independent driving academy based exclusively in Coventry (CV1–CV6 pick-up).
 - **Can I pay monthly or in instalments?** No — all lessons, blocks, offers, and intensive courses are paid in full upfront. Credit card charges may apply.
-- **Can I hire the car just for my test?** Only if you are an existing Ignite Driving Academy learner whose instructor confirms test-ready safety (£65 for 2 hrs or £82 for 2.5 hrs; DVSA test fee not included).
+- **Can I hire the car just for my test?** Only if you are an existing Ignite Driving Academy learner whose instructor confirms test-ready safety (£68 for 2 hrs or £85 for 2.5 hrs; DVSA test fee not included).

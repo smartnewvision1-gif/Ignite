@@ -33,6 +33,7 @@ export interface SchedulingConfig {
   latestFinishTime: string;  // HH:MM (default 19:00)
   advanceNoticeDays: number; // default 7 rolling full days
   autoReleaseShortNoticeEmptySlots: boolean; // default false (strictly 7 full days ahead)
+  showPreferredTimeSlot?: boolean; // default false (hide static time picker in checkout)
   blockedDates: string[];    // YYYY-MM-DD dates closed for all bookings
   slotOverrides: SlotOverrideRecord[];
   updatedAt: string;
@@ -44,6 +45,7 @@ export const DEFAULT_SCHEDULING_CONFIG: SchedulingConfig = {
   latestFinishTime: DEFAULT_LATEST_FINISH,
   advanceNoticeDays: DEFAULT_ADVANCE_NOTICE_DAYS,
   autoReleaseShortNoticeEmptySlots: false,
+  showPreferredTimeSlot: false,
   blockedDates: [],
   slotOverrides: [],
   updatedAt: '2026-12-21T00:00:00.000Z',
@@ -158,6 +160,7 @@ export function normalizeSchedulingConfig(raw: Partial<SchedulingConfig> | null 
     latestFinishTime: latest,
     advanceNoticeDays: noticeDays,
     autoReleaseShortNoticeEmptySlots: raw?.autoReleaseShortNoticeEmptySlots === true,
+    showPreferredTimeSlot: raw?.showPreferredTimeSlot === true,
     blockedDates,
     slotOverrides,
     updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : DEFAULT_SCHEDULING_CONFIG.updatedAt,

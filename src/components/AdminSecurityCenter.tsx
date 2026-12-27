@@ -932,7 +932,7 @@ export function AdminSecurityCenter({
                       },
                       {
                         label: 'Test Day Car Hire Section',
-                        hint: 'Displays Test Day Car Hire (£65 / £82) section and checkout option.',
+                        hint: 'Displays Test Day Car Hire (£68 / £85) section and checkout option.',
                         checked: settings.showTestDayHire !== false,
                         onToggle: () =>
                           onUpdateSettings({ showTestDayHire: settings.showTestDayHire === false }),

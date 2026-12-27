@@ -44,7 +44,7 @@ export function LearnersHubSection({
   }> = [
     {
       title: 'Test Day Car Hire',
-      desc: '2 hours minimum (£65) or 2.5 hours (£82) leaving close to the test centre — exclusively for current Ignite Driving Academy learners.',
+      desc: '2 hours minimum (£68) or 2.5 hours (£85) leaving close to the test centre — exclusively for current Ignite Driving Academy learners.',
       href: '#test-day-hire',
       cta: 'View Test Day Car Hire',
       iconKind: 'test_hire',

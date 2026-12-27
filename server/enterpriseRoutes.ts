@@ -116,6 +116,7 @@ const schedulingConfigPatchSchema = z.object({
   latestFinishTime: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM format for latest finish time.').optional(),
   advanceNoticeDays: z.number().int().min(0).max(30).optional(),
   autoReleaseShortNoticeEmptySlots: z.boolean().optional(),
+  showPreferredTimeSlot: z.boolean().optional(),
 });
 
 const blockedDateSchema = z.object({
@@ -783,9 +784,14 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
     const config = loadSchedulingConfig();
     const todayUk = getTodayUkDate();
     const standardBookingStartsDate = addCalendarDays(todayUk, config.advanceNoticeDays);
-    const hasShortNoticeRelease = config.slotOverrides.some(
-      (o) => o.mode === 'open' && o.date >= todayUk && o.date < standardBookingStartsDate
-    );
+    const openShortNoticeDates = Array.from(
+      new Set(
+        config.slotOverrides
+          .filter((o) => o.mode === 'open' && o.date >= todayUk && o.date < standardBookingStartsDate)
+          .map((o) => o.date)
+      )
+    ).sort();
+    const hasShortNoticeRelease = openShortNoticeDates.length > 0;
     res.json({
       todayUk,
       standardBookingStartsDate,
@@ -793,7 +799,9 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       latestFinishTime: config.latestFinishTime,
       advanceNoticeDays: config.advanceNoticeDays,
       autoReleaseShortNoticeEmptySlots: config.autoReleaseShortNoticeEmptySlots,
+      showPreferredTimeSlot: config.showPreferredTimeSlot,
       hasShortNoticeRelease,
+      openShortNoticeDates,
       blockedDates: config.blockedDates,
       slotOverrides: config.slotOverrides.map((o) => ({
         id: o.id,
@@ -832,13 +840,15 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       advanceNoticeDays: parsed.data.advanceNoticeDays ?? current.advanceNoticeDays,
       autoReleaseShortNoticeEmptySlots:
         parsed.data.autoReleaseShortNoticeEmptySlots ?? current.autoReleaseShortNoticeEmptySlots,
+      showPreferredTimeSlot:
+        parsed.data.showPreferredTimeSlot ?? current.showPreferredTimeSlot,
       updatedAt: new Date().toISOString(),
       updatedBy: sess.user.email,
     });
     helpers.appendAudit(
       'scheduling.config_updated',
       sess.user.role,
-      `hours ${updated.earliestStartTime}-${updated.latestFinishTime} · notice ${updated.advanceNoticeDays}d · autoShort=${updated.autoReleaseShortNoticeEmptySlots}`
+      `hours ${updated.earliestStartTime}-${updated.latestFinishTime} · notice ${updated.advanceNoticeDays}d · autoShort=${updated.autoReleaseShortNoticeEmptySlots} · showTimeSlot=${updated.showPreferredTimeSlot}`
     );
     const todayUk = getTodayUkDate();
     res.json({
@@ -1238,9 +1248,14 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       }
     }
 
-    const hasShortNoticeRelease = config.slotOverrides.some(
-      (o) => o.mode === 'open' && o.date >= todayUk && o.date < standardBookingStartsDate
-    );
+    const openShortNoticeDates = Array.from(
+      new Set(
+        config.slotOverrides
+          .filter((o) => o.mode === 'open' && o.date >= todayUk && o.date < standardBookingStartsDate)
+          .map((o) => o.date)
+      )
+    ).sort();
+    const hasShortNoticeRelease = openShortNoticeDates.length > 0;
     const effectiveBlockedReason =
       dateBlockedReason || (slots.length === 0 ? withinWindowReason : null);
 
@@ -1250,7 +1265,9 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       standardBookingStartsDate,
       advanceNoticeDays: config.advanceNoticeDays,
       autoReleaseShortNoticeEmptySlots: config.autoReleaseShortNoticeEmptySlots,
+      showPreferredTimeSlot: config.showPreferredTimeSlot,
       hasShortNoticeRelease,
+      openShortNoticeDates,
       workingHours: {
         earliestStartTime: config.earliestStartTime,
         latestFinishTime: config.latestFinishTime,

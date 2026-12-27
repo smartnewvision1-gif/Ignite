@@ -1,6 +1,6 @@
 {
   "stage": "production",
-  "generatedAt": "2026-12-25T22:56:00.471Z",
+  "generatedAt": "2026-12-27T17:16:08.103Z",
   "portals": [
     {
       "target": "www",
@@ -11,8 +11,8 @@
       "hasHtaccess": true,
       "hasIndexHtml": true,
       "assetBundles": 6,
-      "totalBytes": 9812573,
-      "builtAt": "2026-12-25T22:55:47.467Z"
+      "totalBytes": 9815779,
+      "builtAt": "2026-12-27T17:15:54.091Z"
     },
     {
       "target": "book",
@@ -23,8 +23,8 @@
       "hasHtaccess": true,
       "hasIndexHtml": true,
       "assetBundles": 6,
-      "totalBytes": 9789768,
-      "builtAt": "2026-12-25T22:55:50.108Z"
+      "totalBytes": 9792974,
+      "builtAt": "2026-12-27T17:15:56.917Z"
     },
     {
       "target": "staff",
@@ -35,8 +35,8 @@
       "hasHtaccess": true,
       "hasIndexHtml": true,
       "assetBundles": 6,
-      "totalBytes": 9788064,
-      "builtAt": "2026-12-25T22:55:52.649Z"
+      "totalBytes": 9791270,
+      "builtAt": "2026-12-27T17:15:59.781Z"
     },
     {
       "target": "diary",
@@ -47,8 +47,8 @@
       "hasHtaccess": true,
       "hasIndexHtml": true,
       "assetBundles": 6,
-      "totalBytes": 9788007,
-      "builtAt": "2026-12-25T22:55:55.194Z"
+      "totalBytes": 9791213,
+      "builtAt": "2026-12-27T17:16:02.544Z"
     },
     {
       "target": "operations",
@@ -59,8 +59,8 @@
       "hasHtaccess": true,
       "hasIndexHtml": true,
       "assetBundles": 6,
-      "totalBytes": 9787976,
-      "builtAt": "2026-12-25T22:55:57.803Z"
+      "totalBytes": 9791182,
+      "builtAt": "2026-12-27T17:16:05.333Z"
     },
     {
       "target": "admin",
@@ -71,8 +71,8 @@
       "hasHtaccess": true,
       "hasIndexHtml": true,
       "assetBundles": 6,
-      "totalBytes": 9788058,
-      "builtAt": "2026-12-25T22:56:00.471Z"
+      "totalBytes": 9791264,
+      "builtAt": "2026-12-27T17:16:08.103Z"
     }
   ]
 }

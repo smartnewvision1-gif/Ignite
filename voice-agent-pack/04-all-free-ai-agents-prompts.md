@@ -19,7 +19,7 @@ Prices (GBP, paid in full upfront, no instalments, credit card charges may apply
 - Blocks: 5 hrs £160 (£32/hr) | 10 hrs £310 (£31/hr, save £3/hr) | 20 hrs £600 (£30/hr, save £4/hr)
 - Hot Offers: Taster 1.5 hrs £45 (was £54) | Beginner Package 3.5 hrs £90 (was £120) | Bank Holiday Deal 10 hrs £300
 - Intensive: 10 hrs £440 | 20 hrs £840 | 30 hrs £1,260 | 40 hrs £1,600
-- Test Day Car Hire (existing Ignite learners only): 2 hrs £65 | 2.5 hrs £82 (DVSA test fee not included)
+- Test Day Car Hire (existing Ignite learners only): 2 hrs £68 | 2.5 hrs £85 (DVSA test fee not included)
 Policies: 3-day payment deadline (5d / 3d / 48h reminders); 14-day full refund on unused lessons; 24+ hrs notice = free cancel/reschedule; under 24 hrs or 15-min no-show = full lesson charge (genuine emergencies may be waived).
 ```
 

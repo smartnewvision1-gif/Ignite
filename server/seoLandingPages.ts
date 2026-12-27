@@ -547,7 +547,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
       {
         question: 'Can I hire the Ignite car just for my driving test if I learned elsewhere?',
         answer:
-          'No. Test day car hire (£65 for 2 hours / £82 for 2.5 hours) is strictly for existing Ignite Driving Academy learners taking regular lessons whose instructor has confirmed test readiness.',
+          'No. Test day car hire (£68 for 2 hours / £85 for 2.5 hours) is strictly for existing Ignite Driving Academy learners taking regular lessons whose instructor has confirmed test readiness.',
       },
       {
         question: 'How many faults are allowed on the UK practical driving test?',

@@ -84,7 +84,7 @@ Social Channels:
 - ${studentPromoNote}
 - Hot Offers: Taster Session (1.5 hrs) £45.00 (was £54) | Beginner Package (3.5 hrs: 2 hrs + 1.5 hrs + Mock Test Slot) £90.00 (was £120, save £30) | Bank Holiday Deal (10 hrs) £300.00 (limited seasonal allocation).
 - Intensive Courses: 10 hrs £440.00 | 20 hrs £840.00 | 30 hrs £1,260.00 | 40 hrs £1,600.00 (pay in full OR split into 2 equal payments: 50% deposit to reserve dates, 50% before day 1).
-- Test Day Car Hire (STRICTLY existing Ignite Driving Academy learners only; DVSA test fee NOT included): 2 hrs £65.00 | 2.5 hrs £82.00 (recommended).
+- Test Day Car Hire (STRICTLY existing Ignite Driving Academy learners only; DVSA test fee NOT included): 2 hrs £68.00 | 2.5 hrs £85.00 (recommended).
 - Payment policy: Single lessons & blocks are paid upfront. Intensive courses may be split into 2 equal payments (50% deposit / 50% before day 1). Credit card charges may apply for all payment methods.
 
 === BOOKING, REFUND, CANCELLATION & SAFETY POLICIES ===
@@ -206,7 +206,7 @@ PRICES (GBP; single lessons & blocks paid upfront; intensive courses may be spli
 - ${promoNote}
 - Offers: Taster 1.5hr £45 | Beginner Package (3.5hr + mock slot) £90 (was £120) | Bank Holiday 10hr £300
 - Intensive: 10hr £440 | 20hr £840 | 30hr £1,260 | 40hr £1,600 (pay in full or 50% deposit + 50% before day 1)
-- Test Day Car Hire (existing Ignite learners ONLY, DVSA fee excluded): 2hr £65 | 2.5hr £82
+- Test Day Car Hire (existing Ignite learners ONLY, DVSA fee excluded): 2hr £68 | 2.5hr £85
 
 POLICIES:
 - 3-day payment deadline: provisional until paid; reminders at 5 days, 3 days, 48h prior.

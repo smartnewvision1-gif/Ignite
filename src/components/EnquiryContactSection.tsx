@@ -18,6 +18,7 @@ import type { LegalDocId, SiteSettings } from '../types';
 import { isCoventryPostcode, isValidEmail, sanitizeInput } from '../lib/sanitize';
 import { SocialLinksRow } from './SocialIcons';
 import { getApiUrl } from '../lib/portalConfig';
+import { extractResponseError, readJsonSafe } from '../lib/safeJson';
 
 interface EnquiryContactSectionProps {
   settings: SiteSettings;
@@ -195,9 +196,9 @@ export function EnquiryContactSection({
           website: honeypot,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to verify enquiry right now.');
+      const { data, text } = await readJsonSafe<{ reference?: string; error?: string }>(res);
+      if (!res.ok || !data || typeof data.reference !== 'string' || !data.reference.trim()) {
+        throw new Error(extractResponseError(res, data, text, 'Unable to verify enquiry right now.'));
       }
 
       const whatsappUrl = buildWhatsAppUrl();

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Delete, KeyRound, Loader2, Lock, X } from 'lucide-react';
 import { getApiUrl } from '../lib/portalConfig';
+import { extractResponseError, readJsonSafe } from '../lib/safeJson';
 
 interface PinUnlockModalProps {
   open: boolean;
@@ -32,10 +33,20 @@ export function PinUnlockModal({ open, onClose, onUnlocked }: PinUnlockModalProp
     fetch(getApiUrl('/api/staff/status'))
       .then(async (res) => {
         const ct = res.headers.get('content-type') || '';
-        if (!ct.includes('application/json')) {
-          throw new Error('Staff authentication API is not connected to this domain yet.');
+        const { data, text } = await readJsonSafe<{
+          mode?: 'setup' | 'env' | 'claimed';
+          lockedSeconds?: number;
+          configured?: boolean;
+          error?: string;
+        }>(res);
+        if (!ct.includes('application/json') || !data) {
+          throw new Error(
+            res.ok && !ct.includes('application/json')
+              ? 'Staff authentication API is not connected to this domain yet.'
+              : extractResponseError(res, data, text, 'Unable to reach the authentication server.')
+          );
         }
-        return res.json();
+        return data;
       })
       .then((data) => {
         if (!active) return;
@@ -103,11 +114,14 @@ export function PinUnlockModal({ open, onClose, onUnlocked }: PinUnlockModalProp
           body: JSON.stringify({ pin, confirmPin }),
         });
         const ct = res.headers.get('content-type') || '';
-        if (!ct.includes('application/json')) {
-          throw new Error('Staff authentication API is not connected to this domain yet.');
+        const { data, text } = await readJsonSafe<{ error?: string; token?: string }>(res);
+        if (!res.ok || !data || !data.token) {
+          throw new Error(
+            !ct.includes('application/json') && res.ok
+              ? 'Staff authentication API is not connected to this domain yet.'
+              : extractResponseError(res, data, text, 'Could not save PIN.')
+          );
         }
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Could not save PIN.');
         setPin('');
         setConfirmPin('');
         onUnlocked(data.token, 'claimed');
@@ -132,14 +146,20 @@ export function PinUnlockModal({ open, onClose, onUnlocked }: PinUnlockModalProp
         body: JSON.stringify({ pin }),
       });
       const ct = res.headers.get('content-type') || '';
-      if (!ct.includes('application/json')) {
-        throw new Error('Staff authentication API is not connected to this domain yet.');
-      }
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.lockedSeconds) setLockedSeconds(Number(data.lockedSeconds));
+      const { data, text } = await readJsonSafe<{
+        error?: string;
+        token?: string;
+        mode?: string;
+        lockedSeconds?: number;
+      }>(res);
+      if (!res.ok || !data || !data.token) {
+        if (data?.lockedSeconds) setLockedSeconds(Number(data.lockedSeconds));
         setPin('');
-        throw new Error(data.error || 'Incorrect PIN.');
+        throw new Error(
+          !ct.includes('application/json') && res.ok
+            ? 'Staff authentication API is not connected to this domain yet.'
+            : extractResponseError(res, data, text, 'Incorrect PIN.')
+        );
       }
       setPin('');
       onUnlocked(data.token, data.mode === 'env' ? 'env' : 'claimed');

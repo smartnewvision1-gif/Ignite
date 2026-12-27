@@ -98,8 +98,8 @@ VALUES
   ('intensive20', 'intensive', '20-Hour Intensive Course', 20, 84000, false),
   ('intensive30', 'intensive', '30-Hour Intensive Course', 30, 126000, false),
   ('intensive40', 'intensive', '40-Hour Intensive Course', 40, 160000, false),
-  ('test_hire_2', 'test_hire', 'Test Day Car Hire (2 Hours)', 2, 6500, false),
-  ('test_hire_2_5', 'test_hire', 'Test Day Car Hire (2.5 Hours)', 2.5, 8200, false)
+  ('test_hire_2', 'test_hire', 'Test Day Car Hire (2 Hours)', 2, 6800, false),
+  ('test_hire_2_5', 'test_hire', 'Test Day Car Hire (2.5 Hours)', 2.5, 8500, false)
 ON CONFLICT (id) DO NOTHING;
 
 -- 4. Instructor Availability Rules & Conflict-Locked Appointments (Europe/London)
