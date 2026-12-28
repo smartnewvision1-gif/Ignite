@@ -102,68 +102,42 @@ jobs:
       - name: Build all 6 Hostinger portal bundles
         run: npm run build:portals
 
-      - name: Deploy www portal to Hostinger
+      - name: Deploy all 6 portals to Hostinger (single resilient FTPS session)
         if: env.HOSTINGER_FTP_SERVER != '' && env.HOSTINGER_FTP_USERNAME != '' && env.HOSTINGER_FTP_PASSWORD != ''
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.HOSTINGER_FTP_SERVER }}
-          username: ${{ secrets.HOSTINGER_FTP_USERNAME }}
-          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
-          protocol: ftps
-          local-dir: ./dist-portals/www/
-          server-dir: "${{ env.HOSTINGER_REMOTE_DIR }}"
+        env:
+          LFTP_PASSWORD: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
 
-      - name: Deploy book subdomain to Hostinger
-        if: env.HOSTINGER_FTP_SERVER != '' && env.HOSTINGER_FTP_USERNAME != '' && env.HOSTINGER_FTP_PASSWORD != ''
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.HOSTINGER_FTP_SERVER }}
-          username: ${{ secrets.HOSTINGER_FTP_USERNAME }}
-          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
-          protocol: ftps
-          local-dir: ./dist-portals/book/
-          server-dir: "${{ env.HOSTINGER_REMOTE_DIR }}book/"
+          rm -rf dist-hostinger
+          mkdir -p dist-hostinger
+          cp -a dist-portals/www/. dist-hostinger/
+          for PORTAL in book staff diary operations admin; do
+            mkdir -p "dist-hostinger/$PORTAL"
+            cp -a "dist-portals/$PORTAL/." "dist-hostinger/$PORTAL/"
+          done
 
-      - name: Deploy staff subdomain to Hostinger
-        if: env.HOSTINGER_FTP_SERVER != '' && env.HOSTINGER_FTP_USERNAME != '' && env.HOSTINGER_FTP_PASSWORD != ''
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.HOSTINGER_FTP_SERVER }}
-          username: ${{ secrets.HOSTINGER_FTP_USERNAME }}
-          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
-          protocol: ftps
-          local-dir: ./dist-portals/staff/
-          server-dir: "${{ env.HOSTINGER_REMOTE_DIR }}staff/"
+          REMOTE_DIR="${HOSTINGER_REMOTE_DIR:-public_html/}"
+          echo "Deploying all 6 portals to Hostinger directory: $REMOTE_DIR"
 
-      - name: Deploy diary subdomain to Hostinger
-        if: env.HOSTINGER_FTP_SERVER != '' && env.HOSTINGER_FTP_USERNAME != '' && env.HOSTINGER_FTP_PASSWORD != ''
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.HOSTINGER_FTP_SERVER }}
-          username: ${{ secrets.HOSTINGER_FTP_USERNAME }}
-          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
-          protocol: ftps
-          local-dir: ./dist-portals/diary/
-          server-dir: "${{ env.HOSTINGER_REMOTE_DIR }}diary/"
+          lftp --env-password -u "$HOSTINGER_FTP_USERNAME" "$HOSTINGER_FTP_SERVER" <<EOF
+          set cmd:fail-exit yes
+          set ftp:ssl-allow yes
+          set ftp:ssl-force yes
+          set ftp:ssl-protect-data yes
+          set ssl:verify-certificate no
+          set ftp:passive-mode yes
+          set net:timeout 30
+          set net:max-retries 10
+          set net:reconnect-interval-base 3
+          set net:reconnect-interval-multiplier 2
+          cd "${REMOTE_DIR}"
+          mirror --reverse --continue --no-perms --no-umask --parallel=1 --verbose=1 \
+            --exclude '^\.well-known/' \
+            --exclude '^cgi-bin/' \
+            --exclude '^default\.php$' \
+            dist-hostinger .
+          quit
+          EOF
 
-      - name: Deploy operations subdomain to Hostinger
-        if: env.HOSTINGER_FTP_SERVER != '' && env.HOSTINGER_FTP_USERNAME != '' && env.HOSTINGER_FTP_PASSWORD != ''
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.HOSTINGER_FTP_SERVER }}
-          username: ${{ secrets.HOSTINGER_FTP_USERNAME }}
-          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
-          protocol: ftps
-          local-dir: ./dist-portals/operations/
-          server-dir: "${{ env.HOSTINGER_REMOTE_DIR }}operations/"
-
-      - name: Deploy admin subdomain to Hostinger
-        if: env.HOSTINGER_FTP_SERVER != '' && env.HOSTINGER_FTP_USERNAME != '' && env.HOSTINGER_FTP_PASSWORD != ''
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.HOSTINGER_FTP_SERVER }}
-          username: ${{ secrets.HOSTINGER_FTP_USERNAME }}
-          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
-          protocol: ftps
-          local-dir: ./dist-portals/admin/
-          server-dir: "${{ env.HOSTINGER_REMOTE_DIR }}admin/"
+          echo "All 6 portals deployed successfully to Hostinger."
