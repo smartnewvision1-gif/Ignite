@@ -20,6 +20,7 @@ jobs:
       HOSTINGER_REMOTE_DIR: ${{ secrets.HOSTINGER_REMOTE_DIR || 'public_html/' }}
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       HOSTINGER_FTP_SERVER: ${{ secrets.HOSTINGER_FTP_SERVER }}
       HOSTINGER_FTP_USERNAME: ${{ secrets.HOSTINGER_FTP_USERNAME }}
       HOSTINGER_FTP_PASSWORD: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
@@ -48,10 +49,50 @@ jobs:
           version: latest
 
       - name: Push Supabase database migrations
-        if: env.SUPABASE_ACCESS_TOKEN != '' && env.SUPABASE_DB_PASSWORD != ''
+        if: env.SUPABASE_ACCESS_TOKEN != '' && (env.SUPABASE_DB_URL != '' || env.SUPABASE_DB_PASSWORD != '')
         run: |
-          supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
-          supabase db push --remote --include-all --yes
+          if [ -n "$SUPABASE_DB_URL" ]; then
+            echo "Using SUPABASE_DB_URL secret (IPv4 pooler)..."
+            supabase db push --db-url "$SUPABASE_DB_URL" --include-all --yes
+            exit 0
+          fi
+
+          REGION="$(curl -sf -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF" \
+            | python3 -c 'import sys, json; print(json.load(sys.stdin).get("region", ""))')"
+
+          if [ -z "$REGION" ]; then
+            echo "::error::Could not determine Supabase region. Add a SUPABASE_DB_URL secret using your Session Pooler connection string."
+            exit 1
+          fi
+
+          echo "Detected Supabase region: $REGION (using IPv4 Session Pooler)"
+          ENC_PW="$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["SUPABASE_DB_PASSWORD"], safe=""))')"
+          echo "::add-mask::$ENC_PW"
+
+          for SHARD in aws-0 aws-1; do
+            HOST="${SHARD}-${REGION}.pooler.supabase.com"
+            DB_URL="postgresql://postgres.${SUPABASE_PROJECT_REF}:${ENC_PW}@${HOST}:5432/postgres"
+            echo "::add-mask::$DB_URL"
+            echo "Trying IPv4 Session Pooler: $HOST:5432 ..."
+            set +e
+            OUT="$(supabase db push --db-url "$DB_URL" --include-all --yes 2>&1)"
+            RC=$?
+            set -e
+            echo "$OUT"
+            if [ "$RC" -eq 0 ]; then
+              echo "Database migrations pushed successfully via $HOST."
+              exit 0
+            fi
+            if echo "$OUT" | grep -qi "Tenant or user not found"; then
+              echo "Host $HOST did not match this project; trying next shard..."
+              continue
+            fi
+            exit "$RC"
+          done
+
+          echo "::error::Could not connect via aws-0 or aws-1 pooler. Add SUPABASE_DB_URL secret from Supabase → Connect → Session pooler."
+          exit 1
 
       - name: Deploy Supabase Edge Function (ignite-api)
         if: env.SUPABASE_ACCESS_TOKEN != ''
