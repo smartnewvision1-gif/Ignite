@@ -53,7 +53,7 @@ jobs:
         run: |
           if [ -n "$SUPABASE_DB_URL" ]; then
             echo "Using SUPABASE_DB_URL secret (IPv4 pooler)..."
-            supabase db push --db-url "$SUPABASE_DB_URL" --include-all --yes
+            supabase db push --remote="$SUPABASE_DB_URL" --include-all --yes
             exit 0
           fi
 
@@ -70,13 +70,13 @@ jobs:
           ENC_PW="$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["SUPABASE_DB_PASSWORD"], safe=""))')"
           echo "::add-mask::$ENC_PW"
 
-          for SHARD in aws-0 aws-1; do
+          for SHARD in aws-0 aws-1 aws-2; do
             HOST="${SHARD}-${REGION}.pooler.supabase.com"
             DB_URL="postgresql://postgres.${SUPABASE_PROJECT_REF}:${ENC_PW}@${HOST}:5432/postgres"
             echo "::add-mask::$DB_URL"
             echo "Trying IPv4 Session Pooler: $HOST:5432 ..."
             set +e
-            OUT="$(supabase db push --db-url "$DB_URL" --include-all --yes 2>&1)"
+            OUT="$(supabase db push --remote="$DB_URL" --include-all --yes 2>&1)"
             RC=$?
             set -e
             echo "$OUT"
@@ -84,14 +84,14 @@ jobs:
               echo "Database migrations pushed successfully via $HOST."
               exit 0
             fi
-            if echo "$OUT" | grep -qi "Tenant or user not found"; then
+            if echo "$OUT" | grep -qiE "ENOTFOUND|tenant.*not found|Tenant or user not found"; then
               echo "Host $HOST did not match this project; trying next shard..."
               continue
             fi
             exit "$RC"
           done
 
-          echo "::error::Could not connect via aws-0 or aws-1 pooler. Add SUPABASE_DB_URL secret from Supabase → Connect → Session pooler."
+          echo "::error::Could not connect via aws-0/aws-1/aws-2 pooler. Add SUPABASE_DB_URL secret from Supabase → Connect → Session pooler."
           exit 1
 
       - name: Deploy Supabase Edge Function (ignite-api)
