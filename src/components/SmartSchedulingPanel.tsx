@@ -157,7 +157,7 @@ export function SmartSchedulingPanel({
             <span>Intelligent Travel-Time Scheduling</span>
             <span className="text-white/40" aria-hidden="true">·</span>
             <span className="text-white/85 normal-case tracking-normal font-medium">
-              Journey + 5 min safety allowance (No fixed 25-min gap)
+              Min 25-min gap or journey + 10 min safety allowance
             </span>
           </div>
           <h2 className="text-lg font-bold text-white">
@@ -277,7 +277,7 @@ export function SmartSchedulingPanel({
                 <p className="text-xl font-extrabold font-mono tabular-nums text-[#F2C144] mt-0.5">
                   {report?.availableNextBookingTime || '—'}
                 </p>
-                <p className="text-[11px] text-white/65">Includes drive + 5 min safety</p>
+                <p className="text-[11px] text-white/65">Min 25m or drive + 10m safety</p>
               </div>
             </div>
 

@@ -6,6 +6,7 @@ import {
   estimateJourneyMinutes,
   evaluateSmartSlot,
   isCoventryPickupPostcode,
+  MIN_APPOINTMENT_GAP_MINUTES,
   normalizeUkPostcode,
   SAFETY_ALLOWANCE_MINUTES,
   SUGGESTED_TRAFFIC_DELAY_MESSAGE,
@@ -38,7 +39,7 @@ function makeMockJourney(
     staticMinutes: staticMins,
     trafficDelayMinutes: Math.max(0, estimatedMinutes - staticMins),
     safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
-    requiredBufferMinutes: estimatedMinutes + SAFETY_ALLOWANCE_MINUTES,
+    requiredBufferMinutes: Math.max(MIN_APPOINTMENT_GAP_MINUTES, estimatedMinutes + SAFETY_ALLOWANCE_MINUTES),
     distanceMeters: estimatedMinutes * 450,
     source: opts?.source ?? 'google_maps_routes_live',
     verified: opts?.verified ?? true,
@@ -69,13 +70,15 @@ function makeLesson(overrides: Partial<LessonSlot>): LessonSlot {
   };
 }
 
-describe('Intelligent Travel-Time Scheduler (+5 min safety, no fixed 25-min gap)', () => {
-  it('applies exact rule: requiredBuffer = estimatedDrivingMinutes + 5 for 10, 15, 25, and 35 min journeys', async () => {
+describe('Intelligent Travel-Time Scheduler (max(25, journey + 10) buffer)', () => {
+  it('applies exact rule: requiredBuffer = max(25, estimatedDrivingMinutes + 10) for 5, 10, 15, 20, 30, and 45 min journeys', async () => {
     const cases = [
-      { drive: 10, expectedBuffer: 15 },
-      { drive: 15, expectedBuffer: 20 },
-      { drive: 25, expectedBuffer: 30 },
-      { drive: 35, expectedBuffer: 40 },
+      { drive: 5, expectedBuffer: 25 },
+      { drive: 10, expectedBuffer: 25 },
+      { drive: 15, expectedBuffer: 25 },
+      { drive: 20, expectedBuffer: 30 },
+      { drive: 30, expectedBuffer: 40 },
+      { drive: 45, expectedBuffer: 55 },
     ];
 
     for (const c of cases) {
@@ -87,13 +90,13 @@ describe('Intelligent Travel-Time Scheduler (+5 min safety, no fixed 25-min gap)
       });
 
       expect(est.estimatedMinutes).toBe(c.drive);
-      expect(est.safetyAllowanceMinutes).toBe(5);
+      expect(est.safetyAllowanceMinutes).toBe(10);
       expect(est.requiredBufferMinutes).toBe(c.expectedBuffer);
       expect(est.navigationUrl).toContain('https://www.google.com/maps/dir/?');
     }
   });
 
-  it('removes the fixed 25-minute gap: allows 10-min gap at same postcode (0+5=5 min buffer)', async () => {
+  it('enforces the 25-minute minimum gap at the same postcode (allows 25-min gap, blocks 10-min gap)', async () => {
     const existing = [
       makeLesson({
         id: 'les-a',
@@ -104,20 +107,30 @@ describe('Intelligent Travel-Time Scheduler (+5 min safety, no fixed 25-min gap)
       }),
     ];
 
-    // Next lesson at exact same address at 11:10 (only 10 min gap, which fixed 25-min gap used to block!)
-    const evaluation = await evaluateSmartSlot({
+    const blocked = await evaluateSmartSlot({
       lessons: existing,
       instructorId: 'inst-1',
       date: '2026-12-22',
-      time: '11:10',
+      time: '11:10', // 10 min gap < 25 min minimum
       durationHours: 1,
       pickupAddress: '42 Earlsdon Street',
       pickupPostcode: 'CV5 6EJ',
     });
+    expect(blocked.available).toBe(false);
+    expect(blocked.requiredBufferBeforeMinutes).toBe(25);
 
-    expect(evaluation.available).toBe(true);
-    expect(evaluation.requiredBufferBeforeMinutes).toBe(5);
-    expect(evaluation.actualGapBeforeMinutes).toBe(10);
+    const allowed = await evaluateSmartSlot({
+      lessons: existing,
+      instructorId: 'inst-1',
+      date: '2026-12-22',
+      time: '11:25', // 25 min gap meets minimum
+      durationHours: 1,
+      pickupAddress: '42 Earlsdon Street',
+      pickupPostcode: 'CV5 6EJ',
+    });
+    expect(allowed.available).toBe(true);
+    expect(allowed.requiredBufferBeforeMinutes).toBe(25);
+    expect(allowed.actualGapBeforeMinutes).toBe(25);
   });
 
   it('blocks a 30-min gap when journey is 35 min (needs 40-min buffer) and reports earliest safe time', async () => {
@@ -134,7 +147,7 @@ describe('Intelligent Travel-Time Scheduler (+5 min safety, no fixed 25-min gap)
     ];
 
     const fetcher: RouteFetcherFn = async (origin, dest) =>
-      makeMockJourney(origin, dest, 35); // 35 + 5 = 40 min buffer required
+      makeMockJourney(origin, dest, 35); // max(25, 35 + 10) = 45 min buffer required
 
     const evaluation = await evaluateSmartSlot({
       lessons: existing,
@@ -149,8 +162,8 @@ describe('Intelligent Travel-Time Scheduler (+5 min safety, no fixed 25-min gap)
 
     expect(evaluation.available).toBe(false);
     expect(evaluation.conflict?.type).toBe('insufficient_travel_before');
-    expect(evaluation.requiredBufferBeforeMinutes).toBe(40);
-    expect(evaluation.conflict?.earliestAvailableTime).toBe('11:40');
+    expect(evaluation.requiredBufferBeforeMinutes).toBe(45);
+    expect(evaluation.conflict?.earliestAvailableTime).toBe('11:45');
   });
 
   it('blocks bookings whose drop-off leaves insufficient travel time before the next lesson', async () => {
@@ -165,7 +178,7 @@ describe('Intelligent Travel-Time Scheduler (+5 min safety, no fixed 25-min gap)
     ];
 
     const fetcher: RouteFetcherFn = async (origin, dest) =>
-      makeMockJourney(origin, dest, 25); // 25 + 5 = 30 min buffer required
+      makeMockJourney(origin, dest, 25); // max(25, 25 + 10) = 35 min buffer required
 
     const evaluation = await evaluateSmartSlot({
       lessons: existing,
@@ -180,8 +193,8 @@ describe('Intelligent Travel-Time Scheduler (+5 min safety, no fixed 25-min gap)
 
     expect(evaluation.available).toBe(false);
     expect(evaluation.conflict?.type).toBe('insufficient_travel_after');
-    expect(evaluation.requiredBufferAfterMinutes).toBe(30);
-    expect(evaluation.conflict?.latestFinishTime).toBe('13:30');
+    expect(evaluation.requiredBufferAfterMinutes).toBe(35);
+    expect(evaluation.conflict?.latestFinishTime).toBe('13:25');
   });
 
   it('rejects direct overlapping appointments on the same instructor', async () => {
@@ -310,9 +323,9 @@ describe('Intelligent Travel-Time Scheduler (+5 min safety, no fixed 25-min gap)
     expect(report.legs[0].trafficWarning).toBe(true);
     expect(report.legs[0].googleEstimatedMinutes).toBe(20);
     expect(report.legs[0].trafficDelayMinutes).toBe(8);
-    expect(report.legs[0].requiredBufferMinutes).toBe(25);
+    expect(report.legs[0].requiredBufferMinutes).toBe(30);
     expect(report.legs[0].actualGapMinutes).toBe(20);
-    expect(report.legs[0].availableNextBookingTime).toBe('11:25');
+    expect(report.legs[0].availableNextBookingTime).toBe('11:30');
     // Original lesson must remain Scheduled (never auto-cancelled!)
     expect(lessons[1].status).toBe('Scheduled');
     expect(SUGGESTED_TRAFFIC_DELAY_MESSAGE).toContain('unexpected traffic');
@@ -337,7 +350,7 @@ describe('Intelligent Travel-Time Scheduler (+5 min safety, no fixed 25-min gap)
       lessons: closeLesson,
       instructorId: 'inst-1',
       date: '2026-12-22',
-      time: '11:20', // 20-min gap
+      time: '11:25', // 25-min gap passes close trip (max(25, 8+10)=25)
       durationHours: 2,
       pickupAddress: '20 Kenpas Highway',
       pickupPostcode: 'CV3 6PB',
@@ -347,7 +360,7 @@ describe('Intelligent Travel-Time Scheduler (+5 min safety, no fixed 25-min gap)
       lessons: farLesson,
       instructorId: 'inst-1',
       date: '2026-12-22',
-      time: '11:20', // same 20-min gap now fails because origin changed to CV6
+      time: '11:25', // same 25-min gap now fails because origin changed to CV6 (max(25, 25+10)=35)
       durationHours: 2,
       pickupAddress: '20 Kenpas Highway',
       pickupPostcode: 'CV3 6PB',

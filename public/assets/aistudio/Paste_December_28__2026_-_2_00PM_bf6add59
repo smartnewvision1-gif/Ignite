@@ -1,0 +1,1102 @@
+IGNITE DRIVING ACADEMY
+
+MASTER BOOKING, PAYMENT & DRIVING SCHOOL MANAGEMENT SYSTEM
+
+Complete Three-Phase Expansion – Google AI Studio Implementation Prompt
+
+Project: Ignite Driving Academy
+Website: www.ignitedrivingacademy.com
+Current operation: Independent driving instructor – one instructor (owner)
+Future objective: Expand into a multi-instructor driving school and eventually a fully automated driving academy.
+
+---
+
+1. PROJECT OBJECTIVE
+
+Upgrade my existing Ignite Driving Academy website with a complete, professional, secure and expandable booking, payment and driving-school management system.
+
+The system must support three operational phases, all developed as part of one integrated platform.
+
+Phase 1 – Independent Instructor
+
+I am the only instructor. I control my diary, booking requests, appointments, payments and availability.
+
+Phase 2 – Multi-Instructor Driving School
+
+I can introduce additional instructors, each with their own diary, availability, learners and account.
+
+Phase 3 – Fully Automated Driving Academy
+
+Learners can book available lessons online, choose instructors, pay online and receive automatic confirmations.
+
+IMPORTANT: Build the infrastructure for all three phases from the beginning, but allow me to activate each phase only when required.
+
+Do not create three separate websites or three separate booking databases.
+
+Build one integrated system with configurable operating modes.
+
+---
+
+2. PRESERVE MY EXISTING WEBSITE
+
+Before making any changes, inspect my existing website and its complete technical architecture.
+
+Preserve:
+
+- Existing website design and layout.
+- Premium navy blue, royal blue and metallic gold branding.
+- Existing 3D effects and animations.
+- Existing website content.
+- Existing learner login and registration.
+- Existing owner/admin dashboard.
+- Existing SEO and Google indexing.
+- Existing website functionality.
+- Existing database records and integrations.
+
+Do not unnecessarily replace existing components.
+
+Do not remove working features.
+
+Back up the existing system before making structural changes.
+
+Provide an implementation and database migration plan before modifying production functionality.
+
+---
+
+3. THREE OPERATIONAL PHASES
+
+PHASE 1 – INDEPENDENT INSTRUCTOR MODE
+
+This is the default mode.
+
+I am the only instructor and the owner.
+
+My private diary must never be visible to learners.
+
+Create three selectable booking sub-modes within Phase 1.
+
+OPTION A – PRIVATE BOOKING REQUESTS
+
+Learners:
+
+1. Register or log into the website.
+2. Select lesson duration.
+3. Enter preferred date.
+4. Enter preferred time or time range.
+5. Enter their pickup postcode.
+6. Submit a booking request.
+
+I receive the request and personally check my private diary.
+
+I can:
+
+- Accept the request.
+- Decline the request.
+- Suggest an alternative time.
+- Contact the learner.
+- Convert an accepted request into a booking.
+
+Learners must not see my diary or other appointments.
+
+OPTION B – LIVE AVAILABILITY WITH MANUAL APPROVAL
+
+Learners can see available appointment slots, but not my actual diary.
+
+The system calculates availability using:
+
+- My working hours.
+- Existing appointments.
+- Lesson duration.
+- Travel time.
+- Required buffers.
+- Blocked dates.
+- Holidays.
+- Minimum advance booking rules.
+
+Learners select an available slot and submit a request.
+
+I must personally approve it before it becomes a confirmed appointment.
+
+The selected slot can be temporarily reserved according to the configured reservation rules.
+
+OPTION C – LIVE AUTOMATIC BOOKING
+
+Learners can see available appointment slots and book directly.
+
+The system must:
+
+1. Check availability.
+2. Check lesson duration.
+3. Check travel time.
+4. Check required buffers.
+5. Temporarily reserve the selected slot.
+6. Collect payment or validate prepaid credit.
+7. Verify payment on the server.
+8. Confirm the booking.
+9. Update my private diary.
+10. Send booking confirmation.
+
+New learners must still receive manual approval before gaining access to automatic booking.
+
+I must be able to mark an established learner as approved for automatic bookings.
+
+---
+
+4. PHASE 2 – MULTI-INSTRUCTOR MODE
+
+When Ignite expands, allow me to add additional instructors.
+
+Create an instructor management system.
+
+Each instructor must have:
+
+- Unique instructor ID.
+- Individual secure login.
+- Personal diary.
+- Working hours.
+- Breaks.
+- Holidays.
+- Service areas.
+- Lesson prices.
+- Availability.
+- Assigned learners.
+- Booking history.
+- Earnings records.
+- Payment reports.
+
+Learners can:
+
+- Choose an instructor.
+- Request an instructor.
+- View available slots.
+- Select lesson duration.
+- Request or automatically book a lesson according to owner settings.
+
+The system must check instructor availability and travel time before accepting a booking.
+
+Only the owner/super administrator can access all instructor diaries and full business reports.
+
+Instructors must only access their authorised information.
+
+Learners must never see other learners' appointments or personal information.
+
+---
+
+5. PHASE 3 – FULLY AUTOMATED DRIVING ACADEMY
+
+Build the infrastructure for a complete multi-instructor academy.
+
+Include:
+
+- Live availability.
+- Automatic instructor allocation.
+- Automatic booking confirmation.
+- Online card payments.
+- Prepaid lesson packages.
+- Learner credit accounts.
+- Instructor-specific diaries.
+- Automatic scheduling.
+- Google Maps journey calculations.
+- Automated reminders.
+- Cancellation and rescheduling.
+- Waiting lists.
+- Instructor management.
+- Revenue reports.
+- Business performance reports.
+- Central owner dashboard.
+
+Automatic instructor allocation must consider:
+
+1. Instructor availability.
+2. Learner preference.
+3. Pickup postcode.
+4. Instructor service area.
+5. Journey time.
+6. Lesson duration.
+7. Existing bookings.
+8. Breaks and working hours.
+
+Never create conflicting appointments.
+
+---
+
+6. OWNER DASHBOARD – OPERATIONAL MODE CONTROL
+
+Create a dedicated section:
+
+Owner Dashboard → Booking & Academy Settings
+
+Provide a three-phase operating mode selector.
+
+- Phase 1 – Independent Instructor.
+- Phase 2 – Multi-Instructor.
+- Phase 3 – Fully Automated Academy.
+
+Within Phase 1, provide the three booking sub-modes:
+
+- Private Booking Requests.
+- Live Availability with Manual Approval.
+- Live Automatic Booking.
+
+Allow me to switch between modes whenever required.
+
+When switching:
+
+- Preserve all existing appointments.
+- Preserve learners.
+- Preserve payment history.
+- Preserve prepaid balances.
+- Preserve pending booking requests.
+- Preserve instructor records.
+- Preserve cancellation terms accepted by learners.
+- Preserve booking-mode information.
+
+Pending requests must finish under the original booking rules that applied when submitted.
+
+Never automatically turn pending requests into confirmed bookings after a mode change.
+
+Show a confirmation screen before switching modes.
+
+Include a record of mode changes.
+
+---
+
+7. BOOKING RULES AND SCHEDULING ENGINE
+
+Implement the following default settings.
+
+Rule| Default setting
+Advance booking| 7 UK calendar days
+Minimum appointment gap| 25 minutes
+Travel buffer| Google Maps journey + 10 minutes
+Approval/payment reservation| 24 hours
+Automatic checkout reservation| 30 minutes
+New learner approval| Mandatory
+Cancellation notice| 24 hours
+Time zone| Europe/London
+Diary privacy| Private by default
+
+All settings must be editable by the owner.
+
+A. Seven-day advance booking
+
+Require learners to book at least seven UK calendar days in advance.
+
+Calculate the restriction using the Europe/London time zone.
+
+For example, a booking submitted on 1 December must not be available before the corresponding permitted date on 8 December.
+
+Account for daylight-saving changes.
+
+The owner can override this restriction for manually created bookings.
+
+Do not allow ordinary learners to bypass the restriction.
+
+B. Travel-time and lesson gap calculation
+
+This is a critical requirement.
+
+Use Google Maps Routes API or an equivalent supported route calculation service.
+
+Calculate:
+
+Required gap = greater of 25 minutes or actual Google Maps journey time + 10 minutes.
+
+Examples:
+
+Travel time| Required gap
+5 minutes| 25 minutes
+10 minutes| 25 minutes
+15 minutes| 25 minutes
+20 minutes| 30 minutes
+30 minutes| 40 minutes
+45 minutes| 55 minutes
+
+Calculate the journey between the previous learner's drop-off location and the next learner's pickup postcode.
+
+Allow the owner to override travel calculations manually.
+
+If traffic causes delays, allow the instructor to notify learners that they are running late.
+
+Do not rely on a fixed 25-minute gap when the actual travel requirement is longer.
+
+C. Booking conflict protection
+
+Implement server-side and database-level protection against simultaneous bookings.
+
+If two learners attempt to book the same instructor and appointment time:
+
+- Only one booking can succeed.
+- The other learner receives an availability message.
+- No duplicate appointments are created.
+
+---
+
+8. APPROVAL AND PAYMENT HOLD SYSTEM
+
+Implement clear reservation and payment deadlines.
+
+Manual approval booking
+
+When a learner submits a request:
+
+- It remains pending.
+- It does not become a confirmed appointment.
+- I receive a notification.
+- I can accept, decline or suggest another time.
+
+When I approve a request:
+
+1. Temporarily reserve the requested slot for 24 hours.
+2. Send the learner a payment notification.
+3. Give the learner 24 hours to complete payment.
+4. Confirm the appointment once payment is verified.
+5. Automatically release the slot if the deadline expires without payment.
+
+The reservation and payment deadline should be one clearly defined 24-hour window, not two consecutive 24-hour periods.
+
+Make the duration configurable.
+
+Automatic booking
+
+When automatic booking is enabled:
+
+- Reserve the selected slot for 30 minutes during checkout.
+- Do not create a confirmed appointment before successful payment verification.
+- If payment fails or expires, release the slot.
+- If payment is received after the reservation has expired, do not silently allocate the appointment.
+- Automatically initiate a refund or credit the learner where appropriate, following the displayed payment terms and applicable law.
+
+Log all reservation and payment events.
+
+---
+
+9. NEW LEARNER APPROVAL SYSTEM
+
+New learners must require manual approval, even when automatic booking is enabled.
+
+Create the following learner statuses:
+
+- New Registration.
+- Awaiting Approval.
+- Approved.
+- Established Learner.
+- Restricted.
+- Suspended.
+
+The owner can:
+
+- Approve a new learner.
+- Decline a registration.
+- Request additional information.
+- Restrict automatic booking.
+- Suspend an account.
+- Restore an account.
+
+Only approved learners can use automatic booking.
+
+Store the approval date and administrator responsible.
+
+Do not expose private learner information.
+
+---
+
+10. OWNER OVERRIDE – ESSENTIAL FEATURE
+
+Create a dedicated section:
+
+Owner Dashboard → Booking Controls → Owner Override
+
+This feature gives me ultimate control over my business.
+
+I must be able to override normal booking restrictions when necessary.
+
+Provide the following controls:
+
+Booking overrides
+
+- Accept bookings inside the seven-day restriction.
+- Add same-day appointments.
+- Manually accept a booking request.
+- Override an unavailable slot.
+- Open additional working hours.
+- Create an emergency appointment.
+- Manually reschedule a booking.
+- Cancel an appointment.
+- Approve an exceptional booking.
+
+Diary overrides
+
+- Change appointment times.
+- Change lesson durations.
+- Override travel-time calculations.
+- Adjust travel buffers.
+- Block specific periods.
+- Open additional dates.
+- Add holidays.
+- Mark illness or emergency periods.
+- Move appointments between instructors.
+
+Payment overrides
+
+- Record cash payments.
+- Record bank transfers.
+- Manually verify a payment against evidence.
+- Waive an outstanding balance.
+- Issue a refund.
+- Add complimentary lesson credit.
+- Adjust prepaid lesson credit.
+- Correct a payment record with an audit trail.
+
+Cancellation overrides
+
+- Waive a cancellation charge.
+- Grant an exceptional cancellation.
+- Refund a learner.
+- Return lesson credit.
+- Reschedule without penalty.
+
+Important security requirements
+
+Owner overrides must:
+
+- Be available only to authorised administrators.
+- Require appropriate authentication.
+- Record the original value and new value.
+- Record the date and time.
+- Record the administrator.
+- Require a reason for important financial or booking overrides.
+- Maintain a permanent audit trail.
+
+An owner override must never remove statutory consumer rights or permit unlawful charges.
+
+---
+
+11. PAUSE NEW BOOKINGS – EMERGENCY CONTROL
+
+Create a separate control independent of the operational phase.
+
+Owner Dashboard → Pause New Bookings
+
+Allow me to pause all new bookings because of:
+
+- Illness.
+- Holidays.
+- Vehicle problems.
+- Personal emergencies.
+- Temporary unavailability.
+- Fully booked diary.
+
+When enabled:
+
+- Disable new booking requests.
+- Disable new automatic bookings.
+- Display a temporary booking-unavailable message.
+- Preserve all existing confirmed appointments.
+- Preserve existing payment records.
+- Preserve learner accounts.
+- Preserve pending requests.
+- Do not automatically cancel existing lessons.
+
+Payment and booking deadlines already in progress must follow their original rules.
+
+Allow me to resume bookings at any time.
+
+Include an optional custom message displayed to learners.
+
+---
+
+12. CANCELLATION POLICY – 24 HOURS
+
+Set the default Ignite Driving Academy cancellation policy to:
+
+Learners must provide at least 24 hours' notice to cancel or request a change to a booked driving lesson.
+
+The policy must be displayed clearly:
+
+- During registration.
+- Before booking.
+- Before payment.
+- When purchasing lesson packages.
+- In booking confirmation emails.
+- In the learner dashboard.
+
+Cancellation workflow
+
+Learners should be able to submit cancellation or rescheduling requests through their accounts.
+
+The system must calculate notice using the actual scheduled lesson start time.
+
+For cancellations made at least 24 hours before the lesson:
+
+- Apply the published cancellation terms.
+- Allow the booking to be released.
+- Handle any refund or prepaid credit according to the applicable terms.
+
+For cancellations with less than 24 hours' notice:
+
+- Flag the booking as a late cancellation.
+- Apply only the clearly disclosed and legally fair cancellation terms.
+- Allow the owner to waive any charge.
+- Allow the owner to return lesson credit.
+- Record all decisions.
+
+Instructor cancellations
+
+If Ignite Driving Academy or the instructor cancels:
+
+- Notify the learner promptly.
+- Offer alternative appointment times.
+- Return the relevant lesson credit.
+- Provide an appropriate refund where applicable.
+- Do not penalise the learner.
+
+Exceptional circumstances
+
+Provide an owner discretion facility for:
+
+- Sudden illness.
+- Emergencies.
+- Severe weather.
+- Vehicle breakdown.
+- Exceptional personal circumstances.
+
+IMPORTANT: The 24-hour cancellation policy is a standard operational booking rule. It must never replace or restrict statutory consumer cancellation rights.
+
+---
+
+13. UK CONSUMER LAW AND ONLINE BOOKING COMPLIANCE
+
+This section is essential.
+
+Build the booking and payment system with UK consumer protection requirements in mind.
+
+Support compliance with applicable legislation, including:
+
+- Consumer Rights Act 2015.
+- Consumer Contracts (Information, Cancellation and Additional Charges) Regulations 2013.
+- Applicable UK unfair commercial practices and consumer protection requirements.
+- UK GDPR and Data Protection Act 2018.
+
+Do not claim the website is legally compliant merely because these features exist.
+
+A. Clear information before booking
+
+Before a learner enters into a paid contract, display clearly:
+
+- Business identity and contact details.
+- Description of the driving lesson.
+- Lesson duration.
+- Total price.
+- Any additional charges.
+- Pickup and service-area arrangements.
+- Booking conditions.
+- Cancellation policy.
+- Refund policy.
+- Prepaid package conditions.
+- Any expiry dates.
+- Applicable statutory cancellation rights.
+
+All important information must be visible before the learner commits to payment.
+
+B. Online payment confirmation
+
+Use a clear payment button such as:
+
+Pay Now – Confirm Booking
+
+Do not use vague buttons that hide the fact that payment is required.
+
+Show the complete price and relevant terms immediately before checkout.
+
+Do not use pre-ticked boxes for additional charges or optional services.
+
+Provide an order summary before payment.
+
+C. Statutory 14-day cancellation rights
+
+IMPORTANT:
+
+For distance service contracts, the Consumer Contracts Regulations 2013 generally provide a 14-day cancellation period starting the day after the contract is entered into.
+
+Do not confuse this statutory cancellation right with Ignite's normal 24-hour lesson cancellation policy.
+
+Create a separate statutory cancellation process.
+
+The system must:
+
+1. Explain the applicable statutory cancellation rights.
+2. Provide a suitable cancellation form or online cancellation method.
+3. Allow the learner to submit a clear cancellation statement.
+4. Record the date and time of cancellation.
+5. Acknowledge receipt promptly on a durable medium, such as email.
+6. Calculate any refund required under the applicable law.
+7. Retain the relevant contract and consent records.
+
+D. Lessons scheduled inside the 14-day cancellation period
+
+If a learner wants lessons to begin during the statutory cancellation period:
+
+- Obtain their express request to begin the service early.
+- Explain the possible financial consequences if they cancel after services have started.
+- Obtain the legally required acknowledgement.
+- Store the consent and acknowledgement records.
+
+If the service has been fully performed, apply the statutory rules concerning loss of the cancellation right only where the required conditions have been satisfied.
+
+Do not assume that making a booking automatically removes the learner's statutory rights.
+
+E. Prepaid lesson packages
+
+Create clear and fair package purchase conditions.
+
+Before payment, display:
+
+- Number of hours included.
+- Package price.
+- Effective price per hour, where appropriate.
+- How lessons are deducted.
+- Package validity and expiry date, if applicable.
+- Cancellation conditions.
+- Refund conditions.
+- How unused lesson credit is treated.
+- How to contact Ignite regarding disputes.
+
+Do not introduce blanket non-refundable clauses that remove statutory rights.
+
+If a learner requests a refund:
+
+- Calculate lessons already used.
+- Calculate remaining unused credit.
+- Apply the published fair refund terms.
+- Apply statutory rights where relevant.
+- Provide an itemised refund calculation.
+
+Do not automatically deduct arbitrary administration fees or impose unfair penalties.
+
+Do not make prepaid credits expire unexpectedly.
+
+Display expiry dates before purchase and send advance reminders.
+
+Allow the owner to extend expiry dates in exceptional circumstances.
+
+Keep a full transaction history for every package.
+
+F. Refund management
+
+Create a refund management system that supports:
+
+- Full refunds.
+- Partial refunds.
+- Unused package credit refunds.
+- Lesson-specific refunds.
+- Refunds for instructor cancellations.
+- Refunds following statutory cancellation.
+- Refund records and references.
+
+Where possible, refund through the original payment method.
+
+Do not promise immediate bank settlement; show the refund status accurately.
+
+G. Consumer complaints
+
+Create a simple complaints and customer-support process.
+
+Allow learners to:
+
+- Submit a complaint.
+- Receive acknowledgement.
+- Receive a response.
+- See the status of their complaint.
+
+Maintain records of complaints and resolutions.
+
+H. Legal policy version control
+
+Store the version of the terms accepted by each learner.
+
+If the owner updates cancellation or package conditions:
+
+- Do not silently change the terms of existing purchases.
+- Apply updated terms only as legally appropriate.
+- Preserve the original agreement.
+- Record acceptance of any new terms where required.
+
+---
+
+14. PAYMENT SYSTEM
+
+Use Stripe Checkout as the preferred online card payment solution.
+
+Support:
+
+- Debit cards.
+- Credit cards.
+- Individual lessons.
+- 5-hour packages.
+- 10-hour packages.
+- 20-hour packages.
+- Custom packages.
+- Cash payments.
+- Bank transfers.
+- Refunds.
+- Receipts.
+
+Package prices must be editable from the owner dashboard.
+
+Prepaid lesson wallet
+
+Each learner should have a prepaid credit account.
+
+Display:
+
+- Purchased hours.
+- Used hours.
+- Remaining hours.
+- Purchase date.
+- Transaction reference.
+- Package expiry.
+- Refund history.
+
+Deduct credit only according to the agreed booking and lesson-completion rules.
+
+Prevent duplicate deductions.
+
+Maintain an auditable ledger of every credit adjustment.
+
+Use secure server-side Stripe webhooks.
+
+Never store card numbers or CVV information.
+
+Never rely on a browser redirect as proof of payment.
+
+---
+
+15. LEARNER PORTAL
+
+Create a professional learner dashboard.
+
+Include:
+
+- Account registration.
+- Secure login.
+- Contact details.
+- Pickup postcode.
+- Booking requests.
+- Confirmed appointments.
+- Previous lessons.
+- Cancellation requests.
+- Rescheduling requests.
+- Payment history.
+- Lesson package purchases.
+- Remaining prepaid credit.
+- Receipts.
+- Statutory cancellation information.
+- Terms and conditions.
+- Customer support.
+
+The interface must adapt automatically to the active booking mode.
+
+---
+
+16. OWNER DASHBOARD
+
+Create one central owner dashboard with the following sections.
+
+Business overview
+
+- Today's lessons.
+- Upcoming lessons.
+- Pending booking requests.
+- Confirmed bookings.
+- Cancelled bookings.
+- New learner registrations.
+- Active learners.
+- Payments received.
+- Outstanding payments.
+- Prepaid lesson balances.
+
+Diary management
+
+- Daily view.
+- Weekly view.
+- Monthly view.
+- Appointment management.
+- Blocked periods.
+- Holidays.
+- Travel calculations.
+- Owner overrides.
+
+Learner management
+
+- Learner profiles.
+- Booking history.
+- Payment history.
+- Lesson credits.
+- Account status.
+- Approval controls.
+- Private notes.
+
+Financial management
+
+- Daily revenue.
+- Weekly revenue.
+- Monthly revenue.
+- Package sales.
+- Cash payments.
+- Bank transfers.
+- Card payments.
+- Refunds.
+- Outstanding balances.
+
+Academy management
+
+- Operational phase.
+- Booking sub-mode.
+- Instructor accounts.
+- Instructor availability.
+- Instructor diaries.
+- Instructor performance.
+- Instructor earnings.
+
+Business settings
+
+- Lesson prices.
+- Package prices.
+- Working hours.
+- Booking rules.
+- Cancellation terms.
+- Payment settings.
+- Legal policies.
+- Notification settings.
+- Privacy settings.
+
+---
+
+17. INSTRUCTOR ID AND FUTURE EXPANSION
+
+Every booking must contain an instructor ID from day one.
+
+For my current business, all appointments should automatically be associated with my owner/instructor account.
+
+Do not hardcode the application to support only one instructor.
+
+The database must be capable of supporting multiple instructors without rebuilding the booking architecture.
+
+Preserve instructor ownership of historical appointments even when instructors leave the academy.
+
+---
+
+18. AUTOMATIC NOTIFICATIONS
+
+Use my existing business email configuration wherever possible.
+
+Send notifications for:
+
+- Registration.
+- New booking request.
+- Booking approval.
+- Booking decline.
+- Alternative time offered.
+- Payment required.
+- Payment received.
+- Booking confirmed.
+- Lesson reminder.
+- Cancellation.
+- Rescheduling.
+- Refund.
+- Package purchase.
+- Package expiry reminder.
+- Complaint acknowledgement.
+
+Make notification templates editable.
+
+Prevent duplicate notifications.
+
+Keep a notification history.
+
+---
+
+19. SECURITY AND DATA PROTECTION
+
+Implement:
+
+- Secure role-based permissions.
+- Server-side authorisation.
+- Database row-level security.
+- Strong authentication.
+- Administrator multi-factor authentication where supported.
+- Login rate limits.
+- Secure session management.
+- Input validation.
+- Input sanitisation.
+- SQL injection protection.
+- Cross-site scripting protection.
+- CSRF protection where applicable.
+- Secure API endpoints.
+- Encrypted connections.
+- Secure secret management.
+- Audit logging.
+- Automated backups.
+- Account recovery protection.
+
+Do not rely on hiding frontend buttons for security.
+
+Learners must not be able to access:
+
+- Private instructor diaries.
+- Other learner accounts.
+- Other learner contact details.
+- Financial records.
+- Owner controls.
+- Instructor administration functions.
+
+Use least-privilege access.
+
+Implement data retention and deletion processes appropriate to UK GDPR.
+
+---
+
+20. TECHNICAL ARCHITECTURE
+
+Inspect the existing architecture before selecting technologies.
+
+Where compatible, use:
+
+- Existing Hostinger website and hosting.
+- Existing backend and database.
+- Supabase or equivalent secure database infrastructure.
+- Stripe Checkout.
+- Secure Stripe webhooks.
+- Google Maps Routes API.
+- Existing business email integration.
+
+Create or adapt appropriate database tables:
+
+- Users.
+- Learners.
+- Instructors.
+- Bookings.
+- Booking requests.
+- Availability.
+- Blocked slots.
+- Payments.
+- Refunds.
+- Packages.
+- Lesson credit ledger.
+- Notifications.
+- Complaints.
+- Policy versions.
+- Consent records.
+- Booking mode history.
+- Owner overrides.
+- Audit logs.
+- Business settings.
+
+Use unique IDs, correct relationships and transaction-safe operations.
+
+All UK date calculations must use Europe/London.
+
+All financial calculations must use precise currency handling.
+
+---
+
+21. TESTING AND QUALITY ASSURANCE
+
+Before deployment, test all three operational phases.
+
+Test all three Phase 1 booking sub-modes.
+
+Test:
+
+- Seven-day booking restriction.
+- Owner override of booking restriction.
+- Travel-time calculations.
+- Minimum 25-minute gap.
+- Travel time plus 10 minutes.
+- Two learners attempting the same slot.
+- Manual approval.
+- 24-hour reservation expiry.
+- 30-minute automatic checkout expiry.
+- New learner approval.
+- Existing learner automatic booking.
+- Failed payment.
+- Duplicate payment webhook.
+- Late payment.
+- Refund.
+- Package purchase.
+- Package credit deduction.
+- Cancellation within 24 hours.
+- Cancellation outside 24 hours.
+- Statutory 14-day cancellation.
+- Lessons starting during the statutory cancellation period.
+- Instructor cancellation.
+- Pause new bookings.
+- Resuming bookings.
+- Switching between phases.
+- Switching between booking sub-modes.
+- Pending requests during mode changes.
+- Instructor ID assignment.
+- Learner privacy.
+- Owner-only access.
+- Mobile and desktop functionality.
+
+Confirm that no existing website functionality has been damaged.
+
+Do not deploy incomplete or untested production features.
+
+---
+
+22. IMPLEMENTATION AND DELIVERY INSTRUCTIONS
+
+Work in the following order:
+
+Stage 1: Inspect the existing Ignite website and report its architecture.
+
+Stage 2: Identify missing infrastructure, APIs, integrations and any paid services.
+
+Stage 3: Present the proposed database structure and migration plan.
+
+Stage 4: Implement the secure booking and scheduling engine.
+
+Stage 5: Implement Phase 1 and all three booking sub-modes.
+
+Stage 6: Implement Phase 2 instructor management.
+
+Stage 7: Implement Phase 3 automation.
+
+Stage 8: Implement payments, prepaid packages, refunds and legal-consent records.
+
+Stage 9: Implement owner overrides, emergency pause and audit logging.
+
+Stage 10: Test the entire system and provide a deployment report.
+
+Do not assume that a feature is working just because a dashboard or button appears on screen.
+
+Verify the backend, database, payment integration and permissions.
+
+If an external service requires an API key or paid subscription, identify it and explain the cost before activation.
+
+Do not invent API credentials.
+
+Do not expose secrets in frontend code.
+
+---
+
+FINAL REQUIREMENT
+
+I want Ignite Driving Academy to operate professionally as a one-instructor business today, while having the technology and infrastructure to become a large multi-instructor driving academy in the future.
+
+Build one integrated platform with three phases and configurable booking modes.
+
+I must always retain ultimate control over my business.
+
+The learner experience must be simple, professional and secure.
+
+The owner experience must provide complete control over bookings, diary, payments, instructors, packages, cancellations and exceptions.
+
+The system must preserve existing records and respect applicable UK consumer rights.
+
+Do not simply create a visual demonstration. Build fully functioning, tested backend and frontend functionality.
+
+Start by auditing my existing website and presenting the implementation plan. Do not overwrite or deploy changes until the migration and preservation plan has been checked.

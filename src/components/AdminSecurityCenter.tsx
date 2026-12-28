@@ -8,6 +8,8 @@ import {
   ExternalLink,
   FileUp,
   Globe,
+  Landmark,
+  Layers,
   Lock,
   MessageCircle,
   Plus,
@@ -48,6 +50,8 @@ import { EnterpriseGovPanel } from './EnterpriseGovPanel';
 import { InstructorEnterpriseDashboard } from './InstructorEnterpriseDashboard';
 import { SmartSchedulingPanel } from './SmartSchedulingPanel';
 import { AvailabilityRulesPanel } from './AvailabilityRulesPanel';
+import { AcademyModeControlsPanel } from './AcademyModeControlsPanel';
+import { BankTransfersPaymentsPanel } from './BankTransfersPaymentsPanel';
 import { WorkspaceShell } from './WorkspaceShell';
 import { getApiUrl } from '../lib/portalConfig';
 import { DEFAULT_BANK_REFERENCE_INSTRUCTIONS, formatUkSortCode } from './BankTransferDetailsBox';
@@ -56,6 +60,8 @@ import type { LessonPackageId } from '../types';
 
 export type AdminTab =
   | 'editor'
+  | 'academy'
+  | 'payments'
   | 'scheduling'
   | 'instructors'
   | 'gallery'
@@ -696,17 +702,21 @@ export function AdminSecurityCenter({
       breadcrumb={`Admin & Security / ${
         tab === 'editor'
           ? 'Live Website Editor'
-          : tab === 'scheduling'
-            ? 'Smart Travel Scheduling'
-            : tab === 'instructors'
-              ? 'Instructor Franchise'
-              : tab === 'gallery'
-                ? 'Pass Gallery & Social Post'
-                : tab === 'reviews'
-                  ? 'Reviews & Photo Rebrander'
-                  : tab === 'governance'
-                    ? 'Enterprise, CMS & Backups'
-                    : 'Security Hardening'
+          : tab === 'academy'
+            ? 'Academy Modes & Overrides'
+            : tab === 'payments'
+              ? 'Bank Transfers & Stripe'
+              : tab === 'scheduling'
+                ? 'Smart Travel Scheduling'
+                : tab === 'instructors'
+                  ? 'Instructor Franchise'
+                  : tab === 'gallery'
+                    ? 'Pass Gallery & Social Post'
+                    : tab === 'reviews'
+                      ? 'Reviews & Photo Rebrander'
+                      : tab === 'governance'
+                        ? 'Enterprise, CMS & Backups'
+                        : 'Security Hardening'
       }`}
       unreadCount={unreadCount}
       onNavigate={onNavigate}
@@ -742,6 +752,26 @@ export function AdminSecurityCenter({
             >
               <Globe className="w-3.5 h-3.5" aria-hidden="true" />
               Website Editor
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('academy')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-md whitespace-nowrap ${
+                tab === 'academy' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+              Academy &amp; Modes
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('payments')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-md whitespace-nowrap ${
+                tab === 'payments' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              <Landmark className="w-3.5 h-3.5" aria-hidden="true" />
+              Bank Transfers &amp; Stripe
             </button>
             <button
               type="button"
@@ -2701,6 +2731,20 @@ export function AdminSecurityCenter({
               defaultDate={lessons[0]?.date}
             />
           </div>
+        )}
+
+        {tab === 'academy' && (
+          <AcademyModeControlsPanel
+            staffToken={staffToken}
+            onAuthExpired={onAuthExpired}
+          />
+        )}
+
+        {tab === 'payments' && (
+          <BankTransfersPaymentsPanel
+            staffToken={staffToken}
+            onAuthExpired={onAuthExpired}
+          />
         )}
 
         {tab === 'governance' && (

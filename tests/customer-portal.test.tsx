@@ -37,17 +37,18 @@ describe('CustomerBookingPortal UI & availability finder', () => {
           }),
         } as Response;
       }
+      const futureDate = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
       return {
         ok: true,
         json: async () => ({
-          date: '2026-12-20',
+          date: futureDate,
           timezone: 'Europe/London',
           slots: [
             {
               instructorId: 'inst-1',
               instructorName: 'Mohammed Farukh Khan',
               vehicle: 'BMW 320d M Sport (Manual)',
-              date: '2026-12-20',
+              date: futureDate,
               time: '10:00',
               durationHours: 2,
               timezone: 'Europe/London',

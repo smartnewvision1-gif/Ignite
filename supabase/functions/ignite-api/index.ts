@@ -18,7 +18,8 @@ const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const LOCKOUT_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 const PBKDF2_ITERATIONS = 150_000;
-const SAFETY_ALLOWANCE_MINUTES = 5;
+const MIN_APPOINTMENT_GAP_MINUTES = 25;
+const SAFETY_ALLOWANCE_MINUTES = 10;
 const PIN_REGEX = /^\d{4,8}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CV_POSTCODE_REGEX = /^CV[1-6]\s*\d[A-Z]{2}$/i;
@@ -975,7 +976,7 @@ Deno.serve(async (req: Request) => {
       crypto.getRandomValues(idBytes);
       const bookingId = `BK-${toHex(idBytes).toUpperCase()}`;
       const travelEst = estimateTravelMinutes('CV1 2GT', postcode);
-      const travelBuf = travelEst + SAFETY_ALLOWANCE_MINUTES;
+      const travelBuf = Math.max(MIN_APPOINTMENT_GAP_MINUTES, travelEst + SAFETY_ALLOWANCE_MINUTES);
       const createdAt = new Date().toISOString();
       const adminCopyEmail =
         typeof settings.businessEmail === 'string' && settings.businessEmail.trim()
@@ -1120,6 +1121,48 @@ Deno.serve(async (req: Request) => {
           `${bookingId} · Admin copy logged for ${adminCopyEmail} · Gross £${totalGbp.toFixed(2)} · Est. net £${estimatedNetPayoutGbp.toFixed(2)}`
         ),
       ];
+      // Record immutable legal consent snapshot (including optional explicit 14-day early-start request)
+      const activePolicyId = cleanStr(body.policyVersionId || 'pol-v1-0', 64) || 'pol-v1-0';
+      const existingConsents = ((await getCollection('academy_legal_consents')) as Record<string, unknown>[]) || [];
+      const newConsents: Record<string, unknown>[] = [
+        {
+          id: `LC-${bookingId}-TERMS`,
+          learnerEmail: email,
+          bookingId,
+          policyVersionId: activePolicyId,
+          consentType: 'terms_acceptance',
+          granted: true,
+          statementText: `Learner accepted Terms & Conditions and Privacy Policy (${activePolicyId}) at checkout.`,
+          createdAt,
+        },
+      ];
+      if (body.earlyStartConsent === true) {
+        newConsents.push(
+          {
+            id: `LC-${bookingId}-EARLY`,
+            learnerEmail: email,
+            bookingId,
+            policyVersionId: activePolicyId,
+            consentType: 'early_start_14day_request',
+            granted: true,
+            statementText:
+              'Learner expressly requested driving lessons to begin inside the statutory 14-day cooling-off period.',
+            createdAt,
+          },
+          {
+            id: `LC-${bookingId}-ACK`,
+            learnerEmail: email,
+            bookingId,
+            policyVersionId: activePolicyId,
+            consentType: 'early_start_acknowledgement',
+            granted: true,
+            statementText:
+              'Learner acknowledged proportional payment for lessons delivered before any statutory cancellation.',
+            createdAt,
+          }
+        );
+      }
+      tasks.push(setCollection('academy_legal_consents', [...newConsents, ...existingConsents].slice(0, 1000)));
       if (hasConcreteDateTime) {
         const lessons = Array.isArray(lessonsRaw) ? lessonsRaw : [];
         tasks.push(
@@ -1333,7 +1376,7 @@ Deno.serve(async (req: Request) => {
           const prevPc = String(prev.dropoffPostcode || prev.postcode || 'CV1 2GT');
           const nextPc = String(next.postcode || 'CV1 2GT');
           const staticMinutes = estimateTravelMinutes(prevPc, nextPc);
-          const requiredBuffer = staticMinutes + SAFETY_ALLOWANCE_MINUTES;
+          const requiredBuffer = Math.max(MIN_APPOINTMENT_GAP_MINUTES, staticMinutes + SAFETY_ALLOWANCE_MINUTES);
           const hasConflict = actualGap < requiredBuffer;
           const trafficWarning = !hasConflict && actualGap < requiredBuffer + 5;
           if (hasConflict) conflictCount++;
@@ -1361,7 +1404,7 @@ Deno.serve(async (req: Request) => {
             availableNextBookingTime: availTime,
             hasConflict,
             trafficWarning,
-            conflictReason: hasConflict ? `Gap of ${actualGap} min is shorter than required ${requiredBuffer} min (${staticMinutes}m drive + 5m safety).` : null,
+            conflictReason: hasConflict ? `Gap of ${actualGap} min is shorter than required ${requiredBuffer} min (min ${MIN_APPOINTMENT_GAP_MINUTES}m or ${staticMinutes}m drive + ${SAFETY_ALLOWANCE_MINUTES}m safety).` : null,
             navigationUrl: mapsDirUrl(prevPc, nextPc),
             source: 'coventry_matrix',
             verified: true,
@@ -1371,7 +1414,7 @@ Deno.serve(async (req: Request) => {
 
         const lastLesson = dayLessons[dayLessons.length - 1];
         const nextAvail = lastLesson
-          ? formatMinutes(ceilTo5Minutes(parseMinutes(String(lastLesson.time)) + Math.round((Number(lastLesson.durationHours) || 1) * 60) + SAFETY_ALLOWANCE_MINUTES + 10))
+          ? formatMinutes(ceilTo5Minutes(parseMinutes(String(lastLesson.time)) + Math.round((Number(lastLesson.durationHours) || 1) * 60) + Math.max(MIN_APPOINTMENT_GAP_MINUTES, SAFETY_ALLOWANCE_MINUTES + 10)))
           : '09:00';
 
         return {
@@ -1509,13 +1552,13 @@ Deno.serve(async (req: Request) => {
       const endMin = startMin + Math.round(durationHours * 60);
       const inWindow = startMin >= parseMinutes(cfgResp.earliestStartTime) && endMin <= parseMinutes(cfgResp.latestFinishTime);
       const est = estimateTravelMinutes('CV1 2GT', postcode);
-      const buf = est + SAFETY_ALLOWANCE_MINUTES;
+      const buf = Math.max(MIN_APPOINTMENT_GAP_MINUTES, est + SAFETY_ALLOWANCE_MINUTES);
       return json(req, {
         available: inWindow && !cfgResp.blockedDates.includes(date),
         requiredBufferBeforeMinutes: buf,
         requiredBufferAfterMinutes: buf,
         beforeJourney: { estimatedMinutes: est, requiredBufferMinutes: buf, source: 'coventry_matrix', trafficAware: false },
-        message: inWindow ? `Estimated Coventry travel buffer: ${buf} min (${est}m drive + 5m safety).` : `Lessons run ${cfgResp.earliestStartTime}–${cfgResp.latestFinishTime}.`,
+        message: inWindow ? `Estimated Coventry travel buffer: ${buf} min (min ${MIN_APPOINTMENT_GAP_MINUTES}m or ${est}m drive + ${SAFETY_ALLOWANCE_MINUTES}m safety).` : `Lessons run ${cfgResp.earliestStartTime}–${cfgResp.latestFinishTime}.`,
       });
     }
 
@@ -2147,6 +2190,1150 @@ Deno.serve(async (req: Request) => {
         status: 200,
         headers: { ...corsHeaders(req), 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' },
       });
+    }
+
+    // --- Master Academy Three-Phase Modes & Multi-Method Payments (safe fallback defaults) ---
+    const DEFAULT_ACADEMY = {
+      id: 'default',
+      operationalPhase: 'phase_1',
+      phase1BookingMode: 'option_a_request',
+      pauseNewBookings: false,
+      pauseReason: '',
+      pauseMessage: 'New bookings are temporarily paused while we update our schedule. Existing confirmed bookings remain unaffected.',
+      advanceNoticeDays: 7,
+      minGapMinutes: MIN_APPOINTMENT_GAP_MINUTES,
+      travelBufferMinutes: SAFETY_ALLOWANCE_MINUTES,
+      manualHoldHours: 24,
+      autoHoldMinutes: 30,
+      cancelNoticeHours: 24,
+      newLearnerApprovalRequired: true,
+      timezone: 'Europe/London',
+      diaryPrivateByDefault: true,
+      bacsEnabledSingle: true,
+      bacsEnabledPackage: true,
+      cashEnabledSingle: true,
+      cashEnabledPackage: false,
+      stripeEnabledSingle: false,
+      stripeEnabledPackage: false,
+      stripeMode: 'test',
+      stripeConnected: false,
+      stripeWebhookVerifiedAt: null as string | null,
+      bankDetailsVisibility: 'after_approval',
+      defaultInstructorId: 'inst-1',
+      updatedAt: new Date().toISOString(),
+      updatedBy: 'system',
+    };
+    const DEFAULT_BANK = {
+      businessAccountName: '',
+      bankName: '',
+      accountHolderName: '',
+      sortCode: '',
+      accountNumber: '',
+      paymentInstructions:
+        'Send the exact amount due via UK bank transfer (Faster Payments / BACS) using your unique payment reference.',
+      referenceInstructions:
+        'Enter your unique IDA reference exactly as shown in the bank reference field so we can match your payment swiftly.',
+      configured: false,
+      updatedAt: new Date().toISOString(),
+    };
+    const modeLabelOf = (phase: string, submode: string) => {
+      if (phase === 'phase_2') return 'Phase 2 — Multi-Instructor Driving School';
+      if (phase === 'phase_3') return 'Phase 3 — Fully Automated Driving Academy';
+      if (submode === 'option_b_manual_live') return 'Phase 1 · Option B — Live Availability with Manual Approval';
+      if (submode === 'option_c_auto_live') return 'Phase 1 · Option C — Live Automatic Booking';
+      return 'Phase 1 · Option A — Private Booking Requests';
+    };
+
+    const loadAcademySettings = async () => {
+      const stored = (await getCollection('academy_settings')) as Record<string, unknown> | null;
+      return stored ? { ...DEFAULT_ACADEMY, ...stored } : { ...DEFAULT_ACADEMY };
+    };
+    const loadBankCfg = async () => {
+      const stored = (await getCollection('academy_bank_config')) as Record<string, unknown> | null;
+      const merged = stored ? { ...DEFAULT_BANK, ...stored } : { ...DEFAULT_BANK };
+      return {
+        ...merged,
+        configured: Boolean(merged.sortCode && merged.accountNumber && merged.accountHolderName),
+      };
+    };
+    const maskBank = (b: typeof DEFAULT_BANK) => ({
+      configured: Boolean(b.sortCode && b.accountNumber && b.accountHolderName),
+      businessAccountName: b.businessAccountName || '',
+      bankName: b.bankName || '',
+      accountHolderName: b.accountHolderName || '',
+      sortCodeMasked: b.sortCode ? `**-**-${String(b.sortCode).replace(/\D/g, '').slice(-2)}` : '',
+      accountNumberMasked: b.accountNumber ? `****${String(b.accountNumber).replace(/\D/g, '').slice(-4)}` : '',
+      paymentInstructions: b.paymentInstructions || '',
+      referenceInstructions: b.referenceInstructions || '',
+      updatedAt: b.updatedAt || null,
+    });
+    const genPayRef = (existing: Set<string>) => {
+      const d = new Date();
+      const dd = String(d.getUTCDate()).padStart(2, '0');
+      const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+      for (let i = 0; i < 20; i++) {
+        const b = new Uint8Array(2);
+        crypto.getRandomValues(b);
+        const ref = `IDA-${dd}${mm}-${toHex(b).toUpperCase()}`;
+        if (!existing.has(ref)) return ref;
+      }
+      return `IDA-${dd}${mm}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
+    };
+    const activePolicy = () => ({
+      id: 'pol-v1-0',
+      versionCode: 'v1.0',
+      title: 'Ignite Driving Academy Standard Booking, Package & Cancellation Terms',
+      cancellationNoticeHours: 24,
+      statutoryCoolingOffDays: 14,
+      summaryText:
+        '24-hour notice for lesson cancellations/changes. Separate 14-day statutory cooling-off cancellation right for distance contracts under the UK Consumer Contracts Regulations 2013.',
+      active: true,
+    });
+    const stripeKeyConfigured = Boolean((Deno.env.get('STRIPE_SECRET_KEY') ?? '').trim());
+    const stripeWebhookConfigured = Boolean((Deno.env.get('STRIPE_WEBHOOK_SECRET') ?? '').trim());
+    const stripeEnvReady = stripeKeyConfigured && stripeWebhookConfigured;
+
+    if (method === 'GET' && path === '/api/academy/settings') {
+      const s = await loadAcademySettings();
+      return json(req, {
+        operationalPhase: s.operationalPhase,
+        phase1BookingMode: s.phase1BookingMode,
+        modeLabel: modeLabelOf(String(s.operationalPhase), String(s.phase1BookingMode)),
+        pauseNewBookings: Boolean(s.pauseNewBookings),
+        pauseMessage: s.pauseMessage,
+        advanceNoticeDays: s.advanceNoticeDays,
+        minGapMinutes: s.minGapMinutes,
+        travelBufferMinutes: s.travelBufferMinutes,
+        manualHoldHours: s.manualHoldHours,
+        autoHoldMinutes: s.autoHoldMinutes,
+        cancelNoticeHours: s.cancelNoticeHours,
+        newLearnerApprovalRequired: s.newLearnerApprovalRequired,
+        timezone: s.timezone,
+        diaryPrivateByDefault: s.diaryPrivateByDefault,
+        paymentMethods: {
+          single: {
+            bacs: Boolean(s.bacsEnabledSingle),
+            cash: Boolean(s.cashEnabledSingle),
+            stripe: Boolean(s.stripeEnabledSingle && s.stripeConnected && stripeEnvReady),
+          },
+          package: {
+            bacs: Boolean(s.bacsEnabledPackage),
+            cash: Boolean(s.cashEnabledPackage),
+            stripe: Boolean(s.stripeEnabledPackage && s.stripeConnected && stripeEnvReady),
+          },
+        },
+        stripeReady: Boolean(stripeEnvReady && s.stripeConnected),
+        bankDetailsVisibility: s.bankDetailsVisibility,
+        activePolicy: activePolicy(),
+      });
+    }
+
+    if (method === 'GET' && path === '/api/admin/academy/settings') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const s = await loadAcademySettings();
+      const history = ((await getCollection('academy_mode_history')) as unknown[]) || [];
+      return json(req, {
+        settings: s,
+        modeLabel: modeLabelOf(String(s.operationalPhase), String(s.phase1BookingMode)),
+        history,
+        stripeEnv: {
+          secretKeyConfigured: stripeKeyConfigured,
+          webhookSecretConfigured: stripeWebhookConfigured,
+        },
+      });
+    }
+
+    if (method === 'PUT' && path === '/api/admin/academy/settings') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const body = await req.json().catch(() => ({}));
+      const current = await loadAcademySettings();
+      if (
+        (body?.stripeEnabledSingle || body?.stripeEnabledPackage) &&
+        body?.stripeMode === 'live' &&
+        (!stripeEnvReady || !current.stripeConnected)
+      ) {
+        return json(req, {
+          error: 'Cannot activate live Stripe card payments until STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are connected and verified on the server.',
+        }, 400);
+      }
+      const next = {
+        ...current,
+        operationalPhase: body?.operationalPhase ?? current.operationalPhase,
+        phase1BookingMode: body?.phase1BookingMode ?? current.phase1BookingMode,
+        pauseNewBookings: body?.pauseNewBookings ?? current.pauseNewBookings,
+        pauseReason: body?.pauseReason !== undefined ? cleanStr(body.pauseReason, 160) : current.pauseReason,
+        pauseMessage: body?.pauseMessage !== undefined ? cleanStr(body.pauseMessage, 400) : current.pauseMessage,
+        manualHoldHours: body?.manualHoldHours !== undefined ? Math.max(1, Math.min(168, Number(body.manualHoldHours) || 24)) : current.manualHoldHours,
+        autoHoldMinutes: body?.autoHoldMinutes !== undefined ? Math.max(10, Math.min(120, Number(body.autoHoldMinutes) || 30)) : current.autoHoldMinutes,
+        newLearnerApprovalRequired: body?.newLearnerApprovalRequired ?? current.newLearnerApprovalRequired,
+        bacsEnabledSingle: body?.bacsEnabledSingle ?? current.bacsEnabledSingle,
+        bacsEnabledPackage: body?.bacsEnabledPackage ?? current.bacsEnabledPackage,
+        cashEnabledSingle: body?.cashEnabledSingle ?? current.cashEnabledSingle,
+        cashEnabledPackage: body?.cashEnabledPackage ?? current.cashEnabledPackage,
+        stripeEnabledSingle: stripeEnvReady ? (body?.stripeEnabledSingle ?? current.stripeEnabledSingle) : false,
+        stripeEnabledPackage: stripeEnvReady ? (body?.stripeEnabledPackage ?? current.stripeEnabledPackage) : false,
+        stripeMode: body?.stripeMode ?? current.stripeMode,
+        bankDetailsVisibility: body?.bankDetailsVisibility ?? current.bankDetailsVisibility,
+        updatedAt: new Date().toISOString(),
+        updatedBy: auth.user.role,
+      };
+      await setCollection('academy_settings', next);
+      const modeChanged =
+        next.operationalPhase !== current.operationalPhase ||
+        next.phase1BookingMode !== current.phase1BookingMode ||
+        next.pauseNewBookings !== current.pauseNewBookings;
+      if (modeChanged) {
+        const hist = ((await getCollection('academy_mode_history')) as unknown[]) || [];
+        await setCollection('academy_mode_history', [
+          {
+            id: `mh-${Date.now().toString(36)}`,
+            previousPhase: current.operationalPhase,
+            newPhase: next.operationalPhase,
+            previousSubmode: current.phase1BookingMode,
+            newSubmode: next.phase1BookingMode,
+            pauseChangedTo: next.pauseNewBookings !== current.pauseNewBookings ? next.pauseNewBookings : null,
+            reason: cleanStr(body?.reason || 'Owner dashboard update', 240),
+            changedBy: auth.user.role,
+            changedAt: next.updatedAt,
+          },
+          ...hist,
+        ].slice(0, 200));
+        await appendAudit('academy.mode_changed', auth.user.role, modeLabelOf(String(next.operationalPhase), String(next.phase1BookingMode)));
+      }
+      return json(req, {
+        settings: next,
+        modeLabel: modeLabelOf(String(next.operationalPhase), String(next.phase1BookingMode)),
+        preservedPendingRequests: true,
+      });
+    }
+
+    if (method === 'POST' && path === '/api/admin/academy/pause') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const body = await req.json().catch(() => ({}));
+      const prev = await loadAcademySettings();
+      const paused = Boolean(body?.paused);
+      const nowIso = new Date().toISOString();
+      const next = {
+        ...prev,
+        pauseNewBookings: paused,
+        pauseReason: cleanStr(body?.reason, 160),
+        pauseMessage: cleanStr(body?.message || body?.publicMessage, 400) || prev.pauseMessage || DEFAULT_ACADEMY.pauseMessage,
+        updatedAt: nowIso,
+        updatedBy: auth.user.role,
+      };
+      await setCollection('academy_settings', next);
+      const hist = ((await getCollection('academy_mode_history')) as unknown[]) || [];
+      await setCollection('academy_mode_history', [
+        {
+          id: `mh-${Date.now().toString(36)}`,
+          previousPhase: prev.operationalPhase,
+          newPhase: next.operationalPhase,
+          previousSubmode: prev.phase1BookingMode,
+          newSubmode: next.phase1BookingMode,
+          pauseChangedTo: paused,
+          reason: next.pauseReason || (paused ? 'Emergency pause enabled' : 'Bookings resumed'),
+          changedBy: auth.user.role,
+          changedAt: nowIso,
+        },
+        ...hist,
+      ].slice(0, 200));
+      await appendAudit(paused ? 'academy.bookings.paused' : 'academy.bookings.resumed', auth.user.role, next.pauseReason || 'Owner toggle');
+      return json(req, { ok: true, settings: next });
+    }
+
+    if (method === 'GET' && path === '/api/admin/bank-config') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const cfg = await loadBankCfg();
+      return json(req, { config: cfg, masked: maskBank(cfg) });
+    }
+
+    if (method === 'PUT' && path === '/api/admin/bank-config') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const body = await req.json().catch(() => ({}));
+      const next = {
+        businessAccountName: cleanStr(body?.businessAccountName, 120),
+        bankName: cleanStr(body?.bankName, 120),
+        accountHolderName: cleanStr(body?.accountHolderName, 120),
+        sortCode: cleanStr(body?.sortCode, 20),
+        accountNumber: cleanStr(body?.accountNumber, 20).replace(/\D/g, ''),
+        paymentInstructions: cleanStr(body?.paymentInstructions, 600) || DEFAULT_BANK.paymentInstructions,
+        referenceInstructions: cleanStr(body?.referenceInstructions, 400) || DEFAULT_BANK.referenceInstructions,
+        configured: false,
+        updatedAt: new Date().toISOString(),
+      };
+      next.configured = Boolean(next.sortCode && next.accountNumber && next.accountHolderName);
+      await setCollection('academy_bank_config', next);
+      await appendAudit('bank.config.updated', auth.user.role, next.bankName || 'Private bank config');
+      return json(req, { ok: true, config: next, masked: maskBank(next) });
+    }
+
+    if (method === 'POST' && path === '/api/academy/requests') {
+      const settings = await loadAcademySettings();
+      if (settings.pauseNewBookings) {
+        return json(req, { error: String(settings.pauseMessage || 'New bookings are temporarily paused.') }, 409);
+      }
+      const body = await req.json().catch(() => ({}));
+      const learnerName = cleanStr(body?.learnerName, 100);
+      const learnerEmail = cleanStr(body?.learnerEmail, 140).toLowerCase();
+      const phone = cleanStr(body?.phone || body?.learnerPhone, 40);
+      const postcode = cleanStr(body?.postcode, 12).toUpperCase();
+      if (!learnerName || !EMAIL_REGEX.test(learnerEmail) || !CV_POSTCODE_REGEX.test(postcode)) {
+        return json(req, { error: 'Enter your name, a valid email, and a Coventry CV1–CV6 postcode.' }, 400);
+      }
+      const list = ((await getCollection('academy_requests')) as Record<string, unknown>[]) || [];
+      const reqId = `REQ-${Date.now().toString(36).toUpperCase()}`;
+      const record = {
+        id: reqId,
+        learnerEmail,
+        learnerName,
+        phone,
+        postcode,
+        pickupAddress: cleanStr(body?.pickupAddress, 200),
+        dropoffLocation: cleanStr(body?.dropoffLocation, 200),
+        instructorId: cleanStr(body?.instructorId || 'inst-1', 60),
+        packageId: cleanStr(body?.packageId || 'single2', 40),
+        packageLabel: cleanStr(body?.packageLabel || 'Driving Lesson', 120),
+        durationMinutes: Math.max(30, Math.round(Number(body?.durationMinutes) || (Number(body?.hours) || 2) * 60)),
+        preferredDate: cleanStr(body?.preferredDate || body?.requestedDate, 12),
+        preferredTimeRange: cleanStr(body?.preferredTimeRange, 40),
+        selectedStartTime: cleanStr(body?.selectedStartTime || body?.requestedTime, 12),
+        transmission: cleanStr(body?.transmission || 'Manual', 24),
+        amountDuePence: Math.max(0, Math.round(Number(body?.amountDuePence ?? body?.amountPence) || 0)),
+        submittedPhase: settings.operationalPhase,
+        submittedSubmode: settings.phase1BookingMode,
+        policyVersionId: 'pol-v1-0',
+        requestStatus: 'pending',
+        alternativeDate: null as string | null,
+        alternativeTime: null as string | null,
+        ownerNote: '',
+        holdExpiresAt: null as string | null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      await setCollection('academy_requests', [record, ...list]);
+      await appendAudit('booking.request.created', 'learner', `${reqId} · ${learnerName}`);
+      return json(req, { ok: true, request: record }, 201);
+    }
+
+    if (method === 'GET' && path === '/api/admin/requests') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const list = ((await getCollection('academy_requests')) as Record<string, unknown>[]) || [];
+      const nowMs = Date.now();
+      const nowIso = new Date().toISOString();
+      let changed = 0;
+      const updated = list.map((r) => {
+        if (
+          r.requestStatus === 'approved_awaiting_payment' &&
+          typeof r.holdExpiresAt === 'string' &&
+          Date.parse(r.holdExpiresAt) < nowMs
+        ) {
+          changed += 1;
+          return { ...r, requestStatus: 'expired', updatedAt: nowIso };
+        }
+        return r;
+      });
+      if (changed > 0) await setCollection('academy_requests', updated);
+      return json(req, { requests: updated });
+    }
+
+    const reqActionMatch = path.match(/^\/api\/admin\/requests\/([^/]+)\/action$/);
+    if (method === 'POST' && reqActionMatch) {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const reqId = decodeURIComponent(reqActionMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const list = ((await getCollection('academy_requests')) as Record<string, unknown>[]) || [];
+      const idx = list.findIndex((r) => String(r.id) === reqId);
+      if (idx === -1) return json(req, { error: 'Request not found.' }, 404);
+      const action = cleanStr(body?.action, 24);
+      const settings = await loadAcademySettings();
+      const nowIso = new Date().toISOString();
+      const holdHours = Number(settings.manualHoldHours) || 24;
+      const deadline = new Date(Date.now() + holdHours * 3600_000).toISOString();
+      const current = list[idx];
+      if (action === 'approve') {
+        list[idx] = {
+          ...current,
+          requestStatus: 'approved_awaiting_payment',
+          holdExpiresAt: deadline,
+          ownerNote: cleanStr(body?.ownerNote || body?.ownerMessage, 500),
+          updatedAt: nowIso,
+        };
+      } else if (action === 'decline') {
+        list[idx] = {
+          ...current,
+          requestStatus: 'declined',
+          ownerNote: cleanStr(body?.ownerNote || body?.ownerMessage, 500),
+          updatedAt: nowIso,
+        };
+      } else if (action === 'offer_alternative') {
+        list[idx] = {
+          ...current,
+          requestStatus: 'alternative_offered',
+          alternativeDate: cleanStr(body?.alternativeDate, 12) || null,
+          alternativeTime: cleanStr(body?.alternativeTime, 12) || null,
+          ownerNote: cleanStr(body?.ownerNote || body?.ownerMessage, 500),
+          updatedAt: nowIso,
+        };
+      } else {
+        return json(req, { error: 'Invalid request action.' }, 400);
+      }
+      await setCollection('academy_requests', list);
+      await appendAudit(`booking.request.${action}`, auth.user.role, reqId);
+      return json(req, { ok: true, request: list[idx] });
+    }
+
+    if (method === 'GET' && path === '/api/admin/payments') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const payments = ((await getCollection('academy_payments')) as unknown[]) || [];
+      const notifications = ((await getCollection('academy_payment_notifications')) as unknown[]) || [];
+      return json(req, { payments, notifications });
+    }
+
+    if (method === 'POST' && path === '/api/payments/bank-transfer') {
+      const body = await req.json().catch(() => ({}));
+      const learnerName = cleanStr(body?.learnerName, 100);
+      const learnerEmail = cleanStr(body?.learnerEmail, 140).toLowerCase();
+      const amountDuePence = Math.max(100, Math.round(Number(body?.amountDuePence) || 0));
+      if (!learnerName || !EMAIL_REGEX.test(learnerEmail)) {
+        return json(req, { error: 'Valid learner name and email are required.' }, 400);
+      }
+      const payments = ((await getCollection('academy_payments')) as Record<string, unknown>[]) || [];
+      const existingRefs = new Set(payments.map((p) => String(p.paymentReference || '')));
+      const paymentRef = genPayRef(existingRefs);
+      const idBytes = new Uint8Array(4);
+      crypto.getRandomValues(idBytes);
+      const paymentId = `PAY-${toHex(idBytes).toUpperCase()}`;
+      const settings = await loadAcademySettings();
+      const bank = await loadBankCfg();
+      const nowIso = new Date().toISOString();
+      const record = {
+        id: paymentId,
+        paymentReference: paymentRef,
+        bookingId: cleanStr(body?.bookingId, 60) || null,
+        bookingRequestId: cleanStr(body?.bookingRequestId, 60) || null,
+        packagePurchaseId: cleanStr(body?.packagePurchaseId, 60) || null,
+        learnerEmail,
+        learnerName,
+        instructorId: cleanStr(body?.instructorId || 'inst-1', 60),
+        method: 'bank_transfer_bacs',
+        amountDuePence,
+        amountReceivedPence: 0,
+        refundedPence: 0,
+        currency: 'GBP',
+        paymentStatus: 'awaiting_payment',
+        verificationStatus: 'unverified',
+        receivedDate: null,
+        reservationDeadline: cleanStr(body?.reservationDeadline, 40) || new Date(Date.now() + 24 * 3600_000).toISOString(),
+        latePaymentFlag: false,
+        privateNote: '',
+        verifiedBy: null,
+        verifiedAt: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await setCollection('academy_payments', [record, ...payments]);
+      await appendAudit('payment.bacs.created', 'learner', `${paymentRef} · £${(amountDuePence / 100).toFixed(2)}`);
+      const showRaw = settings.bankDetailsVisibility === 'always_checkout' || Boolean(body?.bookingApproved);
+      return json(req, {
+        ok: true,
+        payment: record,
+        bankDetails: showRaw ? bank : maskBank(bank),
+        bankDetailsReleased: showRaw,
+      }, 201);
+    }
+
+    const payNotifyMatch = path.match(/^\/api\/payments\/([^/]+)\/notify$/);
+    if (method === 'POST' && payNotifyMatch) {
+      const paymentId = decodeURIComponent(payNotifyMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const payments = ((await getCollection('academy_payments')) as Record<string, unknown>[]) || [];
+      const idx = payments.findIndex((p) => String(p.id) === paymentId || String(p.paymentReference) === paymentId);
+      if (idx === -1) return json(req, { error: 'Payment record not found.' }, 404);
+      const current = payments[idx];
+      // Critical rule: a learner notification NEVER marks a bank transfer as verified/paid!
+      const nowIso = new Date().toISOString();
+      const note = {
+        id: `PN-${Date.now().toString(36).toUpperCase()}`,
+        paymentId: String(current.id),
+        paymentReference: String(current.paymentReference),
+        learnerEmail: cleanStr(body?.learnerEmail || current.learnerEmail, 140).toLowerCase(),
+        claimedAmountPence: Math.max(0, Math.round(Number(body?.claimedAmountPence) || Number(current.amountDuePence) || 0)),
+        transferDate: cleanStr(body?.transferDate, 12) || nowIso.slice(0, 10),
+        senderReferenceUsed: cleanStr(body?.senderReferenceUsed || current.paymentReference, 80),
+        learnerNote: cleanStr(body?.learnerNote, 400),
+        receiptFilename: cleanStr(body?.receiptFilename, 140),
+        reviewStatus: 'pending',
+        createdAt: nowIso,
+      };
+      payments[idx] = {
+        ...current,
+        paymentStatus:
+          current.paymentStatus === 'verified_paid'
+            ? 'verified_paid'
+            : 'payment_notification_received',
+        verificationStatus:
+          current.verificationStatus === 'verified' ? 'verified' : 'pending_review',
+        updatedAt: nowIso,
+      };
+      const notifications = ((await getCollection('academy_payment_notifications')) as unknown[]) || [];
+      await setCollection('academy_payments', payments);
+      await setCollection('academy_payment_notifications', [note, ...notifications]);
+      await appendAudit('payment.notification.received', 'learner', `${current.paymentReference} (awaiting bank verification)`);
+      return json(req, {
+        ok: true,
+        payment: payments[idx],
+        notification: note,
+        message: 'Thank you — your transfer notification has been received and marked as Awaiting Verification. We will confirm your booking once funds arrive in our bank account.',
+      });
+    }
+
+    const payVerifyMatch = path.match(/^\/api\/admin\/payments\/([^/]+)\/verify$/);
+    if (method === 'POST' && payVerifyMatch) {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const paymentId = decodeURIComponent(payVerifyMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const payments = ((await getCollection('academy_payments')) as Record<string, unknown>[]) || [];
+      const idx = payments.findIndex((p) => String(p.id) === paymentId || String(p.paymentReference) === paymentId);
+      if (idx === -1) return json(req, { error: 'Payment not found.' }, 404);
+      const current = payments[idx];
+      const receivedPence = Math.max(0, Math.round(Number(body?.amountReceivedPence) || Number(current.amountDuePence) || 0));
+      const newTotal = (Number(current.amountReceivedPence) || 0) + (body?.replaceAmount ? 0 : receivedPence);
+      const effectiveTotal = body?.replaceAmount ? receivedPence : newTotal;
+      const due = Number(current.amountDuePence) || 0;
+      const isFull = effectiveTotal >= due && due > 0;
+      const deadlineMs = current.reservationDeadline ? Date.parse(String(current.reservationDeadline)) : NaN;
+      const lateFlag = Boolean(!Number.isNaN(deadlineMs) && Date.now() > deadlineMs);
+      const nowIso = new Date().toISOString();
+      payments[idx] = {
+        ...current,
+        amountReceivedPence: effectiveTotal,
+        receivedDate: cleanStr(body?.receivedDate, 12) || nowIso.slice(0, 10),
+        paymentStatus: isFull ? 'verified_paid' : effectiveTotal > 0 ? 'partially_paid' : 'awaiting_verification',
+        verificationStatus: isFull ? 'verified' : 'partial',
+        latePaymentFlag: lateFlag,
+        privateNote: body?.privateNote !== undefined ? cleanStr(body.privateNote, 500) : current.privateNote,
+        verifiedBy: auth.user.role,
+        verifiedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await setCollection('academy_payments', payments);
+      await appendAudit('payment.verified', auth.user.role, `${current.paymentReference} · £${(effectiveTotal / 100).toFixed(2)}${lateFlag ? ' [LATE]' : ''}`);
+      return json(req, { ok: true, payment: payments[idx], latePaymentFlag: lateFlag });
+    }
+
+    const payRejectMatch = path.match(/^\/api\/admin\/payments\/([^/]+)\/reject$/);
+    if (method === 'POST' && payRejectMatch) {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const paymentId = decodeURIComponent(payRejectMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const payments = ((await getCollection('academy_payments')) as Record<string, unknown>[]) || [];
+      const idx = payments.findIndex((p) => String(p.id) === paymentId || String(p.paymentReference) === paymentId);
+      if (idx === -1) return json(req, { error: 'Payment not found.' }, 404);
+      payments[idx] = {
+        ...payments[idx],
+        paymentStatus: 'payment_failed',
+        verificationStatus: 'rejected',
+        privateNote: cleanStr(body?.reason || body?.privateNote, 500),
+        updatedAt: new Date().toISOString(),
+      };
+      await setCollection('academy_payments', payments);
+      await appendAudit('payment.rejected', auth.user.role, `${payments[idx].paymentReference}`);
+      return json(req, { ok: true, payment: payments[idx] });
+    }
+
+    if (method === 'POST' && path === '/api/admin/payments/cash') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const body = await req.json().catch(() => ({}));
+      const amountPence = Math.max(100, Math.round(Number(body?.amountPence) || 0));
+      const learnerName = cleanStr(body?.learnerName, 100);
+      const learnerEmail = cleanStr(body?.learnerEmail, 140).toLowerCase();
+      if (!learnerName) return json(req, { error: 'Learner name is required.' }, 400);
+      const payments = ((await getCollection('academy_payments')) as Record<string, unknown>[]) || [];
+      const ref = genPayRef(new Set(payments.map((p) => String(p.paymentReference || ''))));
+      const nowIso = new Date().toISOString();
+      const record = {
+        id: `CASH-${Date.now().toString(36).toUpperCase()}`,
+        paymentReference: ref,
+        bookingId: cleanStr(body?.bookingId, 60) || null,
+        learnerName,
+        learnerEmail: learnerEmail || 'cash@local',
+        instructorId: cleanStr(body?.instructorId || 'inst-1', 60),
+        method: 'cash',
+        amountDuePence: amountPence,
+        amountReceivedPence: amountPence,
+        refundedPence: 0,
+        currency: 'GBP',
+        paymentStatus: 'verified_paid',
+        verificationStatus: 'verified',
+        receivedDate: cleanStr(body?.receivedDate, 12) || nowIso.slice(0, 10),
+        latePaymentFlag: false,
+        privateNote: cleanStr(body?.privateNote, 500),
+        verifiedBy: auth.user.role,
+        verifiedAt: nowIso,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await setCollection('academy_payments', [record, ...payments]);
+      await appendAudit('payment.cash.recorded', auth.user.role, `${ref} · £${(amountPence / 100).toFixed(2)}`);
+      return json(req, { ok: true, payment: record }, 201);
+    }
+
+    if (method === 'POST' && path === '/api/admin/stripe/test-connection') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      if (!stripeKeyConfigured) {
+        return json(req, {
+          ok: false,
+          connected: false,
+          message: 'Stripe is disabled and ready for future activation. Add STRIPE_SECRET_KEY in Supabase Secrets when you register your Stripe account.',
+        });
+      }
+      return json(req, {
+        ok: true,
+        connected: true,
+        message: 'STRIPE_SECRET_KEY is detected on the server.',
+      });
+    }
+
+    if (method === 'GET' && path === '/api/admin/learners') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      return json(req, { learners: ((await getCollection('academy_learners')) as unknown[]) || [] });
+    }
+
+    const learnerPatchMatch = path.match(/^\/api\/admin\/learners\/([^/]+)\/approval$/);
+    if (method === 'PATCH' && learnerPatchMatch) {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const id = decodeURIComponent(learnerPatchMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const list = ((await getCollection('academy_learners')) as Record<string, unknown>[]) || [];
+      const idx = list.findIndex((l) => String(l.id) === id || String(l.email) === id.toLowerCase());
+      const nowIso = new Date().toISOString();
+      if (idx === -1) {
+        const entry = {
+          id,
+          email: cleanStr(body?.email || id, 140).toLowerCase(),
+          fullName: cleanStr(body?.fullName || id, 100),
+          approvalStatus: cleanStr(body?.approvalStatus || 'awaiting_approval', 32),
+          autoBookingApproved: Boolean(body?.autoBookingApproved),
+          notes: cleanStr(body?.notes, 400),
+          updatedAt: nowIso,
+        };
+        await setCollection('academy_learners', [entry, ...list]);
+        return json(req, { ok: true, learner: entry });
+      }
+      list[idx] = {
+        ...list[idx],
+        ...(body?.approvalStatus ? { approvalStatus: body.approvalStatus } : {}),
+        ...(body?.autoBookingApproved !== undefined ? { autoBookingApproved: Boolean(body.autoBookingApproved) } : {}),
+        ...(body?.notes !== undefined ? { notes: cleanStr(body.notes, 400) } : {}),
+        updatedAt: nowIso,
+      };
+      await setCollection('academy_learners', list);
+      return json(req, { ok: true, learner: list[idx] });
+    }
+
+    if (method === 'GET' && path === '/api/academy/wallet') {
+      const email = cleanStr(url.searchParams.get('email'), 140).toLowerCase();
+      const ledger = ((await getCollection('academy_credit_ledger')) as Record<string, unknown>[]) || [];
+      const entries = email ? ledger.filter((e) => String(e.learnerEmail).toLowerCase() === email) : [];
+      const balanceMinutes = entries.reduce((sum, e) => sum + (Number(e.deltaMinutes) || 0), 0);
+      return json(req, { balanceMinutes, balanceHours: Number((balanceMinutes / 60).toFixed(2)), entries });
+    }
+
+    if (method === 'GET' && path === '/api/admin/overrides') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      return json(req, { overrides: ((await getCollection('academy_overrides')) as unknown[]) || [] });
+    }
+
+    if (method === 'POST' && path === '/api/admin/overrides') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const body = await req.json().catch(() => ({}));
+      const reason = cleanStr(body?.reason, 500);
+      if (!reason || reason.length < 5) {
+        return json(req, { error: 'A clear written reason (at least 5 characters) is mandatory for every owner override.' }, 400);
+      }
+      const targetRef = cleanStr(body?.targetRef || body?.targetId, 80);
+      const executeAction = cleanStr(body?.executeAction, 40);
+      const nowIso = new Date().toISOString();
+      let previousValue: unknown = body?.previousValue ?? body?.beforeState ?? null;
+      let newValue: unknown = body?.newValue ?? body?.afterState ?? null;
+      let executed = false;
+
+      if (executeAction === 'waive_payment' && targetRef) {
+        const payments = ((await getCollection('academy_payments')) as Record<string, unknown>[]) || [];
+        const pIdx = payments.findIndex(
+          (p) => String(p.id) === targetRef || String(p.paymentReference) === targetRef
+        );
+        if (pIdx !== -1) {
+          previousValue = {
+            paymentStatus: payments[pIdx].paymentStatus,
+            amountReceivedPence: payments[pIdx].amountReceivedPence,
+          };
+          payments[pIdx] = {
+            ...payments[pIdx],
+            paymentStatus: 'verified_paid',
+            verificationStatus: 'verified',
+            amountReceivedPence: payments[pIdx].amountDuePence,
+            receivedDate: nowIso.slice(0, 10),
+            privateNote: `OVERRIDE: ${reason}`,
+            verifiedBy: 'owner_override',
+            verifiedAt: nowIso,
+            updatedAt: nowIso,
+          };
+          await setCollection('academy_payments', payments);
+          newValue = {
+            paymentStatus: 'verified_paid',
+            amountReceivedPence: payments[pIdx].amountDuePence,
+            waived: true,
+          };
+          executed = true;
+        }
+      } else if (
+        (executeAction === 'extend_hold_24h' ||
+          executeAction === 'force_confirm_request' ||
+          executeAction === 'force_cancel_request') &&
+        targetRef
+      ) {
+        const requests = ((await getCollection('academy_requests')) as Record<string, unknown>[]) || [];
+        const rIdx = requests.findIndex((r) => String(r.id) === targetRef);
+        if (rIdx !== -1) {
+          previousValue = {
+            requestStatus: requests[rIdx].requestStatus,
+            holdExpiresAt: requests[rIdx].holdExpiresAt ?? null,
+          };
+          if (executeAction === 'extend_hold_24h') {
+            requests[rIdx] = {
+              ...requests[rIdx],
+              requestStatus: 'approved_awaiting_payment',
+              holdExpiresAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
+              updatedAt: nowIso,
+            };
+          } else if (executeAction === 'force_confirm_request') {
+            requests[rIdx] = { ...requests[rIdx], requestStatus: 'confirmed', updatedAt: nowIso };
+          } else {
+            requests[rIdx] = { ...requests[rIdx], requestStatus: 'cancelled', updatedAt: nowIso };
+          }
+          await setCollection('academy_requests', requests);
+          newValue = {
+            requestStatus: requests[rIdx].requestStatus,
+            holdExpiresAt: requests[rIdx].holdExpiresAt ?? null,
+          };
+          executed = true;
+        }
+      }
+
+      const list = ((await getCollection('academy_overrides')) as unknown[]) || [];
+      const entry = {
+        id: `OVR-${Date.now().toString(36).toUpperCase()}`,
+        category: cleanStr(body?.category || 'booking', 32),
+        action: cleanStr(body?.action || body?.actionSummary || 'manual_override', 80),
+        targetRef,
+        reason,
+        previousValue,
+        newValue,
+        adminActor: auth.user.role,
+        createdAt: nowIso,
+      };
+      await setCollection('academy_overrides', [entry, ...list].slice(0, 300));
+      await appendAudit('owner.override', auth.user.role, `${entry.category} · ${entry.targetRef} · ${reason}`);
+      return json(req, { ok: true, override: entry, executed }, 201);
+    }
+
+    if (method === 'POST' && path === '/api/academy/statutory-cancel') {
+      const body = await req.json().catch(() => ({}));
+      const learnerName = cleanStr(body?.learnerName, 100);
+      const learnerEmail = cleanStr(body?.learnerEmail, 140).toLowerCase();
+      const bookingRef = cleanStr(body?.bookingRef, 60);
+      if (!learnerName || !EMAIL_REGEX.test(learnerEmail)) {
+        return json(req, { error: 'Please provide your full name and email address.' }, 400);
+      }
+      const list = ((await getCollection('academy_refunds')) as unknown[]) || [];
+      const record = {
+        id: `REF-${Date.now().toString(36).toUpperCase()}`,
+        bookingRef,
+        learnerName,
+        learnerEmail,
+        reasonType: 'statutory_14_day',
+        status: 'pending_review',
+        reason: cleanStr(body?.reason || 'Statutory 14-day distance-contract cancellation request', 600),
+        grossPaidPence: Math.max(0, Math.round(Number(body?.grossPaidPence) || 0)),
+        usedLessonValuePence: Math.max(0, Math.round(Number(body?.usedLessonValuePence) || 0)),
+        refundAmountPence: Math.max(0, Math.round(Number(body?.refundAmountPence) || 0)),
+        createdAt: new Date().toISOString(),
+      };
+      await setCollection('academy_refunds', [record, ...list]);
+      await appendAudit('statutory.cancel.requested', 'learner', `${record.id} · ${bookingRef}`);
+      return json(req, { ok: true, refund: record }, 201);
+    }
+
+    if (method === 'GET' && path === '/api/admin/refunds') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      return json(req, { refunds: ((await getCollection('academy_refunds')) as unknown[]) || [] });
+    }
+
+    if (method === 'POST' && path === '/api/academy/complaints') {
+      const body = await req.json().catch(() => ({}));
+      const learnerName = cleanStr(body?.learnerName, 100);
+      const learnerEmail = cleanStr(body?.learnerEmail, 140).toLowerCase();
+      const subject = cleanStr(body?.subject, 160);
+      const details = cleanStr(body?.details, 1500);
+      if (!learnerName || !EMAIL_REGEX.test(learnerEmail) || !subject || !details) {
+        return json(req, { error: 'Please complete your name, email, subject, and details.' }, 400);
+      }
+      const list = ((await getCollection('academy_complaints')) as unknown[]) || [];
+      const nowIso = new Date().toISOString();
+      const entry = {
+        id: `CMP-${Date.now().toString(36).toUpperCase()}`,
+        learnerName,
+        learnerEmail,
+        subject,
+        details,
+        status: 'open',
+        responseText: '',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await setCollection('academy_complaints', [entry, ...list]);
+      await appendAudit('complaint.submitted', 'learner', `${entry.id} · ${subject}`);
+      return json(req, { ok: true, complaint: entry }, 201);
+    }
+
+    if (method === 'GET' && path === '/api/admin/complaints') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      return json(req, { complaints: ((await getCollection('academy_complaints')) as unknown[]) || [] });
+    }
+
+    const complaintPatchMatch = path.match(/^\/api\/admin\/complaints\/([^/]+)$/);
+    if (method === 'PATCH' && complaintPatchMatch) {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const id = decodeURIComponent(complaintPatchMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const list = ((await getCollection('academy_complaints')) as Record<string, unknown>[]) || [];
+      const idx = list.findIndex((c) => String(c.id) === id);
+      if (idx === -1) return json(req, { error: 'Complaint not found.' }, 404);
+      list[idx] = {
+        ...list[idx],
+        status: cleanStr(body?.status || list[idx].status, 24),
+        responseText: body?.responseText !== undefined ? cleanStr(body.responseText, 1500) : list[idx].responseText,
+        updatedAt: new Date().toISOString(),
+      };
+      await setCollection('academy_complaints', list);
+      return json(req, { ok: true, complaint: list[idx] });
+    }
+
+    if (method === 'GET' && path === '/api/academy/waiting-list') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      return json(req, { waitingList: ((await getCollection('academy_waiting_list')) as unknown[]) || [] });
+    }
+
+    if (method === 'POST' && path === '/api/academy/waiting-list') {
+      const body = await req.json().catch(() => ({}));
+      const learnerName = cleanStr(body?.learnerName, 80);
+      const learnerEmail = cleanStr(body?.learnerEmail, 120).toLowerCase();
+      const postcode = cleanStr(body?.postcode, 12).toUpperCase();
+      if (!learnerName || !EMAIL_REGEX.test(learnerEmail) || !CV_POSTCODE_REGEX.test(postcode)) {
+        return json(req, { error: 'Enter your name, valid email, and a Coventry CV1–CV6 postcode.' }, 400);
+      }
+      const list = ((await getCollection('academy_waiting_list')) as unknown[]) || [];
+      const entry = {
+        id: `WL-${Date.now().toString(36).toUpperCase()}`,
+        learnerName,
+        learnerEmail,
+        postcode,
+        transmission: cleanStr(body?.transmission || 'Manual', 24),
+        preferredDays: cleanStr(body?.preferredDays || 'Any', 60),
+        preferredTimeRange: cleanStr(body?.preferredTimeRange || 'Any', 60),
+        status: 'waiting',
+        createdAt: new Date().toISOString(),
+      };
+      await setCollection('academy_waiting_list', [entry, ...list]);
+      return json(req, { ok: true, entry }, 201);
+    }
+
+    const wlPatchMatch = path.match(/^\/api\/admin\/waiting-list\/([^/]+)$/);
+    if (method === 'PATCH' && wlPatchMatch) {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const wlId = decodeURIComponent(wlPatchMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const status = cleanStr(body?.status, 24);
+      if (!['waiting', 'notified', 'booked', 'removed'].includes(status)) {
+        return json(req, { error: 'Invalid waiting list status.' }, 400);
+      }
+      const list = ((await getCollection('academy_waiting_list')) as Record<string, unknown>[]) || [];
+      const idx = list.findIndex((w) => String(w.id) === wlId);
+      if (idx === -1) return json(req, { error: 'Waiting list entry not found.' }, 404);
+      list[idx] = { ...list[idx], status };
+      await setCollection('academy_waiting_list', list);
+      await appendAudit('waiting_list.updated', auth.user.role, `${wlId} -> ${status}`);
+      return json(req, { ok: true, entry: list[idx] });
+    }
+
+    if (method === 'POST' && path === '/api/admin/academy/expire-holds') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const requests = ((await getCollection('academy_requests')) as Record<string, unknown>[]) || [];
+      const nowMs = Date.now();
+      const nowIso = new Date().toISOString();
+      let expiredRequests = 0;
+      const updated = requests.map((r) => {
+        if (
+          r.requestStatus === 'approved_awaiting_payment' &&
+          typeof r.holdExpiresAt === 'string' &&
+          Date.parse(r.holdExpiresAt) < nowMs
+        ) {
+          expiredRequests += 1;
+          return { ...r, requestStatus: 'expired', updatedAt: nowIso };
+        }
+        return r;
+      });
+      if (expiredRequests > 0) await setCollection('academy_requests', updated);
+      await appendAudit('academy.holds_expired', auth.user.role, `requests=${expiredRequests}`);
+      return json(req, { ok: true, expiredRequests, releasedReservations: 0 });
+    }
+
+    const defaultTemplates = [
+      {
+        id: 'tpl-reg',
+        key: 'registration_welcome',
+        title: 'Registration Welcome',
+        subject: 'Welcome to Ignite Driving Academy',
+        body: 'Hi {{learnerName}}, thank you for registering. New accounts are reviewed manually before instant booking access is enabled.',
+        enabled: true,
+        updatedAt: '2026-12-28T00:00:00.000Z',
+      },
+      {
+        id: 'tpl-req-approved',
+        key: 'request_approved_payment',
+        title: 'Booking Request Approved (24h Hold)',
+        subject: 'Slot held for 24 hours — {{bookingRef}}',
+        body: 'Hi {{learnerName}}, your slot on {{date}} at {{time}} is held for 24 hours. Please transfer {{amount}} using reference {{paymentRef}} so we can verify receipt.',
+        enabled: true,
+        updatedAt: '2026-12-28T00:00:00.000Z',
+      },
+      {
+        id: 'tpl-pay-verified',
+        key: 'payment_verified',
+        title: 'Payment Verified & Booking Confirmed',
+        subject: 'Payment verified — {{paymentRef}}',
+        body: 'Hi {{learnerName}}, we have verified {{amount}} in our business bank account. Your booking {{bookingRef}} is now confirmed.',
+        enabled: true,
+        updatedAt: '2026-12-28T00:00:00.000Z',
+      },
+      {
+        id: 'tpl-cancel-14d',
+        key: 'statutory_14_day_ack',
+        title: '14-Day Statutory Cancellation Acknowledgement',
+        subject: 'Cancellation notice received — {{refundRef}}',
+        body: 'Hi {{learnerName}}, we have received and logged your statutory 14-day cancellation notice ({{refundRef}}). Any refund due will be calculated cleanly and returned via the original payment method.',
+        enabled: true,
+        updatedAt: '2026-12-28T00:00:00.000Z',
+      },
+      {
+        id: 'tpl-complaint-ack',
+        key: 'complaint_acknowledged',
+        title: 'Complaint Acknowledgement',
+        subject: 'We have logged your message — {{complaintRef}}',
+        body: 'Hi {{learnerName}}, thank you for contacting Ignite Driving Academy. Your message has been logged under reference {{complaintRef}} and will be reviewed promptly.',
+        enabled: true,
+        updatedAt: '2026-12-28T00:00:00.000Z',
+      },
+    ];
+
+    if (method === 'GET' && path === '/api/admin/notification-templates') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const stored = ((await getCollection('academy_notification_templates')) as Record<string, unknown>[]) || [];
+      return json(req, { templates: stored.length > 0 ? stored : defaultTemplates });
+    }
+
+    const tplPutMatch = path.match(/^\/api\/admin\/notification-templates\/([^/]+)$/);
+    if (method === 'PUT' && tplPutMatch) {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const tplId = decodeURIComponent(tplPutMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const stored = ((await getCollection('academy_notification_templates')) as Record<string, unknown>[]) || [];
+      const list = stored.length > 0 ? [...stored] : defaultTemplates.map((t) => ({ ...t }));
+      const idx = list.findIndex((t) => String(t.id) === tplId);
+      if (idx === -1) return json(req, { error: 'Notification template not found.' }, 404);
+      list[idx] = {
+        ...list[idx],
+        subject: cleanStr(body?.subject ?? list[idx].subject, 160),
+        body: cleanStr(body?.body ?? list[idx].body, 2000),
+        enabled: body?.enabled !== undefined ? Boolean(body.enabled) : Boolean(list[idx].enabled),
+        updatedAt: new Date().toISOString(),
+      };
+      await setCollection('academy_notification_templates', list);
+      await appendAudit('notification_template.updated', auth.user.role, String(list[idx].key || tplId));
+      return json(req, { ok: true, template: list[idx] });
+    }
+
+    const defaultPolicy = {
+      id: 'pol-v1-0',
+      versionCode: 'v1.0',
+      title: 'Ignite Driving Academy Standard Booking, Package & Cancellation Terms',
+      cancellationNoticeHours: 24,
+      statutoryCoolingOffDays: 14,
+      summaryText:
+        '24-hour notice for lesson cancellations/changes. Separate 14-day statutory cooling-off cancellation right for distance contracts under the UK Consumer Contracts Regulations 2013.',
+      fullTermsText:
+        'Coventry CV1–CV6 pick-up only · All-inclusive pricing (£0 card surcharge) · 24-hour lesson cancellation/rescheduling notice · Separate statutory 14-day distance-contract cancellation rights · Fair unused prepaid package refund calculation · UK GDPR privacy rights.',
+      active: true,
+      createdBy: 'system',
+      createdAt: '2026-12-28T00:00:00.000Z',
+    };
+
+    if (method === 'GET' && path === '/api/admin/policies') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const stored = ((await getCollection('academy_policy_versions')) as Record<string, unknown>[]) || [];
+      return json(req, { policies: stored.length > 0 ? stored : [defaultPolicy] });
+    }
+
+    if (method === 'POST' && path === '/api/admin/policies') {
+      const auth = await requireRoles(req, ['owner', 'admin']);
+      if (!auth) return json(req, { error: 'Unlock the owner portal first.' }, 401);
+      const body = await req.json().catch(() => ({}));
+      const versionCode = cleanStr(body?.versionCode, 20);
+      const title = cleanStr(body?.title, 160);
+      const summaryText = cleanStr(body?.summaryText, 800);
+      const fullTermsText = cleanStr(body?.fullTermsText || summaryText, 4000);
+      if (!versionCode || !title || !summaryText) {
+        return json(req, { error: 'Version code, title, and summary are required.' }, 400);
+      }
+      const existing = ((await getCollection('academy_policy_versions')) as Record<string, unknown>[]) || [];
+      const base = existing.length > 0 ? existing : [defaultPolicy];
+      const deactivated = base.map((p) => ({ ...p, active: false }));
+      const next = {
+        id: `pol-${versionCode.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`,
+        versionCode,
+        title,
+        cancellationNoticeHours: Math.max(0, Math.min(168, Number(body?.cancellationNoticeHours) || 24)),
+        statutoryCoolingOffDays: 14,
+        summaryText,
+        fullTermsText,
+        active: true,
+        createdBy: auth.user.role,
+        createdAt: new Date().toISOString(),
+      };
+      await setCollection('academy_policy_versions', [next, ...deactivated]);
+      await appendAudit('policy.version_published', auth.user.role, `${versionCode} · ${title}`);
+      return json(req, { ok: true, policy: next, policies: [next, ...deactivated] }, 201);
+    }
+
+    if (method === 'POST' && path === '/api/webhooks/stripe') {
+      const webhookSecret = Deno.env.get('STRIPE_WEBHOOK_SECRET')?.trim() || '';
+      if (!webhookSecret) {
+        return json(
+          req,
+          { error: 'Stripe webhook is ready but disabled until STRIPE_WEBHOOK_SECRET is configured on Supabase.' },
+          503
+        );
+      }
+      const rawBody = await req.text();
+      const sigHeader = req.headers.get('stripe-signature') || '';
+      const parts = sigHeader.split(',').reduce<Record<string, string[]>>((acc, pair) => {
+        const [k, v] = pair.split('=');
+        if (k && v) {
+          acc[k.trim()] = acc[k.trim()] || [];
+          acc[k.trim()].push(v.trim());
+        }
+        return acc;
+      }, {});
+      const ts = parts.t?.[0];
+      const v1List = parts.v1 || [];
+      const tsNum = Number(ts);
+      if (!ts || v1List.length === 0 || !Number.isFinite(tsNum) || Math.abs(Math.floor(Date.now() / 1000) - tsNum) > 300) {
+        return json(req, { error: 'Invalid Stripe webhook signature.' }, 400);
+      }
+      const key = await crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(webhookSecret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign']
+      );
+      const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}.${rawBody}`));
+      const expectedHex = toHex(new Uint8Array(mac));
+      const matched = v1List.some((sig) => {
+        if (sig.length !== expectedHex.length) return false;
+        let diff = 0;
+        for (let i = 0; i < sig.length; i += 1) diff |= sig.charCodeAt(i) ^ expectedHex.charCodeAt(i);
+        return diff === 0;
+      });
+      if (!matched) {
+        await appendAudit('stripe.webhook_invalid_sig', 'webhook', 'signature mismatch');
+        return json(req, { error: 'Invalid Stripe webhook signature.' }, 400);
+      }
+      const event = JSON.parse(rawBody) as {
+        id?: string;
+        type?: string;
+        data?: { object?: { id?: string; metadata?: Record<string, string>; amount_total?: number } };
+      };
+      const eventId = cleanStr(event?.id, 120);
+      const eventType = cleanStr(event?.type, 80);
+      if (!eventId || !eventType) return json(req, { error: 'Malformed Stripe event payload.' }, 400);
+      const seen = ((await getCollection('academy_webhook_events')) as Record<string, unknown>[]) || [];
+      if (seen.some((e) => String(e.eventId) === eventId)) {
+        return json(req, { ok: true, duplicate: true });
+      }
+      const nowIso = new Date().toISOString();
+      await setCollection(
+        'academy_webhook_events',
+        [{ eventId, provider: 'stripe', eventType, processedAt: nowIso }, ...seen].slice(0, 500)
+      );
+      if (eventType === 'checkout.session.completed' || eventType === 'payment_intent.succeeded') {
+        const obj = event.data?.object || {};
+        const sessionId = cleanStr(obj.id, 120);
+        const paymentRef = cleanStr(obj.metadata?.paymentReference || '', 40);
+        const amountTotal = Math.max(0, Math.round(Number(obj.amount_total) || 0));
+        const payments = ((await getCollection('academy_payments')) as Record<string, unknown>[]) || [];
+        const pIdx = payments.findIndex(
+          (p) =>
+            (sessionId && String(p.stripeSessionId) === sessionId) ||
+            (paymentRef && String(p.paymentReference) === paymentRef)
+        );
+        if (pIdx !== -1) {
+          const p = payments[pIdx];
+          const received = amountTotal > 0 ? amountTotal : Number(p.amountDuePence || 0);
+          const deadlineMs = p.reservationDeadline ? Date.parse(String(p.reservationDeadline)) : NaN;
+          const lateFlag = !Number.isNaN(deadlineMs) && Date.now() > deadlineMs;
+          payments[pIdx] = {
+            ...p,
+            amountReceivedPence: received,
+            paymentStatus: 'verified_paid',
+            verificationStatus: 'verified',
+            receivedDate: nowIso.slice(0, 10),
+            latePaymentFlag: lateFlag,
+            verifiedBy: 'stripe_webhook',
+            verifiedAt: nowIso,
+            updatedAt: nowIso,
+          };
+          await setCollection('academy_payments', payments);
+          await appendAudit('stripe.webhook_paid', 'stripe', `${String(p.paymentReference)} · ${eventId}`);
+        }
+      }
+      return json(req, { ok: true, eventId, eventType });
     }
 
     return json(req, { error: `Route not implemented on ignite-api: ${method} ${path}` }, 404);

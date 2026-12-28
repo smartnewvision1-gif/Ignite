@@ -13,6 +13,12 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import * as dbRepo from './server/db.ts';
 import * as entDb from './server/enterpriseDb.ts';
 import { mountEnterpriseRoutes } from './server/enterpriseRoutes.ts';
+import {
+  expireStaleAcademyHolds,
+  markAcademyPaymentPaidFromStripe,
+  mountAcademyRoutes,
+  recordLegalConsentEntry,
+} from './server/academyRoutes.ts';
 import { sendBankDetailsEmail } from './server/bankDetailsMailer.ts';
 import { INITIAL_GOOGLE_REVIEWS, INITIAL_INSTRUCTORS, INITIAL_SITE_SETTINGS } from './src/data/seedData.ts';
 import { mergeDeduplicatedReviews, parseGoogleReviewsImport } from './src/lib/reviewsParser.ts';
@@ -341,6 +347,8 @@ const serverCheckoutSchema = z
     studentVerificationRef: z.string().trim().max(120).optional(),
     igniteLearnerConfirmed: z.boolean().optional(),
     paymentMethod: z.enum(['bank_or_direct', 'stripe_checkout']).optional(),
+    earlyStartConsent: z.boolean().optional(),
+    policyVersionId: z.string().trim().max(64).optional(),
     website: z.string().max(120).optional(),
   })
   .strict();
@@ -704,7 +712,8 @@ const stripeWebhookPayloadSchema = z.object({
       amount_total: z.number().int().positive(),
       metadata: z
         .object({
-          bookingId: z.string().trim().min(3).max(64),
+          bookingId: z.string().trim().min(3).max(64).optional(),
+          paymentReference: z.string().trim().min(3).max(64).optional(),
         })
         .optional(),
     }),
@@ -1131,28 +1140,41 @@ export async function createApp() {
       res.status(200).json({ received: true, duplicate: true });
       return;
     }
-    if (event.type === 'checkout.session.completed') {
+    if (event.type === 'checkout.session.completed' || event.type === 'payment_intent.succeeded') {
       const bookingId = event.data.object.metadata?.bookingId;
-      const booking = bookingId ? dbRepo.getBookingById(bookingId) : null;
-      if (!booking) {
-        res.status(404).json({ error: 'Referenced booking not found.' });
-        return;
+      const paymentReference = event.data.object.metadata?.paymentReference;
+      if (bookingId) {
+        const booking = dbRepo.getBookingById(bookingId);
+        if (!booking) {
+          res.status(404).json({ error: 'Referenced booking not found.' });
+          return;
+        }
+        if (event.data.object.amount_total !== booking.amountPence) {
+          appendAudit(
+            'webhook.amount_mismatch',
+            'stripe',
+            `${booking.id}:${event.data.object.amount_total}!=${booking.amountPence}`
+          );
+          res.status(400).json({ error: 'Paid amount does not match server-calculated booking total.' });
+          return;
+        }
+        const updated = dbRepo.updateBookingStatus(booking.id, 'paid');
+        if (updated) {
+          markBookingPaidInWorkspace(updated);
+        }
+        appendAudit('booking.paid_via_webhook', 'stripe', `${booking.id} (${event.id})`);
       }
-      if (event.data.object.amount_total !== booking.amountPence) {
-        appendAudit(
-          'webhook.amount_mismatch',
-          'stripe',
-          `${booking.id}:${event.data.object.amount_total}!=${booking.amountPence}`
-        );
-        res.status(400).json({ error: 'Paid amount does not match server-calculated booking total.' });
-        return;
-      }
-      const updated = dbRepo.updateBookingStatus(booking.id, 'paid');
-      if (updated) {
-        markBookingPaidInWorkspace(updated);
+      const synced = markAcademyPaymentPaidFromStripe({
+        eventId: event.id,
+        sessionId: event.data.object.id,
+        paymentReference,
+        bookingId,
+        amountTotalPence: event.data.object.amount_total,
+      });
+      if (synced.matched) {
+        appendAudit('stripe.academy_payment_verified', 'stripe', `${synced.paymentReference} (${event.id})`);
       }
       dbRepo.recordProcessedEvent(event.id);
-      appendAudit('booking.paid_via_webhook', 'stripe', `${booking.id} (${event.id})`);
     } else {
       dbRepo.recordProcessedEvent(event.id);
     }
@@ -1213,6 +1235,13 @@ export async function createApp() {
     appendAudit,
     cleanText,
     authRateLimiter,
+  });
+
+  mountAcademyRoutes(app, {
+    isValidStaffSession,
+    extractBearerToken,
+    appendAudit,
+    cleanText,
   });
 
   app.get('/api/health', (_req, res) => {
@@ -1718,6 +1747,37 @@ export async function createApp() {
     };
 
     dbRepo.insertBooking(record);
+
+    // Record immutable legal consent snapshot (including optional explicit 14-day early-start request)
+    const activePolicyId = cleanText(parsed.data.policyVersionId || 'pol-v1-0', 64) || 'pol-v1-0';
+    recordLegalConsentEntry({
+      learnerEmail: cleanEmail,
+      bookingId: id,
+      policyVersionId: activePolicyId,
+      consentType: 'terms_acceptance',
+      granted: true,
+      statementText: `Learner accepted Terms & Conditions and Privacy Policy (${activePolicyId}) at checkout.`,
+    });
+    if (parsed.data.earlyStartConsent === true) {
+      recordLegalConsentEntry({
+        learnerEmail: cleanEmail,
+        bookingId: id,
+        policyVersionId: activePolicyId,
+        consentType: 'early_start_14day_request',
+        granted: true,
+        statementText:
+          'Learner expressly requested driving lessons to begin inside the statutory 14-day cooling-off period.',
+      });
+      recordLegalConsentEntry({
+        learnerEmail: cleanEmail,
+        bookingId: id,
+        policyVersionId: activePolicyId,
+        consentType: 'early_start_acknowledgement',
+        granted: true,
+        statementText:
+          'Learner acknowledged proportional payment for lessons delivered before any statutory cancellation.',
+      });
+    }
 
     // Sync linked learner record, optional diary slot, and pending invoice entry into SQLite operational ledger
     const totalGbp = Number((amountPence / 100).toFixed(2));
@@ -3398,6 +3458,13 @@ if (!process.env.VITEST) {
     .then((app) => {
       app.listen(PORT, '0.0.0.0', () => {
         console.log(`Ignite Driving Academy server running on http://localhost:${PORT}`);
+        setInterval(() => {
+          try {
+            expireStaleAcademyHolds();
+          } catch {
+            // Best-effort background hold cleanup
+          }
+        }, 10 * 60_000).unref();
       });
     })
     .catch((err) => {

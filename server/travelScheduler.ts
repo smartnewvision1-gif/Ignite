@@ -3,17 +3,19 @@ import type { LessonSlot } from '../src/types';
 /**
  * Ignite Driving Academy — Intelligent Location-Based Travel-Time Scheduler
  *
- * Replaces any fixed 25-minute gap with actual journey duration between
- * consecutive lesson locations PLUS a mandatory 5-minute safety allowance:
+ * Enforces a minimum 25-minute turnaround between consecutive lessons or the
+ * live journey duration PLUS a mandatory 10-minute safety allowance, whichever
+ * is greater:
  *
- *   requiredTravelBufferMinutes = estimatedDrivingMinutes + 5
+ *   requiredTravelBufferMinutes = Math.max(25, estimatedDrivingMinutes + 10)
  *
  * Uses the modern Google Maps Platform Routes API v2 (computeRoutes) with
  * TRAFFIC_AWARE live traffic estimates on the server.
  * Doc: https://developers.google.com/maps/documentation/routes/compute_route_directions?utm_campaign=gmp_mcp_codeassist_v1_aistudio
  */
 
-export const SAFETY_ALLOWANCE_MINUTES = 5;
+export const MIN_APPOINTMENT_GAP_MINUTES = 25;
+export const SAFETY_ALLOWANCE_MINUTES = 10;
 export const SUGGESTED_TRAFFIC_DELAY_MESSAGE =
   "Hi, I'm currently experiencing some unexpected traffic and may be slightly delayed for your lesson. I'll keep you updated. Thank you for your understanding.";
 
@@ -249,7 +251,7 @@ function buildEstimate(opts: {
     staticMinutes: stat,
     trafficDelayMinutes: Math.max(0, est - stat),
     safetyAllowanceMinutes: SAFETY_ALLOWANCE_MINUTES,
-    requiredBufferMinutes: est + SAFETY_ALLOWANCE_MINUTES,
+    requiredBufferMinutes: Math.max(MIN_APPOINTMENT_GAP_MINUTES, est + SAFETY_ALLOWANCE_MINUTES),
     distanceMeters: opts.distanceMeters ?? null,
     source: opts.source,
     verified: opts.verified,
@@ -283,7 +285,7 @@ export async function estimateJourneyMinutes(
   const origin = cleanAddressPart(originRaw, 200) || 'Coventry, UK';
   const destination = cleanAddressPart(destinationRaw, 200) || 'Coventry, UK';
 
-  // Exact same full address/postcode requires 0 driving minutes + 5-min safety allowance
+  // Exact same full address/postcode requires 0 driving minutes -> 25-min minimum appointment gap
   const normOrigin = origin.toLowerCase().replace(/[^a-z0-9]/g, '');
   const normDest = destination.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (normOrigin === normDest) {
@@ -617,7 +619,7 @@ export async function evaluateSmartSlot(params: {
           actualGapAfterMinutes: null,
           conflict: {
             type: 'insufficient_travel_before',
-            message: `Insufficient travel time from ${prevItem.lesson.postcode} (ends ${formatMinutesToTime(prevItem.end)}): journey is ${beforeJourney.estimatedMinutes} min + 5 min safety = ${requiredBufferBeforeMinutes} min buffer required (only ${actualGapBeforeMinutes} min gap). Earliest available time: ${earliestAvailableTime}.`,
+            message: `Insufficient travel time from ${prevItem.lesson.postcode} (ends ${formatMinutesToTime(prevItem.end)}): journey is ${beforeJourney.estimatedMinutes} min + ${SAFETY_ALLOWANCE_MINUTES} min safety (min ${MIN_APPOINTMENT_GAP_MINUTES} min gap) = ${requiredBufferBeforeMinutes} min buffer required (only ${actualGapBeforeMinutes} min gap). Earliest available time: ${earliestAvailableTime}.`,
             relatedLessonId: prevItem.lesson.id,
             relatedLessonTime: prevItem.lesson.time,
             relatedLessonEndTime: formatMinutesToTime(prevItem.end),
@@ -690,7 +692,7 @@ export async function evaluateSmartSlot(params: {
           actualGapAfterMinutes,
           conflict: {
             type: 'insufficient_travel_after',
-            message: `Insufficient travel time to next lesson in ${nextItem.lesson.postcode} (starts ${nextItem.lesson.time}): journey is ${afterJourney.estimatedMinutes} min + 5 min safety = ${requiredBufferAfterMinutes} min buffer required (only ${actualGapAfterMinutes} min gap). Lesson must finish by ${latestFinishTime}.`,
+            message: `Insufficient travel time to next lesson in ${nextItem.lesson.postcode} (starts ${nextItem.lesson.time}): journey is ${afterJourney.estimatedMinutes} min + ${SAFETY_ALLOWANCE_MINUTES} min safety (min ${MIN_APPOINTMENT_GAP_MINUTES} min gap) = ${requiredBufferAfterMinutes} min buffer required (only ${actualGapAfterMinutes} min gap). Lesson must finish by ${latestFinishTime}.`,
             relatedLessonId: nextItem.lesson.id,
             relatedLessonTime: nextItem.lesson.time,
             relatedLessonEndTime: formatMinutesToTime(nextItem.end),

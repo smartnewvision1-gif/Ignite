@@ -502,3 +502,325 @@ export interface SecurityChecklistItem {
   hostingerReady: boolean;
   checked: boolean;
 }
+
+// --- Master Three-Phase Expansion & Multi-Method Payment Types ---
+
+export type OperationalPhase = 'phase_1' | 'phase_2' | 'phase_3';
+export type Phase1BookingMode =
+  | 'option_a_request'
+  | 'option_b_manual_live'
+  | 'option_c_auto_live';
+
+export type MultiPaymentMethod =
+  | 'bank_transfer_bacs'
+  | 'stripe_card'
+  | 'cash'
+  | 'prepaid_wallet';
+
+export type PaymentStatus =
+  | 'awaiting_payment'
+  | 'payment_notification_received'
+  | 'awaiting_verification'
+  | 'partially_paid'
+  | 'verified_paid'
+  | 'payment_failed'
+  | 'refunded'
+  | 'cancelled';
+
+export type VerificationStatus = 'unverified' | 'pending_review' | 'verified' | 'rejected';
+
+export type LearnerApprovalStatus =
+  | 'new_registration'
+  | 'awaiting_approval'
+  | 'approved'
+  | 'established'
+  | 'restricted'
+  | 'suspended';
+
+export interface AcademySettings {
+  id: string;
+  operationalPhase: OperationalPhase;
+  phase1BookingMode: Phase1BookingMode;
+  pauseNewBookings: boolean;
+  pauseReason: string;
+  pauseMessage: string;
+  advanceNoticeDays: number;
+  minGapMinutes: number;
+  travelBufferMinutes: number;
+  manualHoldHours: number;
+  autoHoldMinutes: number;
+  cancelNoticeHours: number;
+  newLearnerApprovalRequired: boolean;
+  timezone: 'Europe/London';
+  diaryPrivateByDefault: boolean;
+  bacsEnabledSingle: boolean;
+  bacsEnabledPackage: boolean;
+  cashEnabledSingle: boolean;
+  cashEnabledPackage: boolean;
+  stripeEnabledSingle: boolean;
+  stripeEnabledPackage: boolean;
+  stripeMode: 'test' | 'live';
+  stripeConnected: boolean;
+  stripeWebhookVerifiedAt?: string | null;
+  bankDetailsVisibility: 'after_approval' | 'authenticated_checkout';
+  defaultInstructorId: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface BookingModeHistoryEntry {
+  id: string;
+  previousPhase?: OperationalPhase | null;
+  newPhase: OperationalPhase;
+  previousSubmode?: Phase1BookingMode | null;
+  newSubmode?: Phase1BookingMode | null;
+  pauseChangedTo?: boolean | null;
+  reason: string;
+  changedBy: string;
+  changedAt: string;
+}
+
+export interface BankAccountConfig {
+  businessAccountName: string;
+  bankName: string;
+  accountHolderName: string;
+  sortCode: string;
+  accountNumber: string;
+  paymentInstructions: string;
+  referenceInstructions: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface PolicyVersionRecord {
+  id: string;
+  versionCode: string;
+  title: string;
+  cancellationNoticeHours: number;
+  statutoryCoolingOffDays: number;
+  summaryText: string;
+  fullTermsText: string;
+  active: boolean;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface LearnerApprovalProfile {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string;
+  postcode: string;
+  approvalStatus: LearnerApprovalStatus;
+  autoBookingApproved: boolean;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  assignedInstructorId: string;
+  privateNotes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AcademyBookingRequest {
+  id: string;
+  learnerEmail: string;
+  learnerName: string;
+  phone: string;
+  postcode: string;
+  pickupAddress: string;
+  dropoffLocation: string;
+  instructorId: string;
+  packageId: string;
+  packageLabel: string;
+  durationMinutes: number;
+  preferredDate: string;
+  preferredTimeRange: string;
+  selectedStartTime: string;
+  transmission: string;
+  amountDuePence: number;
+  submittedPhase: OperationalPhase;
+  submittedSubmode: Phase1BookingMode;
+  policyVersionId: string;
+  requestStatus:
+    | 'pending'
+    | 'approved_awaiting_payment'
+    | 'confirmed'
+    | 'declined'
+    | 'alternative_offered'
+    | 'expired'
+    | 'cancelled';
+  alternativeDate?: string | null;
+  alternativeTime?: string | null;
+  ownerNote: string;
+  holdExpiresAt?: string | null;
+  travelEstimatedMin?: number | null;
+  requiredGapMin?: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaymentRecord {
+  id: string;
+  paymentReference: string;
+  bookingId?: string | null;
+  bookingRequestId?: string | null;
+  packagePurchaseId?: string | null;
+  learnerEmail: string;
+  learnerName: string;
+  instructorId: string;
+  method: MultiPaymentMethod;
+  amountDuePence: number;
+  amountReceivedPence: number;
+  refundedPence: number;
+  currency: 'GBP';
+  paymentStatus: PaymentStatus;
+  verificationStatus: VerificationStatus;
+  receivedDate?: string | null;
+  reservationDeadline?: string | null;
+  latePaymentFlag: boolean;
+  stripeSessionId?: string | null;
+  privateNote: string;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaymentNotificationRecord {
+  id: string;
+  paymentId: string;
+  paymentReference: string;
+  learnerEmail: string;
+  claimedAmountPence: number;
+  transferDate?: string | null;
+  senderReferenceUsed: string;
+  learnerNote: string;
+  receiptFilename: string;
+  reviewStatus: 'pending' | 'verified' | 'rejected';
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  reviewNote: string;
+  createdAt: string;
+}
+
+export interface PackagePurchaseRecord {
+  id: string;
+  learnerEmail: string;
+  learnerName: string;
+  instructorId: string;
+  packageId: string;
+  packageLabel: string;
+  purchasedMinutes: number;
+  usedMinutes: number;
+  refundedMinutes: number;
+  pricePence: number;
+  paymentReference: string;
+  status: 'awaiting_payment' | 'active' | 'exhausted' | 'refunded' | 'expired' | 'cancelled';
+  policyVersionId: string;
+  purchasedAt?: string | null;
+  expiresAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreditLedgerEntry {
+  id: string;
+  idempotencyKey: string;
+  packagePurchaseId?: string | null;
+  learnerEmail: string;
+  bookingId?: string | null;
+  entryType:
+    | 'purchase_credit'
+    | 'lesson_deduction'
+    | 'cancellation_return'
+    | 'refund_debit'
+    | 'owner_adjustment'
+    | 'complimentary_credit';
+  deltaMinutes: number;
+  balanceAfterMinutes: number;
+  reason: string;
+  actor: string;
+  createdAt: string;
+}
+
+export interface AcademyRefundRecord {
+  id: string;
+  paymentId?: string | null;
+  bookingId?: string | null;
+  packagePurchaseId?: string | null;
+  learnerEmail: string;
+  refundType:
+    | 'full'
+    | 'partial'
+    | 'unused_package_credit'
+    | 'lesson_specific'
+    | 'instructor_cancellation'
+    | 'statutory_14_day';
+  amountPence: number;
+  calculationSummary: string;
+  originalMethod: MultiPaymentMethod;
+  status: 'pending' | 'processing' | 'completed' | 'declined';
+  reason: string;
+  processedBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LegalConsentRecord {
+  id: string;
+  learnerEmail: string;
+  bookingId?: string | null;
+  packagePurchaseId?: string | null;
+  policyVersionId: string;
+  consentType:
+    | 'terms_acceptance'
+    | 'early_start_14day_request'
+    | 'early_start_acknowledgement'
+    | 'statutory_14day_cancellation'
+    | 'marketing_opt_in';
+  granted: boolean;
+  statementText: string;
+  createdAt: string;
+}
+
+export interface ComplaintRecord {
+  id: string;
+  learnerEmail: string;
+  learnerName: string;
+  bookingId?: string | null;
+  subject: string;
+  details: string;
+  status: 'open' | 'acknowledged' | 'investigating' | 'resolved' | 'closed';
+  responseText: string;
+  handledBy?: string | null;
+  acknowledgedAt?: string | null;
+  resolvedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OwnerOverrideRecord {
+  id: string;
+  category: 'booking' | 'diary' | 'payment' | 'cancellation';
+  action: string;
+  targetRef: string;
+  previousValue?: Record<string, unknown> | null;
+  newValue?: Record<string, unknown> | null;
+  reason: string;
+  adminActor: string;
+  createdAt: string;
+}
+
+export interface WaitingListRecord {
+  id: string;
+  learnerEmail: string;
+  learnerName: string;
+  postcode: string;
+  preferredInstructorId?: string | null;
+  transmission: string;
+  preferredDays: string;
+  preferredTimeRange: string;
+  status: 'waiting' | 'notified' | 'booked' | 'removed';
+  createdAt: string;
+}
+

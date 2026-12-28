@@ -214,6 +214,16 @@ export function CheckoutModal({
   const [promoInput, setPromoInput] = useState('');
   const [confirmIgniteLearner, setConfirmIgniteLearner] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [earlyStartConsent, setEarlyStartConsent] = useState(false);
+  const [academyPolicy, setAcademyPolicy] = useState<{
+    operationalPhase?: string;
+    phase1BookingMode?: string;
+    modeLabel?: string;
+    pauseNewBookings?: boolean;
+    pauseMessage?: string;
+    stripeReady?: boolean;
+    activePolicy?: { id?: string; versionCode?: string; summaryText?: string };
+  } | null>(null);
   const [copiedTerms, setCopiedTerms] = useState(false);
   const [copiedAdminSummary, setCopiedAdminSummary] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>('bank_or_direct');
@@ -247,12 +257,24 @@ export function CheckoutModal({
       setPromoInput('');
       setConfirmIgniteLearner(false);
       setAcceptedTerms(false);
+      setEarlyStartConsent(false);
       setHoneypot('');
       setPaymentMethod('bank_or_direct');
       setCopiedAdminSummary(false);
       setError(null);
       setReceipt(null);
       setSchedPolicy(buildDefaultSchedPolicy());
+      fetch(getApiUrl('/api/academy/settings'))
+        .then(async (r) => {
+          const { data } = await readJsonSafe<Record<string, unknown>>(r);
+          return r.ok ? data : null;
+        })
+        .then((ac) => {
+          if (ac) setAcademyPolicy(ac as typeof academyPolicy);
+        })
+        .catch(() => {
+          // Graceful fallback to existing settings
+        });
       fetch(getApiUrl('/api/scheduling/config'))
         .then(async (r) => {
           const { data } = await readJsonSafe<Record<string, unknown>>(r);
@@ -456,14 +478,14 @@ export function CheckoutModal({
         loading: false,
         available: isAvail,
         estimatedMinutes: est,
-        safetyAllowanceMinutes: data.safetyAllowanceMinutes ?? 5,
+        safetyAllowanceMinutes: data.safetyAllowanceMinutes ?? 10,
         requiredBufferMinutes: reqBuf,
         source: journey?.source,
         trafficAware: Boolean(journey?.trafficAware),
         conflictType: evalData.conflict?.type,
         message: isAvail
           ? journey
-            ? `Slot available: ${est} min drive + 5 min safety = ${reqBuf} min travel buffer verified.`
+            ? `Slot available: min 25 min gap or ${est} min drive + 10 min safety = ${reqBuf} min travel buffer verified.`
             : 'Slot available — no adjacent conflicting lesson on this day.'
           : evalData.conflict?.message || 'Insufficient travel time for this slot.',
       });
@@ -540,6 +562,79 @@ export function CheckoutModal({
 
     setSubmitting(true);
     try {
+      const policyVersionId = academyPolicy?.activePolicy?.id || 'pol-v1-0';
+      const isPhase1OptionA =
+        academyPolicy?.operationalPhase === 'phase_1' &&
+        academyPolicy?.phase1BookingMode === 'option_a_request';
+
+      if (isPhase1OptionA) {
+        const reqRes = await fetch(getApiUrl('/api/academy/requests'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            learnerName: cleanName,
+            learnerEmail: cleanEmail,
+            phone: cleanPhone,
+            postcode: cleanPostcode,
+            pickupAddress: cleanPickupAddress,
+            instructorId: instructorId || undefined,
+            packageId: selectedPkg.id,
+            packageLabel: selectedPkg.name,
+            durationMinutes: Math.max(30, Math.round(selectedPkg.hours * 60)),
+            preferredDate: lessonDate.trim() || 'TBC',
+            selectedStartTime: activeLessonTime || '',
+            transmission,
+            amountDuePence: lessonSubtotalPence,
+            isPackage: selectedPkg.group === 'block' || selectedPkg.group === 'intensive',
+            acceptedTerms: true,
+            earlyStartConsent,
+            policyVersionId,
+            paymentMethod: 'bank_transfer_bacs',
+          }),
+        });
+        const { data: reqData, text: reqText } = await readJsonSafe<{
+          request?: { id?: string; createdAt?: string };
+          paymentReference?: string;
+          error?: string;
+        }>(reqRes);
+        if (!reqRes.ok || !reqData?.request?.id) {
+          throw new Error(
+            extractResponseError(reqRes, reqData, reqText, 'Could not submit your booking request. Please try again.')
+          );
+        }
+        const reqRecord: BookingRecord = {
+          id: reqData.request.id,
+          studentName: cleanName,
+          email: cleanEmail,
+          phone: cleanPhone,
+          postcode: cleanPostcode,
+          pickupAddress: cleanPickupAddress,
+          transmission,
+          packageLabel: selectedPkg.name,
+          hours: selectedPkg.hours,
+          lessonDate: lessonDate.trim() || 'TBC',
+          lessonTime: activeLessonTime || undefined,
+          instructorId: instructorId || undefined,
+          basePrice: effectiveBasePrice,
+          discountAmount,
+          subtotalAmount: Number((lessonSubtotalPence / 100).toFixed(2)),
+          cardFeeAmount: 0,
+          totalAmount: Number((lessonSubtotalPence / 100).toFixed(2)),
+          promoApplied,
+          status: 'pending',
+          paymentMethod: 'bank_or_direct',
+          stripeSessionId: reqData.paymentReference || '',
+          checkoutUrl: null,
+          stripeHostedReady: false,
+          adminCopyEmail: DEFAULT_ADMIN_COPY_EMAIL,
+          createdAt: new Date(reqData.request.createdAt || Date.now()).toLocaleDateString('en-GB'),
+        };
+        setReceipt(reqRecord);
+        onCompleteBooking(reqRecord);
+        setStep('receipt');
+        return;
+      }
+
       const res = await fetch(getApiUrl('/api/checkout'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -560,6 +655,8 @@ export function CheckoutModal({
             promoEligible && claimStudentDiscount ? sanitizeInput(studentVerificationRef, 120).trim() || undefined : undefined,
           igniteLearnerConfirmed: isTestHire ? confirmIgniteLearner : undefined,
           paymentMethod,
+          earlyStartConsent,
+          policyVersionId,
           website: honeypot || undefined,
         }),
       });
@@ -901,7 +998,7 @@ export function CheckoutModal({
                   />
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                     <p className="text-[13px] text-slate-600">
-                      Used to calculate live travel time + 5 min safety allowance between lessons (no fixed 25-min gap).
+                      Used to calculate minimum 25-min gap or live travel time + 10 min safety allowance between lessons.
                     </p>
                     {schedPolicy.showPreferredTimeSlot && (
                       <button
@@ -1023,15 +1120,22 @@ export function CheckoutModal({
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('stripe_checkout')}
+                      disabled={academyPolicy?.stripeReady === false}
                       className={`min-h-[44px] px-3 py-2 rounded-lg border text-left transition-colors ${
-                        paymentMethod === 'stripe_checkout'
-                          ? 'border-[#1B43B8] bg-[#EEF2FC] text-[#0A1B4D]'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                        academyPolicy?.stripeReady === false
+                          ? 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
+                          : paymentMethod === 'stripe_checkout'
+                            ? 'border-[#1B43B8] bg-[#EEF2FC] text-[#0A1B4D]'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      <span className="block text-[13px] font-bold">Stripe Card / Payment Link</span>
+                      <span className="block text-[13px] font-bold">
+                        Debit / Credit Card (Stripe)
+                      </span>
                       <span className="block text-[11px] font-mono text-[#1B43B8]">
-                        Same price · £0 extra
+                        {academyPolicy?.stripeReady === false
+                          ? 'Coming soon · Use Bank Transfer'
+                          : 'Same price · £0 extra'}
                       </span>
                     </button>
                   </div>
@@ -1153,11 +1257,46 @@ export function CheckoutModal({
                 </span>
               </label>
 
+              {academyPolicy?.pauseNewBookings && (
+                <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-[13px] text-rose-900 font-medium">
+                  {academyPolicy.pauseMessage ||
+                    'New bookings are temporarily paused while we update our schedule. Existing confirmed bookings remain unaffected.'}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                <span>
+                  Mode:{' '}
+                  <strong className="text-slate-700">
+                    {academyPolicy?.modeLabel || 'Phase 1 · Private Booking Requests'}
+                  </strong>
+                </span>
+                <span>
+                  Policy version:{' '}
+                  <strong className="text-slate-700">
+                    {academyPolicy?.activePolicy?.versionCode || 'v1.0'}
+                  </strong>
+                </span>
+              </div>
+
+              <label className="flex items-start gap-2.5 text-[12px] text-slate-600 cursor-pointer leading-[1.5] bg-slate-50 border border-slate-200 rounded-lg p-3">
+                <input
+                  type="checkbox"
+                  checked={earlyStartConsent}
+                  onChange={(e) => setEarlyStartConsent(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1B43B8] shrink-0"
+                />
+                <span>
+                  <strong className="text-slate-800">Optional — Early Start Request (14-day period):</strong>{' '}
+                  If my lesson begins within 14 days of booking, I expressly request delivery to start during the statutory cooling-off period and understand I would pay only proportionately for lessons already delivered if I later cancel.
+                </span>
+              </label>
+
               {error && <p className="text-base text-red-700">{error}</p>}
 
               <button
                 type="submit"
-                disabled={submitting || !acceptedTerms}
+                disabled={submitting || !acceptedTerms || Boolean(academyPolicy?.pauseNewBookings)}
                 className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 py-3 px-4 text-base font-medium text-white bg-[#1B43B8] hover:bg-[#153594] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
               >
                 {submitting ? (
@@ -1165,8 +1304,13 @@ export function CheckoutModal({
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                     Securing booking on server…
                   </>
+                ) : academyPolicy?.pauseNewBookings ? (
+                  'New Bookings Temporarily Paused'
+                ) : academyPolicy?.phase1BookingMode === 'option_a_request' &&
+                  academyPolicy?.operationalPhase === 'phase_1' ? (
+                  'Submit Booking Request'
                 ) : (
-                  'Confirm Booking & Continue'
+                  'Pay Now – Confirm Booking'
                 )}
               </button>
               {!acceptedTerms && (
@@ -1174,7 +1318,9 @@ export function CheckoutModal({
                   Tick the Terms &amp; Conditions box above to enable booking.
                 </p>
               )}
-              <p className="text-[13px] text-slate-600 text-center">Free cancellation 24+ hrs before.</p>
+              <p className="text-[13px] text-slate-600 text-center">
+                24+ hrs free lesson reschedule/cancellation · Separate 14-day statutory cancellation right applies.
+              </p>
             </form>
           )}
 
@@ -1184,14 +1330,18 @@ export function CheckoutModal({
                 <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
                   <h3 className="text-lg font-semibold text-slate-900">
-                    {receipt.stripeHostedReady
-                      ? 'Provisional booking saved — complete payment on Stripe'
-                      : 'Provisional booking reservation saved'}
+                    {receipt.id.startsWith('REQ-')
+                      ? 'Booking request submitted — awaiting owner review'
+                      : receipt.stripeHostedReady
+                        ? 'Provisional booking saved — complete payment on Stripe'
+                        : 'Provisional booking reservation saved'}
                   </h3>
                   <p className="text-base text-slate-600 mt-0.5 leading-[1.5]">
-                    {receipt.stripeHostedReady
-                      ? 'Your provisional slot is saved. Pay now on Stripe or complete payment by your 3-day payment deadline to confirm it.'
-                      : 'Your booking slot is currently provisional (not confirmed or guaranteed until paid). Automated reminders fire at 5 days, 3 days (payment deadline), and 48 hours prior.'}
+                    {receipt.id.startsWith('REQ-')
+                      ? 'Your private booking request has been logged safely. Once approved, we will send private bank transfer details and a 24-hour reservation hold.'
+                      : receipt.stripeHostedReady
+                        ? 'Your provisional slot is saved. Pay now on Stripe or complete payment by your 3-day payment deadline to confirm it.'
+                        : 'Your booking slot is currently provisional (not confirmed or guaranteed until paid). Automated reminders fire at 5 days, 3 days (payment deadline), and 48 hours prior.'}
                   </p>
                 </div>
               </div>
@@ -1280,7 +1430,7 @@ export function CheckoutModal({
                   <div className="py-2.5 flex justify-between gap-4">
                     <dt className="text-slate-600">Travel-time buffer</dt>
                     <dd className="font-mono text-emerald-700 text-right">
-                      {receipt.travelEstimatedMinutes ?? 0}m drive + 5m safety = {receipt.travelBufferMinutes}m
+                      min 25m gap or {receipt.travelEstimatedMinutes ?? 0}m drive + 10m safety = {receipt.travelBufferMinutes}m
                     </dd>
                   </div>
                 )}

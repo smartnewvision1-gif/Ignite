@@ -42,6 +42,7 @@ import { isCoventryPostcode, isValidEmail, sanitizeEmail, sanitizeInput } from '
 import { addUkCalendarDays, extractResponseError, getUkTodayDate, readJsonSafe } from '../lib/safeJson';
 import { BankTransferDetailsBox } from './BankTransferDetailsBox';
 import { PricingTabsSection } from './PricingTabsSection';
+import { LearnerPaymentsAndRightsPanel } from './LearnerPaymentsAndRightsPanel';
 
 interface AvailabilitySlot {
   instructorId: string;
@@ -906,7 +907,7 @@ export function CustomerBookingPortal({
                 {availMeta?.autoReleaseShortNoticeEmptySlots
                   ? '· Empty travel-safe gaps within 7 days enabled'
                   : '· No immediate availability unless released by the instructor'}{' '}
-                · Travel time + 5 min safety allowance calculated automatically.
+                · Travel time (min 25 min gap or journey + 10 min safety) calculated automatically.
               </p>
 
               {availMeta?.dateBlocked && (
@@ -1372,7 +1373,7 @@ export function CustomerBookingPortal({
                     {availMeta?.autoReleaseShortNoticeEmptySlots
                       ? '· Empty travel-safe gaps within 7 days enabled'
                       : '· No immediate availability unless released by the instructor'}{' '}
-                    · Travel time + 5 min safety allowance calculated automatically.
+                    · Travel time (min 25 min gap or journey + 10 min safety) calculated automatically.
                   </p>
                   {availMeta?.dateBlocked && (
                     <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900">
@@ -1850,6 +1851,7 @@ export function CustomerBookingPortal({
 
             {/* TAB 5: Cancelled Lessons, Refunded History & 14-Day Refund / 24h Cancellation Requests */}
             {activeTab === 'refunds' && (
+              <>
               <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 leading-[1.5]">
                 <div className="border-b border-slate-200 pb-3">
                   <h2 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
@@ -1952,6 +1954,11 @@ export function CustomerBookingPortal({
                   </div>
                 )}
               </section>
+              <LearnerPaymentsAndRightsPanel
+                learnerEmail={authUser.email}
+                learnerName={authUser.fullName || authUser.email}
+              />
+              </>
             )}
           </div>
         )}

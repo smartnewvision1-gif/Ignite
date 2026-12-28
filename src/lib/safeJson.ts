@@ -13,6 +13,17 @@ export interface SafeJsonResult<T = Record<string, unknown>> {
 export async function readJsonSafe<T = Record<string, unknown>>(
   res: Response
 ): Promise<SafeJsonResult<T>> {
+  if (typeof res.text !== 'function') {
+    if (typeof res.json === 'function') {
+      try {
+        const parsed = (await res.json()) as T;
+        return { data: parsed, text: JSON.stringify(parsed ?? ''), parseError: false };
+      } catch {
+        return { data: null, text: '', parseError: true };
+      }
+    }
+    return { data: null, text: '', parseError: false };
+  }
   const text = await res.text();
   const trimmed = text.trim();
   if (!trimmed) {

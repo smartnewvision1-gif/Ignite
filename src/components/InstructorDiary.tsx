@@ -490,7 +490,7 @@ export function InstructorDiary({
               Instructor Diary &amp; Smart Travel Schedule
             </h1>
             <p className="text-sm text-slate-600 mt-1">
-              Manage daily pickups, location-based travel buffers (+5 min safety allowance), blocks/breaks, lesson edits, and traffic delay alerts.
+              Manage daily pickups, location-based travel buffers (min 25 min gap or journey + 10 min safety allowance), blocks/breaks, lesson edits, and traffic delay alerts.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
