@@ -9,7 +9,7 @@
 - Key Coventry Neighbourhoods: Earlsdon (CV5), Tile Hill (CV4), Canley (CV4), Cheylesmore (CV3), Allesley (CV5), Coundon (CV6), Binley (CV3), Walsgrave (CV2)
 - DVSA Practical Test Centres Covered (starting from Coventry only): Coventry (Bayton Road, CV7 9EJ), Warwick (Wedgnock House — practice & test only, no Warwick pick-up), Nuneaton (Vernons Lane — practice & test only, no Nuneaton pick-up)
 - Recommended Session Length: 2-hour driving lessons recommended for faster skill retention and test-route mileage
-- Last Updated: 2026-12-20
+- Last Updated: 2026-12-28
 
 ## Teaching Approach & Transmission Availability
 - **Client Centered Coaching**: Personalised coaching adapted around each learner's confidence, pace, and goals rather than a one-size-fits-all script.
@@ -17,12 +17,12 @@
 - **Structured Lessons**: Step-by-step progression tracked against all 27 official DVSA *Ready to Pass?* skills in modern dual-control **Manual** vehicles (plus Intensive courses). Online booking currently covers manual tuition only; call or WhatsApp 0786 66 77 66 7 to check future automatic availability.
 
 ## Lesson Prices & Courses (GBP — Paid in Full Upfront, No Instalments)
-- **Single Lessons**: 1 Hour £34.00 | 1.5 Hours £52.00 | 2 Hours £65.00 (was £68.00 — recommended)
-- **Block Bookings (Best value per hour)**: 5 Hours £160.00 (£32/hr) | 10 Hours £310.00 (£31/hr — Save £3/hr vs single lessons) | 20 Hours £600.00 (£30/hr — Save £4/hr vs single lessons)
+- **Single Lessons**: 1 Hour £36.00 | 1.5 Hours £54.00 | 2 Hours £68.00 (was £72.00 — save £4, recommended)
+- **Block Bookings (Best value per hour)**: 5 Hours £170.00 (£34/hr) | 10 Hours £330.00 (£33/hr — Save £3/hr vs single lessons) | 20 Hours £640.00 (£32/hr — Save £4/hr vs single lessons)
 - **Hot Offers**: Taster Session 1.5 Hours £45.00 (was £54.00 — save £9) | Beginner Package (2hrs + 1.5hrs + Mock Test Slot) £90.00 (was £120.00 — Save £30) | Bank Holiday Deal 10 Hours £300.00 (£30/hr, seasonal)
-- **Intensive Courses**: 10 Hours £440.00 | 20 Hours £840.00 | 30 Hours £1,260.00 | 40 Hours £1,600.00
+- **Intensive Courses**: 10 Hours £500.00 | 20 Hours £900.00 | 30 Hours £1,300.00 | 40 Hours £1,700.00
 - **Test Day Car Hire (Existing Ignite Learners Only)**: 2 Hours £68.00 | 2.5 Hours £85.00
-- *Note: Credit card charges may apply for all payment methods. Official DVSA test fees are paid separately on GOV.UK.*
+- *Payment Policy: Manual Faster Payments / Bank Transfer (£0 fee; receipt upload alone never confirms payment). No instalments or partial deposits. Online card payments via Stripe remain disabled until connected and tested (£0 consumer card surcharge when enabled). Official DVSA test fees are paid separately on GOV.UK.*
 
 ## Refund, Cancellation, Safety & Photography Policies
 - **14-Day Refund Guarantee**: Full refund within 14 days of purchase on any unused driving lessons or eligible packages, subject to terms and statutory consumer rights.

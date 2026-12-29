@@ -46,7 +46,7 @@ export const DEFAULT_BANK_ACCOUNT_CONFIG: BankAccountConfig = {
   sortCode: '',
   accountNumber: '',
   paymentInstructions:
-    'Please transfer the exact amount due via UK Faster Payments or BACS credit transfer. Your booking is only confirmed once funds arrive and are verified in our business bank account.',
+    'Please transfer the exact amount due via Faster Payments / Bank Transfer. Your booking is only confirmed once funds arrive and are verified in our business bank account (uploading a receipt alone does not confirm payment).',
   referenceInstructions:
     'You MUST enter the unique payment reference shown below so we can match your payment to your booking.',
   updatedAt: '2026-12-28T00:00:00.000Z',

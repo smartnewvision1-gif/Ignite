@@ -79,13 +79,13 @@ Social Channels:
 - Recommended session length: 2 hours (allows full travel time to Bayton Road test routes and roundabouts plus structured feedback).
 
 === PRICING & PACKAGES (GBP) ===
-- Single Lessons: 1 hr £${settings.defaultHourlyRate}.00 | 1.5 hrs £52.00 | 2 hrs £65.00 (recommended; saves £3 vs two 1-hr lessons).
-- Prepaid Block Bookings (best value per hour): 5 hrs £160.00 (£32/hr) | 10 hrs £310.00 (£31/hr, save £3/hr) | 20 hrs £600.00 (£30/hr, save £4/hr).
+- Single Lessons: 1 hr £${settings.defaultHourlyRate}.00 | 1.5 hrs £54.00 | 2 hrs £68.00 (recommended; saves £4 vs two 1-hr lessons).
+- Prepaid Block Bookings (best value per hour): 5 hrs £170.00 (£34/hr) | 10 hrs £330.00 (£33/hr, save £3/hr) | 20 hrs £640.00 (£32/hr, save £4/hr).
 - ${studentPromoNote}
 - Hot Offers: Taster Session (1.5 hrs) £45.00 (was £54) | Beginner Package (3.5 hrs: 2 hrs + 1.5 hrs + Mock Test Slot) £90.00 (was £120, save £30) | Bank Holiday Deal (10 hrs) £300.00 (limited seasonal allocation).
-- Intensive Courses: 10 hrs £440.00 | 20 hrs £840.00 | 30 hrs £1,260.00 | 40 hrs £1,600.00 (pay in full OR split into 2 equal payments: 50% deposit to reserve dates, 50% before day 1).
+- Intensive Courses: 10 hrs £500.00 | 20 hrs £900.00 | 30 hrs £1,300.00 | 40 hrs £1,700.00 (paid in full upfront — no instalments or partial deposits).
 - Test Day Car Hire (STRICTLY existing Ignite Driving Academy learners only; DVSA test fee NOT included): 2 hrs £68.00 | 2.5 hrs £85.00 (recommended).
-- Payment policy: Single lessons & blocks are paid upfront. Intensive courses may be split into 2 equal payments (50% deposit / 50% before day 1). Credit card charges may apply for all payment methods.
+- Payment policy: All lessons, blocks, offers, and intensive courses are paid in full upfront via Faster Payments / Bank Transfer (£0 fee, manual bank verification — uploading a receipt alone never confirms payment). No instalments or partial deposits. Online card payments via Stripe remain disabled until connected and tested (when enabled, £0 consumer card surcharge).
 
 === BOOKING, REFUND, CANCELLATION & SAFETY POLICIES ===
 - 3-day payment policy: Booking requests are provisional and NOT confirmed or guaranteed until paid. Automated email reminders are sent at 5 days, 3 days (payment deadline), and 48 hours prior.
@@ -200,12 +200,12 @@ PICK-UP & TEST CENTRES:
 OFFERINGS: ${activeModes || 'Manual dual-control, Intensive courses'}. ${automaticNote}
 Method: Client-Centered Coaching, Skills for Life, 27 DVSA skills. 2-hr lessons recommended.
 
-PRICES (GBP; single lessons & blocks paid upfront; intensive courses may be split into 2 equal 50/50 payments; credit card charges may apply):
-- Single: 1hr £${settings.defaultHourlyRate} | 1.5hr £52 | 2hr £65 (recommended)
-- Blocks: 5hr £160 (£32/hr) | 10hr £310 (£31/hr) | 20hr £600 (£30/hr)
+PRICES (GBP; all lessons, blocks, offers & intensive courses paid in full upfront via Faster Payments / Bank Transfer, £0 fee, no instalments; Stripe card payments coming soon/disabled until connected):
+- Single: 1hr £${settings.defaultHourlyRate} | 1.5hr £54 | 2hr £68 (recommended; saves £4 vs two 1hr lessons)
+- Blocks: 5hr £170 (£34/hr) | 10hr £330 (£33/hr) | 20hr £640 (£32/hr)
 - ${promoNote}
 - Offers: Taster 1.5hr £45 | Beginner Package (3.5hr + mock slot) £90 (was £120) | Bank Holiday 10hr £300
-- Intensive: 10hr £440 | 20hr £840 | 30hr £1,260 | 40hr £1,600 (pay in full or 50% deposit + 50% before day 1)
+- Intensive: 10hr £500 | 20hr £900 | 30hr £1,300 | 40hr £1,700 (paid in full upfront)
 - Test Day Car Hire (existing Ignite learners ONLY, DVSA fee excluded): 2hr £68 | 2.5hr £85
 
 POLICIES:

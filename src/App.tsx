@@ -566,11 +566,16 @@ export default function App() {
     };
   }, []);
 
-  // Hydrate full staff workspace whenever staffToken becomes active
+  // Hydrate full staff workspace whenever staffToken becomes active and poll for live booking alerts
   useEffect(() => {
-    if (staffToken) {
-      void refreshWorkspace(staffToken);
-    }
+    if (!staffToken) return;
+    void refreshWorkspace(staffToken);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) {
+        void refreshWorkspace(staffToken);
+      }
+    }, 30000);
+    return () => window.clearInterval(interval);
   }, [staffToken, refreshWorkspace]);
 
   // Allow direct links (?policy=terms|privacy|cookies, ?section=pricing|..., or Stripe return ?checkout=success|cancelled)

@@ -1082,18 +1082,18 @@ export function PublicWebsite({
                   </h4>
                   <p className="text-sm text-slate-700 leading-[1.5]">
                     The price you see is the exact price you pay — no booking fees or consumer card surcharges.{' '}
-                    <strong className="text-emerald-950">Bank Transfer (Faster Payments / BACS)</strong> is preferred, and{' '}
-                    <strong className="text-slate-900">Stripe UK cards &amp; payment links</strong> are accepted at the same price.
+                    <strong className="text-emerald-950">Faster Payments / Bank Transfer</strong> is available now, and{' '}
+                    <strong className="text-slate-900">Stripe card payments</strong> remain ready but disabled until connected and tested.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                   <div className="rounded-lg border border-emerald-200 bg-white px-3.5 py-2.5">
-                    <p className="font-bold text-emerald-950">Bank Transfer (Preferred)</p>
-                    <p className="font-mono text-emerald-800 font-semibold mt-0.5">Faster Payments · £0 extra</p>
+                    <p className="font-bold text-emerald-950">Faster Payments / Bank Transfer</p>
+                    <p className="font-mono text-emerald-800 font-semibold mt-0.5">Manual verification · £0 extra</p>
                   </div>
-                  <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
-                    <p className="font-bold text-[#061133]">Stripe Cards / Links</p>
-                    <p className="font-mono text-[#1B43B8] font-semibold mt-0.5">Same price · £0 extra</p>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                    <p className="font-bold text-[#061133]">Card Payments (Stripe)</p>
+                    <p className="font-mono text-slate-600 font-semibold mt-0.5">Coming soon · Disabled</p>
                   </div>
                 </div>
               </div>

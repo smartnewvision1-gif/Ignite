@@ -755,7 +755,7 @@ describe('Express central backend enterprise integration suite', () => {
     expect(sitemapXml).toContain('/driving-test-preparation-coventry');
     expect(sitemapXml).toContain('/coventry-areas-covered');
     expect(sitemapXml).toContain('/coventry-driving-guides');
-    expect(sitemapXml).toContain('<lastmod>2026-12-20</lastmod>');
+    expect(sitemapXml).toContain('<lastmod>2026-12-28</lastmod>');
   });
 
   it('seeds all 91 deduplicated Google reviews in /api/public/bootstrap, sets frame-src CSP for maps, and serves POST /api/admin/google-reviews/sync', async () => {
@@ -918,10 +918,10 @@ describe('Express central backend enterprise integration suite', () => {
 
     expect(llms).toContain('0786 66 77 66 7');
     expect(llms).toContain('was £120.00');
-    expect(llmsFull).toContain('2026-12-20');
+    expect(llmsFull).toContain('2026-12-28');
     expect(llmsFull).not.toContain('was £180');
     expect(llmsFull).not.toContain('both modern dual-control Manual and Automatic cars are available');
-    expect(aiInfo.lastUpdated).toBe('2026-12-20');
+    expect(aiInfo.lastUpdated).toBe('2026-12-28');
     expect(aiInfo.teachingMethod.automaticOnlineBookingEnabled).toBe(false);
     const beginnerOffer = aiInfo.pricingGBP.hotOffers.find((o) => o.name.includes('Beginner'));
     expect(beginnerOffer?.price).toBe(90);

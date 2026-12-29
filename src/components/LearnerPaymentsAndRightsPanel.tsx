@@ -265,7 +265,7 @@ export const LearnerPaymentsAndRightsPanel: React.FC<LearnerPaymentsAndRightsPan
           <Landmark className="w-5 h-5 text-[#1B43B8]" aria-hidden="true" />
           <div>
             <h3 className="text-base font-bold text-[#040C2B]">
-              I Have Sent My Bank Transfer (BACS)
+              I Have Sent My Faster Payments / Bank Transfer
             </h3>
             <p className="text-xs text-slate-600">
               Submitting this notice does <strong>not</strong> automatically mark your booking paid. We verify every transfer manually against our business bank account before confirming.

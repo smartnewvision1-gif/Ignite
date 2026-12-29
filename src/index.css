@@ -514,6 +514,77 @@
   animation: hubIconSheenSweep 2.8s ease-in-out infinite;
 }
 
+/* Two-row continuous marquee for Published Learner Reviews */
+@keyframes reviewsMarqueeLeft {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes reviewsMarqueeRight {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.reviews-marquee-mask {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 4%, #000 96%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 4%, #000 96%, transparent 100%);
+}
+
+.reviews-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.reviews-marquee-left {
+  animation-name: reviewsMarqueeLeft;
+}
+
+.reviews-marquee-right {
+  animation-name: reviewsMarqueeRight;
+}
+
+.reviews-marquee-dur-32 {
+  animation-duration: 32s;
+}
+
+.reviews-marquee-dur-52 {
+  animation-duration: 52s;
+}
+
+.reviews-marquee-dur-80 {
+  animation-duration: 80s;
+}
+
+.reviews-marquee-dur-120 {
+  animation-duration: 120s;
+}
+
+.reviews-marquee-dur-180 {
+  animation-duration: 180s;
+}
+
+.reviews-marquee-dur-260 {
+  animation-duration: 260s;
+}
+
+.reviews-marquee-wrap:hover .reviews-marquee-track,
+.reviews-marquee-wrap:focus-within .reviews-marquee-track,
+.reviews-marquee-paused .reviews-marquee-track {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -544,7 +615,13 @@
   .hub-anim-bob,
   .hub-anim-spin,
   .hub-anim-wiggle,
-  .hub-icon-sheen {
+  .hub-icon-sheen,
+  .reviews-marquee-track {
     animation: none;
+  }
+  .reviews-marquee-mask {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 }

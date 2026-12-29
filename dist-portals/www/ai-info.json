@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.1",
-  "lastUpdated": "2026-12-20",
+  "lastUpdated": "2026-12-28",
   "brand": {
     "name": "Ignite Driving Academy",
     "formerName": "Lucky Driving School Coventry",
@@ -75,17 +75,17 @@
     "recommendedBookingDurationHours": 2
   },
   "pricingGBP": {
-    "paymentPolicy": "All lessons, blocks, offers, and intensive courses must be paid in full upfront — no instalments. Credit card charges may apply.",
+    "paymentPolicy": "All lessons, blocks, offers, and intensive courses must be paid in full upfront via Faster Payments / Bank Transfer (£0 fee, manual bank verification — receipt upload alone never confirms payment). No instalments or partial deposits. Online card payments via Stripe remain disabled until connected, verified, and tested (£0 consumer card surcharge when enabled).",
     "singleLessons": [
-      { "name": "1-Hour Single Lesson", "hours": 1, "price": 34 },
-      { "name": "1.5-Hour Single Lesson", "hours": 1.5, "price": 52 },
-      { "name": "2-Hour Single Lesson (Recommended)", "hours": 2, "price": 65, "was": 68 }
+      { "name": "1-Hour Single Lesson", "hours": 1, "price": 36 },
+      { "name": "1.5-Hour Single Lesson", "hours": 1.5, "price": 54 },
+      { "name": "2-Hour Single Lesson (Recommended)", "hours": 2, "price": 68, "was": 72, "saving": "Save £4 vs two 1-hour lessons" }
     ],
     "blockBookingsPolicy": "Best value per hour — Save £3/hr vs single lessons (10 hrs) and Save £4/hr vs single lessons (20 hrs). Promotional 10% student offer is optional and controlled via the Website Editor.",
     "blockBookings": [
-      { "name": "5-Hour Block", "hours": 5, "price": 160 },
-      { "name": "10-Hour Block", "hours": 10, "price": 310, "saving": "Save £3/hr vs single lessons" },
-      { "name": "20-Hour Block", "hours": 20, "price": 600, "saving": "Save £4/hr vs single lessons" }
+      { "name": "5-Hour Block", "hours": 5, "price": 170 },
+      { "name": "10-Hour Block", "hours": 10, "price": 330, "saving": "Save £3/hr vs single lessons" },
+      { "name": "20-Hour Block", "hours": 20, "price": 640, "saving": "Save £4/hr vs single lessons" }
     ],
     "hotOffers": [
       { "name": "Taster Session (1.5 Hours)", "hours": 1.5, "price": 45, "was": 54 },
@@ -93,14 +93,14 @@
       { "name": "Bank Holiday Deal (10 Hours)", "hours": 10, "price": 300 }
     ],
     "intensiveCourses": [
-      { "name": "10-Hour Intensive Course", "hours": 10, "price": 440 },
-      { "name": "20-Hour Intensive Course", "hours": 20, "price": 840 },
-      { "name": "30-Hour Intensive Course", "hours": 30, "price": 1260 },
-      { "name": "40-Hour Intensive Course", "hours": 40, "price": 1600 }
+      { "name": "10-Hour Intensive Course", "hours": 10, "price": 500 },
+      { "name": "20-Hour Intensive Course", "hours": 20, "price": 900 },
+      { "name": "30-Hour Intensive Course", "hours": 30, "price": 1300 },
+      { "name": "40-Hour Intensive Course", "hours": 40, "price": 1700 }
     ],
     "testDayCarHireExistingIgniteLearnersOnly": [
-      { "name": "Test Day Car Hire (2 Hours)", "hours": 2, "price": 65 },
-      { "name": "Test Day Car Hire (2.5 Hours)", "hours": 2.5, "price": 82 }
+      { "name": "Test Day Car Hire (2 Hours)", "hours": 2, "price": 68 },
+      { "name": "Test Day Car Hire (2.5 Hours)", "hours": 2.5, "price": 85 }
     ]
   },
   "refundAndCancellationPolicy": {

@@ -122,6 +122,7 @@ interface CheckoutApiResponse {
   stripeHostedReady?: boolean;
   adminCopyEmail?: string;
   adminCopySummary?: string;
+  bankDetailsEmail?: { sent?: boolean; mode?: string; message?: string } | null;
   createdAt?: string | number;
   error?: string;
 }
@@ -132,7 +133,7 @@ interface SlotOverrideEntry {
   date: string;
   time?: string;
   durationHours?: number;
-  mode: 'open' | 'blocked';
+  mode: 'open' | 'blocked' | 'closed';
   reason?: string;
 }
 
@@ -310,7 +311,10 @@ export function CheckoutModal({
                 : [],
               slotOverrides: Array.isArray(cfg.slotOverrides)
                 ? (cfg.slotOverrides as SlotOverrideEntry[]).filter(
-                    (o) => o && typeof o.date === 'string' && (o.mode === 'open' || o.mode === 'blocked')
+                    (o) =>
+                      o &&
+                      typeof o.date === 'string' &&
+                      (o.mode === 'open' || o.mode === 'blocked' || o.mode === 'closed')
                   )
                 : [],
             });
@@ -595,6 +599,7 @@ export function CheckoutModal({
         const { data: reqData, text: reqText } = await readJsonSafe<{
           request?: { id?: string; createdAt?: string };
           paymentReference?: string;
+          bankDetailsEmail?: { sent?: boolean; mode?: string; message?: string } | null;
           error?: string;
         }>(reqRes);
         if (!reqRes.ok || !reqData?.request?.id) {
@@ -627,6 +632,8 @@ export function CheckoutModal({
           checkoutUrl: null,
           stripeHostedReady: false,
           adminCopyEmail: DEFAULT_ADMIN_COPY_EMAIL,
+          bankDetailsEmailSent: reqData.bankDetailsEmail?.sent,
+          bankDetailsEmailMessage: reqData.bankDetailsEmail?.message,
           createdAt: new Date(reqData.request.createdAt || Date.now()).toLocaleDateString('en-GB'),
         };
         setReceipt(reqRecord);
@@ -708,6 +715,8 @@ export function CheckoutModal({
         stripeHostedReady: Boolean(data.stripeHostedReady),
         adminCopyEmail: data.adminCopyEmail || DEFAULT_ADMIN_COPY_EMAIL,
         adminCopySummary: typeof data.adminCopySummary === 'string' ? data.adminCopySummary : undefined,
+        bankDetailsEmailSent: data.bankDetailsEmail?.sent,
+        bankDetailsEmailMessage: data.bankDetailsEmail?.message,
         createdAt: new Date(data.createdAt || Date.now()).toLocaleDateString('en-GB'),
       };
 
@@ -1112,17 +1121,17 @@ export function CheckoutModal({
                           : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      <span className="block text-[13px] font-bold">Pay by Bank Transfer (No Fee)</span>
+                      <span className="block text-[13px] font-bold">Faster Payments / Bank Transfer</span>
                       <span className="block text-[11px] font-mono text-[#1B43B8]">
-                        Faster Payments · £0 extra
+                        Manual transfer · £0 extra
                       </span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('stripe_checkout')}
-                      disabled={academyPolicy?.stripeReady === false}
+                      disabled={academyPolicy?.stripeReady !== true}
                       className={`min-h-[44px] px-3 py-2 rounded-lg border text-left transition-colors ${
-                        academyPolicy?.stripeReady === false
+                        academyPolicy?.stripeReady !== true
                           ? 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
                           : paymentMethod === 'stripe_checkout'
                             ? 'border-[#1B43B8] bg-[#EEF2FC] text-[#0A1B4D]'
@@ -1133,7 +1142,7 @@ export function CheckoutModal({
                         Debit / Credit Card (Stripe)
                       </span>
                       <span className="block text-[11px] font-mono text-[#1B43B8]">
-                        {academyPolicy?.stripeReady === false
+                        {academyPolicy?.stripeReady !== true
                           ? 'Coming soon · Use Bank Transfer'
                           : 'Same price · £0 extra'}
                       </span>
@@ -1145,7 +1154,7 @@ export function CheckoutModal({
                   <span>
                     {selectedPkg.name} ({selectedPkg.hours}h · {transmission})
                   </span>
-                  <span className="font-mono tabular-nums">£{selectedPkg.basePrice.toFixed(2)}</span>
+                  <span className="font-mono tabular-nums">£{effectiveBasePrice.toFixed(2)}</span>
                 </div>
                 {promoApplied && (
                   <div className="flex justify-between text-emerald-700">
@@ -1245,7 +1254,7 @@ export function CheckoutModal({
                     Terms &amp; Conditions
                   </button>{' '}
                   (including Coventry-only pick-up, 14-day unused refund policy, 24hr cancellation / late cancellation inside 24 hours = full charge &amp; No Refund, 15-min no-show
-                  terms, driving entitlement/eyesight/footwear rules &amp; card fees) and{' '}
+                  terms, and driving entitlement/eyesight/footwear rules) and{' '}
                   <button
                     type="button"
                     onClick={() => onOpenLegalDoc('privacy')}
@@ -1383,6 +1392,23 @@ export function CheckoutModal({
                     </a>
                   </div>
                   <p className="text-[13px] text-slate-600 text-center">Free cancellation 24+ hrs before.</p>
+                </div>
+              )}
+
+              {receipt.bankDetailsEmailMessage && (
+                <div
+                  className={`rounded-lg border px-3.5 py-2.5 text-[13px] leading-[1.5] ${
+                    receipt.bankDetailsEmailSent
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                      : 'border-amber-200 bg-amber-50 text-amber-950'
+                  }`}
+                >
+                  <p className="font-semibold">
+                    {receipt.bankDetailsEmailSent
+                      ? 'Bank details email sent automatically'
+                      : 'Bank details email pending manual confirmation'}
+                  </p>
+                  <p className="mt-0.5">{receipt.bankDetailsEmailMessage}</p>
                 </div>
               )}
 

@@ -154,11 +154,11 @@ export function LegalDocumentsModal({
                   </li>
                   <li>
                     <strong>Payment Methods &amp; Private Bank Details:</strong> We accept{' '}
-                    <strong>Bank Transfer (Faster Payments / BACS — preferred)</strong>, cash, and{' '}
-                    <strong>Stripe (Standard UK Cards / Payment Links)</strong>. For security against scams and
+                    <strong>Faster Payments / Bank Transfer (manual bank transfer — preferred)</strong> and cash.{' '}
+                    Online card payments via Stripe remain disabled until connected, verified, and tested. For security against scams and
                     scraping, we do not publish our raw sort code or account number publicly on the website —{' '}
                     <strong>bank transfer details are sent securely on WhatsApp or email once your lesson slot is
-                    confirmed</strong>. All advertised lesson and course prices are{' '}
+                    reserved or confirmed</strong>. Uploading a transfer receipt alone does not confirm payment — funds are verified manually against our business bank account. All advertised lesson and course prices are{' '}
                     <strong>all-inclusive</strong> — in line with the UK Consumer Rights (Payment Surcharges)
                     Regulations, we charge <strong>£0 extra surcharge for personal consumer UK debit or credit
                     cards</strong>. The price shown at checkout is the exact total you pay.

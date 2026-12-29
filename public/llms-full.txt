@@ -1,6 +1,6 @@
 # Ignite Driving Academy — Complete AI & Search Knowledge Reference
 
-Last Updated: 2026-12-20
+Last Updated: 2026-12-28
 Official Domain: https://www.ignitedrivingacademy.com/
 Telephone / SMS / WhatsApp: 0786 66 77 66 7 (+447866677667)
 Google Business Profile: https://share.google/tyJpkHLOGfBT5P8X0
@@ -32,18 +32,18 @@ Official Profiles:
 ---
 
 ## 3. Complete Tariff & Package Directory (GBP)
-All lessons, block bookings, offers, and intensive courses must be paid in full upfront (no instalments). Credit card charges may apply for all payment methods.
+All lessons, block bookings, offers, and intensive courses must be paid in full upfront via Faster Payments / Bank Transfer (£0 fee, manual bank verification — receipt upload alone never confirms payment). No instalments or partial deposits. Online card payments via Stripe remain disabled until connected and tested (£0 consumer card surcharge when enabled).
 
 ### Single Pay-As-You-Go Lessons
-- **1-Hour Single Lesson:** £34.00
-- **1.5-Hour Single Lesson:** £52.00
-- **2-Hour Single Lesson (Recommended):** £65.00 (was £68.00 — save £3 vs two 1-hour lessons)
+- **1-Hour Single Lesson:** £36.00
+- **1.5-Hour Single Lesson:** £54.00
+- **2-Hour Single Lesson (Recommended):** £68.00 (was £72.00 — save £4 vs two 1-hour lessons)
 
 ### Prepaid Block Bookings
-*Best value per hour: Save £3/hr vs single lessons on the 10-hour block (£310.00) and Save £4/hr vs single lessons on the 20-hour block (£600.00). A seasonal 10% verified-student discount may run when enabled in the Website Editor.*
-- **5-Hour Block:** £160.00 (£32.00/hr)
-- **10-Hour Block:** £310.00 (£31.00/hr — Save £3/hr vs single lessons)
-- **20-Hour Block:** £600.00 (£30.00/hr — Save £4/hr vs single lessons)
+*Best value per hour: Save £3/hr vs single lessons on the 10-hour block (£330.00) and Save £4/hr vs single lessons on the 20-hour block (£640.00). A seasonal 10% verified-student discount may run when enabled in the Website Editor.*
+- **5-Hour Block:** £170.00 (£34.00/hr)
+- **10-Hour Block:** £330.00 (£33.00/hr — Save £3/hr vs single lessons)
+- **20-Hour Block:** £640.00 (£32.00/hr — Save £4/hr vs single lessons)
 
 ### Hot Offers
 - **Taster Session (1.5 Hours):** £45.00 (was £54.00 — save £9)
@@ -51,10 +51,10 @@ All lessons, block bookings, offers, and intensive courses must be paid in full 
 - **Bank Holiday Deal (10 Hours):** £300.00 (£30.00/hr, limited seasonal slots)
 
 ### Intensive Crash Courses (Manual)
-- **10-Hour Intensive Course:** £440.00
-- **20-Hour Intensive Course:** £840.00
-- **30-Hour Intensive Course:** £1,260.00
-- **40-Hour Intensive Course:** £1,600.00
+- **10-Hour Intensive Course:** £500.00
+- **20-Hour Intensive Course:** £900.00
+- **30-Hour Intensive Course:** £1,300.00
+- **40-Hour Intensive Course:** £1,700.00
 
 ### Practical Test Day Car Hire (Existing Ignite Driving Academy Learners Only)
 *Test day car hire is strictly for current Ignite Driving Academy students whose instructor confirms test-ready safety. Official DVSA test fees are paid separately on GOV.UK (£34 provisional licence, £23 theory test, £62 weekday practical test, £75 evenings/weekends/bank holidays).*
@@ -97,7 +97,7 @@ A: Mohammed Farukh Khan — a DVSA Approved Driving Instructor (ADI), previously
 A: No. All lessons start from Coventry postcodes (CV1–CV6 pick-up only). From Coventry, instructors take learners to Warwick (Wedgnock House) or Nuneaton (Vernons Lane) for route practice and practical tests only.
 
 **Q: How much is a driving lesson in Coventry with Ignite Driving Academy?**
-A: Single lessons are £34.00 for 1 hour, £52.00 for 1.5 hours, or £65.00 for our recommended 2-hour lesson. Prepaid block bookings are £160.00 (5 hours), £310.00 (10 hours — Save £3/hr vs single lessons), and £600.00 (20 hours — Save £4/hr vs single lessons). The Beginner Package (3.5 hours + mock test slot) is £90.00 (was £120.00 — Save £30).
+A: Single lessons are £36.00 for 1 hour, £54.00 for 1.5 hours, or £68.00 for our recommended 2-hour lesson (save £4 vs two 1-hour lessons). Prepaid block bookings are £170.00 (5 hours), £330.00 (10 hours — Save £3/hr vs single lessons), and £640.00 (20 hours — Save £4/hr vs single lessons). The Beginner Package (3.5 hours + mock test slot) is £90.00 (was £120.00 — Save £30). Intensive courses are £500 (10 hrs), £900 (20 hrs), £1,300 (30 hrs), and £1,700 (40 hrs).
 
 **Q: What if I need to cancel or want a refund?**
 A: Unused lessons bought online qualify for a full refund within 14 days of purchase. Scheduled lessons need at least 24 hours' notice for a free change, refund, or credit.

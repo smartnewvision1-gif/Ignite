@@ -485,6 +485,106 @@ function instantConciergeReply(message: string): string {
   return 'Hi! I’m Alisha at Ignite Driving Academy Coventry. Manual lessons start at £36 (1h), £68 (2h), £170 (5h), £330 (10h), £640 (20h); 1-to-1 intensive courses £500–£1,700 (test fee not included). Call or WhatsApp 0786 66 77 66 7!';
 }
 
+function escHtmlEmail(v: unknown): string {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatUkSortCodeEdge(raw: unknown): string {
+  const d = String(raw ?? '').replace(/\D/g, '').slice(0, 6);
+  if (d.length <= 2) return d;
+  if (d.length <= 4) return `${d.slice(0, 2)}-${d.slice(2)}`;
+  return `${d.slice(0, 2)}-${d.slice(2, 4)}-${d.slice(4, 6)}`;
+}
+
+async function pushDashboardNotification(payload: {
+  category: 'lesson' | 'dispatch' | 'dvla' | 'booking';
+  title: string;
+  body: string;
+  recipient: string;
+}) {
+  try {
+    const raw = await getCollection('notifications');
+    const list = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
+    const rand = new Uint8Array(2);
+    crypto.getRandomValues(rand);
+    const alert = {
+      id: `notif-${Date.now()}-${toHex(rand)}`,
+      category: payload.category,
+      title: payload.title,
+      body: payload.body,
+      recipient: payload.recipient,
+      channels: ['web'],
+      createdAt: new Date().toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }),
+      read: false,
+    };
+    await setCollection('notifications', [alert, ...list].slice(0, 50));
+  } catch {
+    // Non-fatal alert logging failure
+  }
+}
+
+async function sendSupabaseBankDetailsEmail(
+  bookingRow: Record<string, unknown>,
+  force = false,
+  opts?: { isProvisional?: boolean; paymentReference?: string }
+) {
+  const [sRaw, bankRaw] = await Promise.all([
+    getCollection('settings'),
+    getCollection('academy_bank_config'),
+  ]);
+  const s = (sRaw && typeof sRaw === 'object' ? sRaw : {}) as Record<string, unknown>;
+  const bank = (bankRaw && typeof bankRaw === 'object' ? bankRaw : {}) as Record<string, unknown>;
+  const toEmail = String(bookingRow.email ?? '').trim();
+  const refId = String(bookingRow.id ?? '');
+  const paymentRef = opts?.paymentReference?.trim() || refId;
+  const amountGbp = (Math.max(0, Number(bookingRow.amount_pence ?? 0)) / 100).toFixed(2);
+  const isProvisional = Boolean(opts?.isProvisional);
+  const statusTag = isProvisional ? 'Booking Request Received' : 'Slot Approved';
+  const subject = `Ignite Driving Academy — ${statusTag} & Bank Transfer Details (${refId} · £${amountGbp})`;
+  if (!force && s.bankTransferEnabled === false) {
+    return { sent: false, mode: 'disabled', subject, recipientEmail: toEmail, message: 'Bank transfer option is turned off in Admin.' };
+  }
+  if (!force && s.autoSendBankDetailsOnConfirm === false) {
+    return { sent: false, mode: 'disabled', subject, recipientEmail: toEmail, message: 'Auto-email is turned off in Admin.' };
+  }
+  const sortCode = formatUkSortCodeEdge(bank.sortCode || s.bankSortCode);
+  const acctNo = String(bank.accountNumber ?? s.bankAccountNumber ?? '').replace(/\D/g, '').slice(0, 8);
+  if (sortCode.length < 8 || acctNo.length < 8) {
+    return { sent: false, mode: 'missing_bank_details', subject, recipientEmail: toEmail, message: 'Save Sort Code and 8-digit Account Number in Finance → Bank Transfers first.' };
+  }
+  const resendKey = Deno.env.get('RESEND_API_KEY')?.trim();
+  if (!resendKey) {
+    return { sent: false, mode: 'missing_api_key', subject, recipientEmail: toEmail, message: 'Booking saved. Add RESEND_API_KEY secret in Supabase to enable automatic emailing, or send via WhatsApp.' };
+  }
+  const acctName = String(bank.accountHolderName || bank.businessAccountName || s.bankAccountName || '').trim() || 'Mohammed Farukh Khan trading as Ignite Driving Academy';
+  const bankName = String(bank.bankName ?? s.bankName ?? '').trim();
+  const refHint = String(bank.referenceInstructions || s.bankReferenceHint || '').trim() || 'Please use your unique payment reference (and full name if space permits) so we can match your transfer to your booking.';
+  const bizEmail = String(s.businessEmail ?? '').trim() || 'ignitedrivingacademyy@gmail.com';
+  const phone = String(s.phoneNumber ?? '').trim() || '0786 66 77 66 7';
+  const fromAddr = Deno.env.get('RECEIPT_FROM_EMAIL')?.trim() || 'bookings@ignitedrivingacademy.com';
+  const intro = isProvisional
+    ? 'Thank you for your booking request. Your slot is currently <strong>provisional</strong> and is <strong>not confirmed or guaranteed</strong> until full upfront payment arrives and is verified in our business bank account (<strong>£0 transfer fee</strong>):'
+    : 'Your lesson slot has been approved. Please transfer full payment upfront via <strong>Faster Payments / Bank Transfer</strong> using the private details below (<strong>£0 fee</strong>). Payment is verified manually before your booking is marked paid:';
+  const html = `<!doctype html><html lang="en-GB"><body style="font-family:system-ui,sans-serif;background:#f0f9ff;padding:24px;color:#0f172a;"><div style="max-width:600px;margin:0 auto;background:#fff;border:1px solid #bae6fd;border-radius:14px;overflow:hidden;"><div style="background:#0a1b4d;color:#fff;padding:22px 24px;"><p style="margin:0;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#fde68a;">${escHtmlEmail(statusTag)} · Faster Payments / Bank Transfer</p><h1 style="margin:6px 0 0;font-size:20px;">Mohammed Farukh Khan trading as Ignite Driving Academy</h1><p style="margin:4px 0 0;font-size:12px;color:#cbd5e1;">Coventry (CV1–CV6) · ${escHtmlEmail(phone)} · ${escHtmlEmail(bizEmail)}</p></div><div style="padding:24px;font-size:14px;line-height:1.6;"><p>Hi <strong>${escHtmlEmail(bookingRow.name)}</strong>,</p><p>${intro}</p><div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:16px;margin:16px 0;">${bankName ? `<p style="margin:4px 0;"><strong>Bank:</strong> ${escHtmlEmail(bankName)}</p>` : ''}<p style="margin:4px 0;"><strong>Account Name:</strong> ${escHtmlEmail(acctName)}</p><p style="margin:4px 0;"><strong>Sort Code:</strong> <span style="font-family:monospace;">${escHtmlEmail(sortCode)}</span></p><p style="margin:4px 0;"><strong>Account Number:</strong> <span style="font-family:monospace;">${escHtmlEmail(acctNo)}</span></p><p style="margin:4px 0;"><strong>Amount:</strong> <span style="font-family:monospace;font-weight:700;">£${escHtmlEmail(amountGbp)}</span></p><p style="margin:4px 0;"><strong>Payment Reference:</strong> <span style="font-family:monospace;">${escHtmlEmail(paymentRef)}</span></p><p style="margin:4px 0;"><strong>Booking Reference:</strong> <span style="font-family:monospace;">${escHtmlEmail(refId)}</span></p><p style="margin:10px 0 0;font-size:12px;">${escHtmlEmail(refHint)}</p></div><p style="font-size:12px;color:#475569;">Please keep these details private. Uploading a receipt alone does not confirm payment — we verify funds in our business bank account. 24h cancellation notice: ${escHtmlEmail(phone)} · Questions: ${escHtmlEmail(bizEmail)}.</p></div></div></body></html>`;
+  try {
+    const mailRes = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: fromAddr, reply_to: bizEmail, to: [toEmail], subject, html }),
+    });
+    if (!mailRes.ok) {
+      return { sent: false, mode: 'failed', subject, recipientEmail: toEmail, message: `Email service returned ${mailRes.status}. Send via WhatsApp as backup.` };
+    }
+    return { sent: true, mode: 'resend', subject, recipientEmail: toEmail, message: `Faster Payments / Bank Transfer details emailed to ${toEmail}.` };
+  } catch {
+    return { sent: false, mode: 'failed', subject, recipientEmail: toEmail, message: 'Could not reach email service. Send via WhatsApp as backup.' };
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(req) });
 
@@ -528,7 +628,7 @@ Deno.serve(async (req: Request) => {
       return json(req, {
         promoLive: promoLive && Boolean(s.studentDiscountEnabled),
         discountPct: typeof s.discountPct === 'number' ? Math.max(0, Math.min(40, s.discountPct)) : 10,
-        promoCode: typeof s.promoCode === 'string' && s.promoCode ? s.promoCode : 'IGNITE10',
+        promoCode: typeof s.promoCode === 'string' && s.promoCode ? s.promoCode : 'STUDENT10',
         scope: 'block_bookings_only',
       });
     }
@@ -941,7 +1041,7 @@ Deno.serve(async (req: Request) => {
       const [settingsRaw, promoLive] = await Promise.all([getCollection('settings'), getFlagBool('promo_live', false)]);
       const settings = (settingsRaw && typeof settingsRaw === 'object' ? settingsRaw : {}) as Record<string, unknown>;
       const submittedPromo = cleanStr(body.promoCode, 32).toUpperCase();
-      const activePromoCode = (typeof settings.promoCode === 'string' && settings.promoCode ? settings.promoCode : 'IGNITE10').toUpperCase();
+      const activePromoCode = (typeof settings.promoCode === 'string' && settings.promoCode ? settings.promoCode : 'STUDENT10').toUpperCase();
       const discountPct = typeof settings.discountPct === 'number' ? Math.max(0, Math.min(40, settings.discountPct)) : 10;
       const isAcUk = email.endsWith('.ac.uk');
       const studentRef = cleanStr(body.studentVerificationRef, 120);
@@ -989,7 +1089,7 @@ Deno.serve(async (req: Request) => {
       const methodLabel =
         paymentMethod === 'stripe_checkout'
           ? 'Stripe (Standard UK Cards / Payment Links — £0 surcharge to learner)'
-          : 'Bank Transfer (Faster Payments / BACS — £0 fee)';
+          : 'Faster Payments / Bank Transfer — £0 fee';
       const adminCopySummary = [
         'MOHAMMED FARUKH KHAN TRADING AS IGNITE DRIVING ACADEMY — ADMIN BOOKING & PAYOUT COPY',
         `Reference: ${bookingId}`,
@@ -1006,7 +1106,7 @@ Deno.serve(async (req: Request) => {
         '',
         'PAYMENT DETAILS (ALL-INCLUSIVE · £0 CARD SURCHARGE)',
         `Payment method: ${methodLabel}`,
-        `Lesson / course fee: £${(pkg.basePricePence / 100).toFixed(2)}`,
+        `Lesson / course fee: £${(basePricePence / 100).toFixed(2)}`,
         ...(discountPence > 0 ? [`Student discount: -£${(discountPence / 100).toFixed(2)}`] : []),
         'Card surcharge charged to learner: £0.00',
         `TOTAL TO BE PAID: £${totalGbp.toFixed(2)}`,
@@ -1191,12 +1291,36 @@ Deno.serve(async (req: Request) => {
         );
       }
       await Promise.all(tasks);
+      await pushDashboardNotification({
+        category: 'booking',
+        title: `New Booking — ${name} (${bookingId})`,
+        body: `${pkg.label} (${transmission}, ${pkg.hours}h) · £${totalGbp.toFixed(2)} · ${postcode}${lessonDate !== 'TBC' ? ` · ${lessonDate}` : ''}${lessonTime ? ` at ${lessonTime}` : ''} · ${paymentMethod === 'stripe_checkout' ? 'Card requested' : 'Faster Payments / Bank Transfer'}.`,
+        recipient: `${name} (${postcode})`,
+      });
+      let bankDetailsEmail = null;
+      if (paymentMethod === 'bank_or_direct' && settings.autoSendBankDetailsOnConfirm !== false) {
+        bankDetailsEmail = await sendSupabaseBankDetailsEmail(
+          {
+            id: bookingId,
+            name,
+            email,
+            amount_pence: amountPence,
+          },
+          false,
+          { isProvisional: true }
+        );
+        await appendAudit(
+          bankDetailsEmail.sent ? 'booking.bank_details_email_sent' : 'booking.bank_details_email_skipped',
+          'system',
+          `${bookingId} (${bankDetailsEmail.mode})`
+        );
+      }
 
       return json(req, {
         bookingId,
         packageLabel: pkg.label,
         hours: pkg.hours,
-        basePrice: pkg.basePricePence / 100,
+        basePrice: basePricePence / 100,
         discountAmount: Number((discountPence / 100).toFixed(2)),
         subtotalAmount: subtotalGbp,
         subtotalPence,
@@ -1224,8 +1348,9 @@ Deno.serve(async (req: Request) => {
         checkoutUrl: null,
         adminCopyEmail,
         adminCopySummary,
+        bankDetailsEmail,
         creditCardNotice:
-          'All prices are all-inclusive — £0 extra fee for personal UK debit or credit cards. Bank transfer (Faster Payments) is preferred.',
+          'All prices are all-inclusive — £0 extra fee. Faster Payments / Bank Transfer is available manually (no instalments or partial deposits).',
         createdAt,
       });
     }
@@ -1453,7 +1578,7 @@ Deno.serve(async (req: Request) => {
       const isBlocked = cfgResp.blockedDates.includes(date);
       const isTooSoon = date < cfgResp.standardBookingStartsDate;
       const dateOpenOverrides = cfgResp.slotOverrides.filter((o) => o.date === date && o.mode === 'open');
-      const dateClosedOverrides = cfgResp.slotOverrides.filter((o) => o.date === date && o.mode === 'blocked');
+      const dateClosedOverrides = cfgResp.slotOverrides.filter((o) => o.date === date && (o.mode === 'blocked' || o.mode === 'closed'));
       const hasDateWideOpen = dateOpenOverrides.some((o) => !o.time);
       const openOverrideTimes = new Set(
         dateOpenOverrides.map((o) => o.time).filter((t): t is string => Boolean(t))
@@ -1738,63 +1863,6 @@ Deno.serve(async (req: Request) => {
       return json(req, { bookings: (data ?? []).map((b) => mapBookingRow(b as Record<string, unknown>)) });
     }
 
-    const escHtml = (v: unknown) =>
-      String(v ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-
-    const formatSort = (raw: unknown) => {
-      const d = String(raw ?? '').replace(/\D/g, '').slice(0, 6);
-      if (d.length <= 2) return d;
-      if (d.length <= 4) return `${d.slice(0, 2)}-${d.slice(2)}`;
-      return `${d.slice(0, 2)}-${d.slice(2, 4)}-${d.slice(4, 6)}`;
-    };
-
-    const sendSupabaseBankDetailsEmail = async (bookingRow: Record<string, unknown>, force = false) => {
-      const sRaw = await getCollection('settings');
-      const s = (sRaw && typeof sRaw === 'object' ? sRaw : {}) as Record<string, unknown>;
-      const toEmail = String(bookingRow.email ?? '').trim();
-      const refId = String(bookingRow.id ?? '');
-      const amountGbp = (Math.max(0, Number(bookingRow.amount_pence ?? 0)) / 100).toFixed(2);
-      const subject = `Ignite Driving Academy — Slot Confirmed & Bank Transfer Details (${refId} · £${amountGbp})`;
-      if (!force && s.bankTransferEnabled === false) {
-        return { sent: false, mode: 'disabled', subject, recipientEmail: toEmail, message: 'Bank transfer option is turned off in Admin.' };
-      }
-      if (!force && s.autoSendBankDetailsOnConfirm === false) {
-        return { sent: false, mode: 'disabled', subject, recipientEmail: toEmail, message: 'Auto-email on confirm is turned off in Admin.' };
-      }
-      const sortCode = formatSort(s.bankSortCode);
-      const acctNo = String(s.bankAccountNumber ?? '').replace(/\D/g, '').slice(0, 8);
-      if (sortCode.length < 8 || acctNo.length < 8) {
-        return { sent: false, mode: 'missing_bank_details', subject, recipientEmail: toEmail, message: 'Save Sort Code and 8-digit Account Number in Admin first.' };
-      }
-      const resendKey = Deno.env.get('RESEND_API_KEY')?.trim();
-      if (!resendKey) {
-        return { sent: false, mode: 'missing_api_key', subject, recipientEmail: toEmail, message: 'Booking confirmed. Add RESEND_API_KEY secret in Supabase to enable automatic emailing, or send via WhatsApp.' };
-      }
-      const acctName = String(s.bankAccountName ?? '').trim() || 'Mohammed Farukh Khan trading as Ignite Driving Academy';
-      const refHint = String(s.bankReferenceHint ?? '').trim() || 'Please use your full name as the payment reference so we can match your payment to your booking.';
-      const bizEmail = String(s.businessEmail ?? '').trim() || 'ignitedrivingacademyy@gmail.com';
-      const phone = String(s.phoneNumber ?? '').trim() || '0786 66 77 66 7';
-      const fromAddr = Deno.env.get('RECEIPT_FROM_EMAIL')?.trim() || 'bookings@ignitedrivingacademy.com';
-      const html = `<!doctype html><html lang="en-GB"><body style="font-family:system-ui,sans-serif;background:#f0f9ff;padding:24px;color:#0f172a;"><div style="max-width:600px;margin:0 auto;background:#fff;border:1px solid #bae6fd;border-radius:14px;overflow:hidden;"><div style="background:#0a1b4d;color:#fff;padding:22px 24px;"><p style="margin:0;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#fde68a;">Slot Confirmed · Secure Payment Instructions</p><h1 style="margin:6px 0 0;font-size:20px;">Mohammed Farukh Khan trading as Ignite Driving Academy</h1><p style="margin:4px 0 0;font-size:12px;color:#cbd5e1;">Coventry (CV1–CV6) · ${escHtml(phone)} · ${escHtml(bizEmail)}</p></div><div style="padding:24px;font-size:14px;line-height:1.6;"><p>Hi <strong>${escHtml(bookingRow.name)}</strong>,</p><p>Your lesson slot has been confirmed. Please transfer in full upfront using the private details below (<strong>£0 fee</strong>):</p><div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:16px;margin:16px 0;"><p style="margin:4px 0;"><strong>Account Name:</strong> ${escHtml(acctName)}</p><p style="margin:4px 0;"><strong>Sort Code:</strong> <span style="font-family:monospace;">${escHtml(sortCode)}</span></p><p style="margin:4px 0;"><strong>Account Number:</strong> <span style="font-family:monospace;">${escHtml(acctNo)}</span></p><p style="margin:4px 0;"><strong>Amount:</strong> <span style="font-family:monospace;font-weight:700;">£${escHtml(amountGbp)}</span></p><p style="margin:4px 0;"><strong>Reference:</strong> ${escHtml(refId)} — ${escHtml(refHint)}</p></div><p style="font-size:12px;color:#475569;">Please keep these details private. 24h cancellation notice: ${escHtml(phone)} · Questions: ${escHtml(bizEmail)}.</p></div></div></body></html>`;
-      try {
-        const mailRes = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ from: fromAddr, reply_to: bizEmail, to: [toEmail], subject, html }),
-        });
-        if (!mailRes.ok) {
-          return { sent: false, mode: 'failed', subject, recipientEmail: toEmail, message: `Email service returned ${mailRes.status}. Send via WhatsApp as backup.` };
-        }
-        return { sent: true, mode: 'resend', subject, recipientEmail: toEmail, message: `Bank transfer details emailed to ${toEmail}.` };
-      } catch {
-        return { sent: false, mode: 'failed', subject, recipientEmail: toEmail, message: 'Could not reach email service. Send via WhatsApp as backup.' };
-      }
-    };
-
     const bookingPatch = path.match(/^\/api\/admin\/bookings\/([^/]+)$/);
     if (method === 'PATCH' && bookingPatch) {
       if (!(await requireRoles(req, ['owner', 'admin']))) return json(req, { error: 'Unlock the staff portal first.' }, 401);
@@ -1836,10 +1904,20 @@ Deno.serve(async (req: Request) => {
       if (!pkg || !pkg.promoEligible || !(await getFlagBool('promo_live', false))) {
         return json(req, { error: '10% student discount applies to active block bookings only.' }, 400);
       }
-      const nextAmountPence = Math.round(pkg.basePricePence * 0.9);
+      const settingsRaw = await getCollection('settings');
+      const settingsObj = (settingsRaw && typeof settingsRaw === 'object' ? settingsRaw : {}) as Record<string, unknown>;
+      const overrides = (settingsObj.pricingOverrides && typeof settingsObj.pricingOverrides === 'object'
+        ? settingsObj.pricingOverrides
+        : {}) as Record<string, unknown>;
+      const ovPrice = overrides[String(existing.package_id)];
+      const basePence =
+        typeof ovPrice === 'number' && Number.isFinite(ovPrice) && ovPrice >= 10 && ovPrice <= 5000
+          ? Math.round(ovPrice * 100)
+          : pkg.basePricePence;
+      const nextAmountPence = Math.round(basePence * 0.9);
       const { data } = await adminDb
         .from('portal_bookings')
-        .update({ student_verified: true, amount_pence: nextAmountPence, discount_pence: pkg.basePricePence - nextAmountPence })
+        .update({ student_verified: true, amount_pence: nextAmountPence, discount_pence: basePence - nextAmountPence })
         .eq('id', id).select('*').single();
       await appendAudit('booking.student_verified', 'owner', `${id} · -10% block discount`);
       return json(req, { booking: mapBookingRow(data as Record<string, unknown>) });
@@ -2230,7 +2308,7 @@ Deno.serve(async (req: Request) => {
       sortCode: '',
       accountNumber: '',
       paymentInstructions:
-        'Send the exact amount due via UK bank transfer (Faster Payments / BACS) using your unique payment reference.',
+        'Send the exact amount due via Faster Payments / Bank Transfer using your unique payment reference.',
       referenceInstructions:
         'Enter your unique IDA reference exactly as shown in the bank reference field so we can match your payment swiftly.',
       configured: false,
@@ -2485,8 +2563,42 @@ Deno.serve(async (req: Request) => {
       if (!learnerName || !EMAIL_REGEX.test(learnerEmail) || !CV_POSTCODE_REGEX.test(postcode)) {
         return json(req, { error: 'Enter your name, a valid email, and a Coventry CV1–CV6 postcode.' }, 400);
       }
+      const preferredDate = cleanStr(body?.preferredDate || body?.requestedDate, 12);
+      const selectedStartTime = cleanStr(body?.selectedStartTime || body?.requestedTime, 12);
+      const instructorId = cleanStr(body?.instructorId || 'inst-1', 60);
+      if (preferredDate && /^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) {
+        const cfgResp = buildSchedulingResponse(await getCollection('scheduling_config'));
+        if (preferredDate < cfgResp.todayUk) {
+          return json(req, { error: 'That date is in the past. Please choose a future date.' }, 400);
+        }
+        if (cfgResp.blockedDates.includes(preferredDate)) {
+          return json(req, { error: 'This date is blocked for online bookings.' }, 409);
+        }
+        const openRelease = cfgResp.slotOverrides.some(
+          (o) =>
+            o &&
+            o.mode === 'open' &&
+            o.date === preferredDate &&
+            (!o.instructorId || o.instructorId === instructorId) &&
+            (!selectedStartTime || !o.time || o.time === selectedStartTime)
+        );
+        if (preferredDate < cfgResp.standardBookingStartsDate && !cfgResp.autoReleaseShortNoticeEmptySlots && !openRelease) {
+          return json(
+            req,
+            {
+              error: `Online bookings start from ${cfgResp.standardBookingStartsDate} (${cfgResp.advanceNoticeDays} full days ahead), unless the instructor has opened a slot on ${preferredDate}.`,
+              standardBookingStartsDate: cfgResp.standardBookingStartsDate,
+            },
+            409
+          );
+        }
+      }
       const list = ((await getCollection('academy_requests')) as Record<string, unknown>[]) || [];
       const reqId = `REQ-${Date.now().toString(36).toUpperCase()}`;
+      const amountDuePence = Math.max(0, Math.round(Number(body?.amountDuePence ?? body?.amountPence) || 0));
+      const packageLabel = cleanStr(body?.packageLabel || 'Driving Lesson', 120);
+      const transmission = cleanStr(body?.transmission || 'Manual', 24);
+      const durationMinutes = Math.max(30, Math.round(Number(body?.durationMinutes) || (Number(body?.hours) || 2) * 60));
       const record = {
         id: reqId,
         learnerEmail,
@@ -2495,15 +2607,15 @@ Deno.serve(async (req: Request) => {
         postcode,
         pickupAddress: cleanStr(body?.pickupAddress, 200),
         dropoffLocation: cleanStr(body?.dropoffLocation, 200),
-        instructorId: cleanStr(body?.instructorId || 'inst-1', 60),
+        instructorId,
         packageId: cleanStr(body?.packageId || 'single2', 40),
-        packageLabel: cleanStr(body?.packageLabel || 'Driving Lesson', 120),
-        durationMinutes: Math.max(30, Math.round(Number(body?.durationMinutes) || (Number(body?.hours) || 2) * 60)),
-        preferredDate: cleanStr(body?.preferredDate || body?.requestedDate, 12),
+        packageLabel,
+        durationMinutes,
+        preferredDate,
         preferredTimeRange: cleanStr(body?.preferredTimeRange, 40),
-        selectedStartTime: cleanStr(body?.selectedStartTime || body?.requestedTime, 12),
-        transmission: cleanStr(body?.transmission || 'Manual', 24),
-        amountDuePence: Math.max(0, Math.round(Number(body?.amountDuePence ?? body?.amountPence) || 0)),
+        selectedStartTime,
+        transmission,
+        amountDuePence,
         submittedPhase: settings.operationalPhase,
         submittedSubmode: settings.phase1BookingMode,
         policyVersionId: 'pol-v1-0',
@@ -2516,8 +2628,24 @@ Deno.serve(async (req: Request) => {
         updatedAt: new Date().toISOString(),
       };
       await setCollection('academy_requests', [record, ...list]);
-      await appendAudit('booking.request.created', 'learner', `${reqId} · ${learnerName}`);
-      return json(req, { ok: true, request: record }, 201);
+      await pushDashboardNotification({
+        category: 'booking',
+        title: `New Booking Request — ${learnerName} (${reqId})`,
+        body: `${packageLabel} (${transmission}, ${(durationMinutes / 60).toFixed(1).replace(/\.0$/, '')}h) · £${(amountDuePence / 100).toFixed(2)} · ${postcode}${preferredDate ? ` · ${preferredDate}` : ''}${selectedStartTime ? ` at ${selectedStartTime}` : ''}.`,
+        recipient: `${learnerName} (${postcode})`,
+      });
+      const bankDetailsEmail = await sendSupabaseBankDetailsEmail(
+        {
+          id: reqId,
+          name: learnerName,
+          email: learnerEmail,
+          amount_pence: amountDuePence,
+        },
+        false,
+        { isProvisional: true }
+      );
+      await appendAudit('booking.request.created', 'learner', `${reqId} · ${learnerName} · bankEmail=${bankDetailsEmail.mode}`);
+      return json(req, { ok: true, request: record, bankDetailsEmail }, 201);
     }
 
     if (method === 'GET' && path === '/api/admin/requests') {
@@ -2557,6 +2685,7 @@ Deno.serve(async (req: Request) => {
       const holdHours = Number(settings.manualHoldHours) || 24;
       const deadline = new Date(Date.now() + holdHours * 3600_000).toISOString();
       const current = list[idx];
+      let bankDetailsEmail = null;
       if (action === 'approve') {
         list[idx] = {
           ...current,
@@ -2565,6 +2694,16 @@ Deno.serve(async (req: Request) => {
           ownerNote: cleanStr(body?.ownerNote || body?.ownerMessage, 500),
           updatedAt: nowIso,
         };
+        bankDetailsEmail = await sendSupabaseBankDetailsEmail(
+          {
+            id: reqId,
+            name: current.learnerName,
+            email: current.learnerEmail,
+            amount_pence: Number(current.amountDuePence) || 0,
+          },
+          false,
+          { isProvisional: false }
+        );
       } else if (action === 'decline') {
         list[idx] = {
           ...current,
@@ -2586,7 +2725,7 @@ Deno.serve(async (req: Request) => {
       }
       await setCollection('academy_requests', list);
       await appendAudit(`booking.request.${action}`, auth.user.role, reqId);
-      return json(req, { ok: true, request: list[idx] });
+      return json(req, { ok: true, request: list[idx], bankDetailsEmail });
     }
 
     if (method === 'GET' && path === '/api/admin/payments') {
@@ -2686,6 +2825,12 @@ Deno.serve(async (req: Request) => {
       const notifications = ((await getCollection('academy_payment_notifications')) as unknown[]) || [];
       await setCollection('academy_payments', payments);
       await setCollection('academy_payment_notifications', [note, ...notifications]);
+      await pushDashboardNotification({
+        category: 'booking',
+        title: `Transfer Notification — ${String(current.paymentReference)}`,
+        body: `${String(current.learnerName || current.learnerEmail)} notified a transfer of £${(Number(note.claimedAmountPence) / 100).toFixed(2)}. Status remains Awaiting Verification until confirmed in your business bank account.`,
+        recipient: String(current.learnerEmail),
+      });
       await appendAudit('payment.notification.received', 'learner', `${current.paymentReference} (awaiting bank verification)`);
       return json(req, {
         ok: true,

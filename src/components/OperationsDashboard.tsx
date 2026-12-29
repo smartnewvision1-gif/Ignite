@@ -760,7 +760,7 @@ export function OperationsDashboard(props: OperationsDashboardProps) {
             const rawDigits = lastRegisteredTerms.phone.replace(/\D/g, '');
             const waDigits = rawDigits.startsWith('0') ? `44${rawDigits.slice(1)}` : rawDigits;
             const subject = `Welcome to Ignite Driving Academy — Terms & Conditions`;
-            const msg = `Hi ${lastRegisteredTerms.name},\n\nWelcome to IGNITE DRIVING ACADEMY! Please read our Terms & Conditions (including our 24-hour cancellation policy — if unable to notify us at least 24 hours before your lesson, you will be charged for the full duration of the lesson):\n${termsUrl}\n\nTo rearrange or ask anything, call or msg on ${settings.phoneNumber} direct or on WhatsApp.\nCredit card charges may apply for all payment methods.`;
+            const msg = `Hi ${lastRegisteredTerms.name},\n\nWelcome to IGNITE DRIVING ACADEMY! Please read our Terms & Conditions (including our 24-hour cancellation policy — if unable to notify us at least 24 hours before your lesson, you will be charged for the full duration of the lesson):\n${termsUrl}\n\nTo rearrange or ask anything, call or msg on ${settings.phoneNumber} direct or on WhatsApp.`;
             return (
               <div className="bg-[#EEF2FC] border border-[#1B43B8]/35 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div className="text-xs text-[#0F276F]">

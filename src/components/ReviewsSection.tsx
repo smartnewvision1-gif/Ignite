@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Award, BadgeCheck, Camera, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, MessageCircle, Phone, Search, Star, X } from 'lucide-react';
+import { Award, BadgeCheck, Camera, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, MessageCircle, Pause, Phone, Play, Search, Star, X } from 'lucide-react';
 import type { GoogleReviewItem, ReviewScreenshotItem, SiteSettings } from '../types';
 import { ACADEMY_ASSETS } from '../lib/assets';
 import { SafeImage } from './SafeImage';
@@ -65,8 +65,10 @@ export function ReviewsSection({
   const [yearFilter, setYearFilter] = useState<'All' | '2026' | '2025' | '2024' | '2023' | 'Warwick'>('All');
   const [photosOnly, setPhotosOnly] = useState(false);
   const [expandedGrid, setExpandedGrid] = useState(false);
+  const [marqueePaused, setMarqueePaused] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; title: string; subtitle?: string } | null>(null);
+  const [selectedReview, setSelectedReview] = useState<GoogleReviewItem | null>(null);
 
   const RATING_ONLY_TEXT = 'Verified 5-star Google Business Profile rating.';
 
@@ -121,6 +123,29 @@ export function ReviewsSection({
 
   const photoCount = reviews.filter((r) => Boolean(r.photoDataUrl)).length;
 
+  // Balance written reviews evenly across Row 1 (scrolls left) and Row 2 (scrolls right)
+  const sortedFilteredReviews = [
+    ...filteredReviews.filter((r) => r.comment !== RATING_ONLY_TEXT),
+    ...filteredReviews.filter((r) => r.comment === RATING_ONLY_TEXT),
+  ];
+  const marqueeRowOne = sortedFilteredReviews.filter((_, idx) => idx % 2 === 0);
+  const marqueeRowTwo = sortedFilteredReviews.filter((_, idx) => idx % 2 === 1);
+
+  function getMarqueeDurationClass(itemCount: number, slightlySlower: boolean): string {
+    if (itemCount <= 4) return slightlySlower ? 'reviews-marquee-dur-52' : 'reviews-marquee-dur-32';
+    if (itemCount <= 10) return slightlySlower ? 'reviews-marquee-dur-80' : 'reviews-marquee-dur-52';
+    if (itemCount <= 20) return slightlySlower ? 'reviews-marquee-dur-120' : 'reviews-marquee-dur-80';
+    if (itemCount <= 35) return slightlySlower ? 'reviews-marquee-dur-180' : 'reviews-marquee-dur-120';
+    return slightlySlower ? 'reviews-marquee-dur-260' : 'reviews-marquee-dur-180';
+  }
+
+  function getReviewerInitials(name: string): string {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'ID';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+
   return (
     <section id="reviews" className="py-20 md:py-28 border-t border-slate-200/80 bg-[#F6F7FB]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
@@ -128,7 +153,7 @@ export function ReviewsSection({
         <div className="ignite-obsidian-band gold-rule-top relative rounded-3xl text-white border border-[#F2C144]/35 px-5 sm:px-11 py-14 sm:py-16 overflow-hidden shadow-[0_32px_76px_-26px_rgba(4,10,29,0.78)]">
           <div className="text-center max-w-xl mx-auto space-y-2.5 mb-11">
             <p className="eyebrow-luxury text-[#FAE392] justify-center">
-              {settings.googleRating.toFixed(1)} Rated · {settings.googleReviewCount} Five-Star Passes
+              {settings.googleRating.toFixed(1)} Rated · {settings.googleReviewCount} Five-Star Google Reviews
             </p>
             <h2 className="font-display italic font-extrabold text-3xl sm:text-5xl tracking-tight text-white">
               Passed with <span className="gold-text-gradient">Ignite.</span>
@@ -586,23 +611,151 @@ export function ReviewsSection({
                   );
                 })}
               </div>
-              {filteredReviews.length > 9 && (
-                <button
-                  type="button"
-                  onClick={() => setExpandedGrid((v) => !v)}
-                  className="min-h-[44px] px-4 py-2 text-[13px] font-semibold text-[#1B43B8] bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors"
-                >
-                  {expandedGrid
-                    ? 'Use Compact Scroll View'
-                    : `Expand All ${filteredReviews.length} Testimonials`}
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {!expandedGrid && filteredReviews.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setMarqueePaused((p) => !p)}
+                    aria-pressed={marqueePaused}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors"
+                  >
+                    {marqueePaused ? (
+                      <>
+                        <Play className="w-3.5 h-3.5 text-[#1B43B8]" aria-hidden="true" />
+                        Resume Scroll
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="w-3.5 h-3.5 text-[#1B43B8]" aria-hidden="true" />
+                        Pause Scroll
+                      </>
+                    )}
+                  </button>
+                )}
+                {filteredReviews.length > 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandedGrid((v) => !v)}
+                    className="min-h-[44px] px-4 py-2 text-[13px] font-semibold text-[#1B43B8] bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors"
+                  >
+                    {expandedGrid
+                      ? 'Back to Ticker View'
+                      : `View All ${filteredReviews.length} as Grid`}
+                  </button>
+                )}
+              </div>
             </div>
 
             {filteredReviews.length === 0 ? (
               <p className="text-base text-[#475569] bg-white border border-slate-200 rounded-xl p-6 text-center">
                 No published reviews match “{query}”.
               </p>
+            ) : !expandedGrid && filteredReviews.length >= 2 ? (
+              <div className="space-y-3">
+                <div
+                  className={`reviews-marquee-wrap space-y-4 ${marqueePaused ? 'reviews-marquee-paused' : ''}`}
+                  aria-label="Continuous two-row ticker of verified Google reviews"
+                >
+                  {[
+                    { key: 'row-1', items: marqueeRowOne, direction: 'reviews-marquee-left', slower: false },
+                    { key: 'row-2', items: marqueeRowTwo, direction: 'reviews-marquee-right', slower: true },
+                  ]
+                    .filter((row) => row.items.length > 0)
+                    .map((row) => {
+                      const durationClass = getMarqueeDurationClass(row.items.length, row.slower);
+                      // Repeat small filtered sets enough times so both halves fill wide viewports seamlessly
+                      const baseSet =
+                        row.items.length < 6
+                          ? [...row.items, ...row.items, ...row.items]
+                          : row.items;
+                      return (
+                        <div key={row.key} className="reviews-marquee-mask py-1">
+                          <div className={`reviews-marquee-track ${row.direction} ${durationClass}`}>
+                            {[0, 1].map((dupIdx) => (
+                              <div
+                                key={`${row.key}-copy-${dupIdx}`}
+                                className="flex items-stretch gap-4 pr-4 shrink-0"
+                                aria-hidden={dupIdx === 1}
+                              >
+                                {baseSet.map((review, itemIdx) => {
+                                  const isRatingOnly = review.comment === RATING_ONLY_TEXT;
+                                  return (
+                                    <button
+                                      key={`${row.key}-${dupIdx}-${itemIdx}-${review.id}`}
+                                      type="button"
+                                      tabIndex={dupIdx === 1 ? -1 : 0}
+                                      onClick={() => setSelectedReview(review)}
+                                      className="luxury-light-card group w-[295px] sm:w-[340px] shrink-0 rounded-2xl p-4 sm:p-5 text-left flex flex-col justify-between gap-3 border border-slate-200/90 hover:border-[#1B43B8]/45 hover:shadow-lg transition-all cursor-pointer"
+                                    >
+                                      <div className="space-y-2.5">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <div className="inline-flex items-center gap-0.5 text-[#F59E0B]" aria-label={`${review.rating} out of 5 stars`}>
+                                            {Array.from({ length: review.rating }).map((_, idx) => (
+                                              <Star key={idx} className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                                            ))}
+                                          </div>
+                                          <span className="text-[12px] font-mono text-[#475569] shrink-0">
+                                            {review.dateLabel}
+                                          </span>
+                                        </div>
+                                        <p
+                                          className={`text-[14px] leading-[1.45] line-clamp-3 ${
+                                            isRatingOnly
+                                              ? 'font-medium text-slate-600 italic'
+                                              : 'text-slate-700'
+                                          }`}
+                                        >
+                                          {isRatingOnly ? review.comment : <>&ldquo;{review.comment}&rdquo;</>}
+                                        </p>
+                                        {review.instructorReply && (
+                                          <p className="text-[11px] font-medium text-[#0F276F] bg-[#F5F7FC] border border-[#1B43B8]/15 rounded-md px-2 py-1 truncate">
+                                            Instructor reply · {settings.leadInstructorName}
+                                          </p>
+                                        )}
+                                      </div>
+                                      <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2.5">
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                          {review.photoDataUrl ? (
+                                            <img
+                                              src={review.photoDataUrl}
+                                              alt=""
+                                              loading="lazy"
+                                              className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
+                                            />
+                                          ) : (
+                                            <span className="w-8 h-8 rounded-full bg-[#0A1B4D] text-[#FAE392] text-[11px] font-bold inline-flex items-center justify-center shrink-0">
+                                              {getReviewerInitials(review.reviewerName)}
+                                            </span>
+                                          )}
+                                          <div className="min-w-0">
+                                            <p className="text-[13px] font-semibold text-slate-900 truncate">
+                                              {review.reviewerName}
+                                            </p>
+                                            <p className="text-[11px] text-[#475569] truncate">
+                                              {review.testCentre}
+                                            </p>
+                                          </div>
+                                        </div>
+                                        {!isRatingOnly && (
+                                          <span className="text-[11px] font-semibold text-[#1B43B8] group-hover:underline shrink-0">
+                                            Read
+                                          </span>
+                                        )}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+                <p className="text-center text-[12px] text-[#475569]">
+                  Hover over either row to pause · Click any card to read the full review{filteredReviews.some((r) => Boolean(r.instructorReply)) ? ' & instructor reply' : ''}
+                </p>
+              </div>
             ) : (
               <div
                 className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 ${
@@ -715,6 +868,81 @@ export function ReviewsSection({
               loading="lazy"
               className="w-full max-h-[78vh] object-contain bg-slate-950"
             />
+          </div>
+        </div>
+      )}
+      {/* Full Review Reader Modal */}
+      {selectedReview && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Full Google review by ${selectedReview.reviewerName}`}
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setSelectedReview(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-full bg-[#0A1B4D] text-[#FAE392] text-xs font-bold inline-flex items-center justify-center shrink-0">
+                  {getReviewerInitials(selectedReview.reviewerName)}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-base font-bold text-slate-900 truncate">{selectedReview.reviewerName}</p>
+                  <p className="text-[13px] text-[#475569] truncate">
+                    {selectedReview.testCentre} · {selectedReview.dateLabel}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedReview(null)}
+                aria-label="Close review"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-[#475569] hover:text-slate-900 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {selectedReview.photoDataUrl && (
+              <div className="bg-slate-100 aspect-[16/10] overflow-hidden">
+                <img
+                  src={selectedReview.photoDataUrl}
+                  alt={`Driving test pass photo for ${selectedReview.reviewerName}`}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-0.5 text-[#F59E0B]" aria-label={`${selectedReview.rating} out of 5 stars`}>
+                  {Array.from({ length: selectedReview.rating }).map((_, idx) => (
+                    <Star key={idx} className="w-4 h-4 fill-current" aria-hidden="true" />
+                  ))}
+                </div>
+                <span className="text-[12px] font-medium text-[#475569]">{selectedReview.sourceLabel}</span>
+              </div>
+              <p
+                className={`text-base leading-[1.6] ${
+                  selectedReview.comment === RATING_ONLY_TEXT
+                    ? 'italic text-slate-600'
+                    : 'text-slate-800'
+                }`}
+              >
+                {selectedReview.comment === RATING_ONLY_TEXT
+                  ? selectedReview.comment
+                  : <>&ldquo;{selectedReview.comment}&rdquo;</>}
+              </p>
+              {selectedReview.instructorReply && (
+                <div className="rounded-xl bg-[#F5F7FC] border border-[#1B43B8]/20 px-4 py-3 text-[13px] text-slate-700 leading-[1.55]">
+                  <p className="font-semibold text-[#0F276F]">
+                    Instructor reply · {settings.leadInstructorName}
+                  </p>
+                  <p className="mt-1">{selectedReview.instructorReply}</p>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

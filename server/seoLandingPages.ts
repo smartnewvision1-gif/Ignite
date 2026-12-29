@@ -106,7 +106,7 @@ const ORG_NODE = {
       name: 'Nuneaton (practice and test journeys from Coventry pick-up only)',
     },
   ],
-  priceRange: '£34–£1600',
+  priceRange: '£36–£1700',
   hasMerchantReturnPolicy: {
     '@type': 'MerchantReturnPolicy',
     applicableCountry: 'GB',
@@ -184,7 +184,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     lead: 'Structured, client-centred manual driving lessons across Coventry with DVSA Approved Driving Instructor Mohammed Farukh Khan. Build real road confidence from your very first drive to your practical test.',
     breadcrumbLabel: 'Driving Lessons Coventry',
     ogImageAlt: 'Ignite Driving Academy dual-control cars serving Coventry CV1–CV6 learners',
-    lastmod: '2026-12-20',
+    lastmod: '2026-12-28',
     priority: '0.95',
     serviceSchema: {
       name: 'Driving Lessons in Coventry',
@@ -192,11 +192,11 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
       description:
         'Manual dual-control driving lessons for beginners, nervous learners, refresher drivers, and practical test preparation starting in Coventry CV1–CV6.',
       offers: [
-        { name: '1-Hour Single Manual Lesson', price: '34.00' },
-        { name: '1.5-Hour Single Manual Lesson', price: '52.00' },
-        { name: '2-Hour Single Manual Lesson (Recommended)', price: '65.00' },
-        { name: '10-Hour Lesson Block', price: '310.00' },
-        { name: '20-Hour Lesson Block', price: '600.00' },
+        { name: '1-Hour Single Manual Lesson', price: '36.00' },
+        { name: '1.5-Hour Single Manual Lesson', price: '54.00' },
+        { name: '2-Hour Single Manual Lesson (Recommended)', price: '68.00' },
+        { name: '10-Hour Lesson Block', price: '330.00' },
+        { name: '20-Hour Lesson Block', price: '640.00' },
       ],
     },
     faqs: [
@@ -208,7 +208,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
       {
         question: 'Are 2-hour driving lessons recommended?',
         answer:
-          'Yes. Two-hour lessons (£65.00) save £3 compared to two 1-hour lessons and give enough time to travel to multi-lane roundabouts, dual carriageways, and Bayton Road test routes while still reviewing your progress calmly.',
+          'Yes. Two-hour lessons (£68.00) save £4 compared to two 1-hour lessons and give enough time to travel to multi-lane roundabouts, dual carriageways, and Bayton Road test routes while still reviewing your progress calmly.',
       },
       {
         question: 'Can I book automatic driving lessons online right now?',
@@ -261,7 +261,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     lead: 'Personalised, calm, and structured driving tuition led by Mohammed Farukh Khan — an independent Coventry DVSA Approved Driving Instructor (ADI) dedicated to safe Skills for Life.',
     breadcrumbLabel: 'Driving Instructor Coventry',
     ogImageAlt: 'Ignite Driving Academy Coventry lead instructor and dual-control tuition vehicle',
-    lastmod: '2026-12-20',
+    lastmod: '2026-12-28',
     priority: '0.9',
     includePersonSchema: true,
     faqs: [
@@ -313,7 +313,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     lead: 'Need to build driving skills quickly? Our intensive manual courses compress structured DVSA tuition into focused days or weeks starting from Coventry CV1–CV6.',
     breadcrumbLabel: 'Intensive Driving Courses',
     ogImageAlt: 'Intensive driving courses in Coventry with Ignite Driving Academy',
-    lastmod: '2026-12-20',
+    lastmod: '2026-12-28',
     priority: '0.9',
     serviceSchema: {
       name: 'Intensive Driving Courses in Coventry',
@@ -336,17 +336,17 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     renderBody: () => `
       ${renderPriceTable(
         'Intensive Course Packages (Manual · Coventry CV1–CV6)',
-        'Intensive courses can be paid in full or split into 2 equal payments (50% deposit to reserve dates, 50% balance before day 1), covered by our 14-day cancellation right on unused hours.',
+        'All intensive courses are paid in full upfront via Faster Payments / Bank Transfer (no instalments or partial deposits), covered by our 14-day cancellation right on unused hours.',
         INTENSIVE_PACKAGES
       )}
       <section class="grid-2">
         <article class="card">
           <h2>Which Intensive Course Suits You?</h2>
           <ul>
-            <li><strong>10 Hours (£440):</strong> Nearly test-ready learners polishing roundabouts, manoeuvres, and Bayton Road routes.</li>
-            <li><strong>20 Hours (£840):</strong> Learners already confident at basic junctions wanting focused independent driving and mock tests.</li>
-            <li><strong>30 Hours (£1,260):</strong> Part-trained drivers building steady control on dual carriageways and multi-lane junctions.</li>
-            <li><strong>40 Hours (£1,600):</strong> Complete beginners working through all 27 DVSA skills from cockpit drill to mock exams.</li>
+            <li><strong>10 Hours (£500):</strong> Nearly test-ready learners polishing roundabouts, manoeuvres, and Bayton Road routes.</li>
+            <li><strong>20 Hours (£900):</strong> Learners already confident at basic junctions wanting focused independent driving and mock tests.</li>
+            <li><strong>30 Hours (£1,300):</strong> Part-trained drivers building steady control on dual carriageways and multi-lane junctions.</li>
+            <li><strong>40 Hours (£1,700):</strong> Complete beginners working through all 27 DVSA skills from cockpit drill to mock exams.</li>
           </ul>
         </article>
         <article class="card">
@@ -369,7 +369,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     lead: 'Feeling anxious about roundabouts, stalling, or starting from scratch is completely normal. Our client-centred lessons move strictly at your pace so confidence grows naturally.',
     breadcrumbLabel: 'Nervous Drivers',
     ogImageAlt: 'Calm driving lessons for nervous drivers in Coventry',
-    lastmod: '2026-12-20',
+    lastmod: '2026-12-28',
     priority: '0.85',
     serviceSchema: {
       name: 'Driving Lessons for Nervous Drivers in Coventry',
@@ -414,13 +414,13 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     navLabel: 'Lesson Prices Coventry',
     title: 'Driving Lesson Prices Coventry | Blocks & Offers | Ignite',
     metaDescription:
-      'Transparent Coventry driving lesson prices: single lessons £34–£65, 5–20 hr blocks £160–£600, intensive courses £440–£1,600 & 14-day refund. No hidden fees.',
+      'Transparent Coventry driving lesson prices: single lessons £36–£68, 5–20 hr blocks £170–£640, intensive courses £500–£1,700 & 14-day refund. No hidden fees.',
     h1: 'Driving Lesson Prices in Coventry',
     eyebrow: 'Transparent GBP Tariffs · Paid in Full Upfront',
     lead: 'Clear, upfront pricing for single lessons, prepaid block bookings, introductory offers, intensive courses, and test-day car hire for existing Ignite learners.',
     breadcrumbLabel: 'Lesson Prices',
     ogImageAlt: 'Ignite Driving Academy Coventry lesson price guide',
-    lastmod: '2026-12-20',
+    lastmod: '2026-12-28',
     priority: '0.9',
     serviceSchema: {
       name: 'Coventry Driving Lesson Packages',
@@ -435,7 +435,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
       {
         question: 'Are there instalment plans?',
         answer:
-          'No. All lessons, block bookings, offers, and intensive courses must be paid in full upfront. Credit card charges may apply for all payment methods.',
+          'No. All lessons, block bookings, offers, and intensive courses must be paid in full upfront via Faster Payments / Bank Transfer (£0 fee, manual bank verification). Online card payments via Stripe remain disabled until connected and tested.',
       },
       {
         question: 'What is the 14-day refund guarantee?',
@@ -491,7 +491,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     lead: 'Practical lane-discipline, mirror-timing, and speed-control advice for the major Coventry, Exhall, and Bedworth roundabouts commonly encountered on local driving lessons and practical tests.',
     breadcrumbLabel: 'Roundabout Guides',
     ogImageAlt: 'Coventry roundabout driving guide for learner drivers',
-    lastmod: '2026-12-20',
+    lastmod: '2026-12-28',
     priority: '0.85',
     renderBody: () => `
       <section class="grid-2">
@@ -535,7 +535,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     lead: 'Practical, structured preparation for the ~40-minute UK DVSA practical driving test, including DL25 mock exams, independent Sat-Nav driving, manoeuvres, and Show Me / Tell Me checks.',
     breadcrumbLabel: 'Test Preparation',
     ogImageAlt: 'Driving test preparation for Coventry Bayton Road DTC',
-    lastmod: '2026-12-20',
+    lastmod: '2026-12-28',
     priority: '0.9',
     serviceSchema: {
       name: 'Driving Test Preparation in Coventry',
@@ -589,7 +589,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     lead: 'Explore local road challenges, key practice junctions, and test-route tips across the Coventry neighbourhoods where Ignite Driving Academy provides door-to-door pick-up.',
     breadcrumbLabel: 'Coventry Areas Covered',
     ogImageAlt: 'Coventry neighbourhoods covered by Ignite Driving Academy CV1 to CV6',
-    lastmod: '2026-12-20',
+    lastmod: '2026-12-28',
     priority: '0.85',
     renderBody: () => `
       ${renderCoverageNotice()}
@@ -617,7 +617,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     lead: 'Honest, practical answers to the questions Coventry learners ask most — written to help you prepare calmly, budget clearly, and avoid common test faults.',
     breadcrumbLabel: 'Driving Guides',
     ogImageAlt: 'Practical driving guides for Coventry learners',
-    lastmod: '2026-12-20',
+    lastmod: '2026-12-28',
     priority: '0.85',
     renderBody: () => `
       <nav class="card" aria-label="Guide contents">
@@ -655,7 +655,7 @@ export const SEO_LANDING_PAGES: SeoPageConfig[] = [
     lead: 'Ignite Driving Academy may occasionally take photographs or videos of learners to celebrate achievements, including successful driving tests, milestones and other memorable moments.',
     breadcrumbLabel: 'Photography Policy',
     ogImageAlt: 'Ignite Driving Academy learner photography and privacy policy',
-    lastmod: '2026-12-20',
+    lastmod: '2026-12-28',
     priority: '0.5',
     renderBody: () => `
       <section class="card">

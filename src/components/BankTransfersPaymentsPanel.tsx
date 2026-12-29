@@ -445,7 +445,7 @@ export const BankTransfersPaymentsPanel: React.FC<BankTransfersPaymentsPanelProp
           <p className="text-[11px] font-bold uppercase tracking-widest text-[#F2C144]">
             Finance · Multi-Method Payments &amp; UK Consumer Rights
           </p>
-          <h2 className="text-xl font-bold mt-1">Bank Transfers (BACS), Cash &amp; Stripe-Ready Checkout</h2>
+          <h2 className="text-xl font-bold mt-1">Faster Payments / Bank Transfer, Cash &amp; Stripe-Ready Checkout</h2>
           <p className="text-xs text-slate-300 mt-1">
             A learner transfer notification never marks a payment paid. Always verify incoming funds on your actual business bank statement first.
           </p>
@@ -718,7 +718,7 @@ export const BankTransfersPaymentsPanel: React.FC<BankTransfersPaymentsPanelProp
       {subTab === 'bank_config' && (
         <form onSubmit={saveBankConfig} className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <div>
-            <h3 className="text-base font-semibold text-slate-900">Private Business Bank Account Details (BACS / Faster Payments)</h3>
+            <h3 className="text-base font-semibold text-slate-900">Private Business Bank Account Details (Faster Payments / Bank Transfer)</h3>
             <p className="text-xs text-slate-600">
               Never hardcoded and never exposed on public pages. Shared only inside approved private checkout &amp; payment instructions.
             </p>
@@ -911,7 +911,7 @@ export const BankTransfersPaymentsPanel: React.FC<BankTransfersPaymentsPanelProp
                 </thead>
                 <tbody>
                   <tr className="border-b border-slate-100">
-                    <td className="py-3 pr-4 font-semibold text-slate-900">Pay by Bank Transfer (BACS)</td>
+                    <td className="py-3 pr-4 font-semibold text-slate-900">Faster Payments / Bank Transfer</td>
                     <td className="py-3 pr-4">
                       <input
                         type="checkbox"
@@ -1041,7 +1041,7 @@ export const BankTransfersPaymentsPanel: React.FC<BankTransfersPaymentsPanelProp
               {stripeTestResult && <span className="text-xs text-slate-700">{stripeTestResult}</span>}
             </div>
             <p className="text-[11px] text-slate-500">
-              Note: Ordinary bank transfers use standard Faster Payments / BACS details. We do not advertise Bacs Direct Debit or automated collection unless separately authorised.
+              Note: Manual bank transfers use standard Faster Payments / Bank Transfer details. We do not advertise Bacs Direct Debit or automated collection unless separately authorised.
             </p>
           </div>
         </div>

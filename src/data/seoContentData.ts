@@ -127,7 +127,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
       'Clear guide to driving lesson prices in Coventry: single lessons, 5–20 hr block deals, intensive courses, test-day car hire, and hidden costs to budget for.',
     category: 'Pricing & Planning',
     readTime: '4 min read',
-    publishedDate: '2026-12-20',
+    publishedDate: '2026-12-28',
     summary:
       'A transparent breakdown of what driving lessons cost in Coventry, how prepaid block bookings lower your hourly rate, and what extra DVSA fees to budget for.',
     keywords: ['affordable driving lessons Coventry', 'driving lessons Coventry', 'block bookings Coventry'],
@@ -139,7 +139,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
         ],
         bullets: [
           'Manual Driving Lessons: 1 hour £36 (£36/hr) | 2 hours £68 (£34/hr) | 5 hours £170 (£34/hr) | 10 hours £330 (£33/hr) | 20 hours £640 (£32/hr).',
-          'Payment for Manual Lessons: Full payment upfront via Manual Bank Transfer (or card option). No instalments or partial deposits.',
+          'Payment for Manual Lessons: Full payment upfront via Faster Payments / Bank Transfer (£0 fee, manual bank verification; Stripe card payments coming soon and disabled until connected). No instalments or partial deposits.',
           'Intensive Driving Courses (Manual · 1-to-1): 10 hours £500 | 20 hours £900 | 30 hours £1,300 | 40 hours £1,700. Practical test fee is not included.',
           'Test day car hire (strictly existing Ignite learners only): 2 hours £68.00 | 2.5 hours £85.00.',
         ],
@@ -168,7 +168,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
       'Practical checklist for choosing a DVSA-approved driving instructor in Coventry: badges, coaching style, CV1–CV6 pickup, genuine reviews & refund terms.',
     category: 'Getting Started',
     readTime: '4 min read',
-    publishedDate: '2026-12-20',
+    publishedDate: '2026-12-28',
     summary:
       'From checking the green DVSA ADI badge to reading genuine local reviews and refund terms, here is how to pick an instructor who matches your pace.',
     keywords: ['driving instructor Coventry', 'best driving instructor Coventry', 'DVSA approved driving instructor Coventry'],
@@ -203,7 +203,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
       'Nervous about your first lesson? Learn exactly what happens on day one: provisional licence & 20m eyesight check, cockpit drill, and calm quiet-road practice.',
     category: 'Beginners',
     readTime: '4 min read',
-    publishedDate: '2026-12-20',
+    publishedDate: '2026-12-28',
     summary:
       'Knowing the exact steps of your first driving lesson removes the anxiety. Nobody expects you to drive on busy roundabouts on day one.',
     keywords: ['beginner driving lessons Coventry', 'driving instructor for beginners Coventry', 'first driving lesson'],
@@ -238,7 +238,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
       'Prepare effectively for your practical driving test at Coventry Bayton Road DTC (CV7 9EJ): roundabouts, mock tests, Show Me / Tell Me & test-day documents.',
     category: 'Test Preparation',
     readTime: '5 min read',
-    publishedDate: '2026-12-20',
+    publishedDate: '2026-12-28',
     summary:
       'Practical, step-by-step preparation for Coventry’s Bayton Road Industrial Estate test centre — from mock tests to local multi-lane roundabouts.',
     keywords: ['driving test preparation Coventry', 'Bayton Road test centre', 'Coventry driving test'],
@@ -276,7 +276,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
       'Honest comparison of manual and automatic driving lessons in Coventry: licence entitlements, learning curve, vehicle costs, and current availability.',
     category: 'Choosing Your Course',
     readTime: '4 min read',
-    publishedDate: '2026-12-20',
+    publishedDate: '2026-12-28',
     summary:
       'Deciding between manual and automatic? Compare licence freedom, clutch control, driving costs, and what is currently available to book at Ignite.',
     keywords: ['manual driving lessons Coventry', 'automatic driving lessons Coventry', 'manual vs automatic'],
@@ -311,7 +311,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
       'Calm, practical tips for nervous learner drivers in Coventry — progressive route building, pausing safely, breathing resets, and supportive ADI coaching.',
     category: 'Confidence & Mindset',
     readTime: '4 min read',
-    publishedDate: '2026-12-20',
+    publishedDate: '2026-12-28',
     summary:
       'Feeling anxious behind the wheel is completely normal. These practical coaching habits help nervous learners build calm, lasting confidence.',
     keywords: ['driving lessons for nervous drivers Coventry', 'nervous learner driver tips', 'refresher lessons Coventry'],
@@ -346,7 +346,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
       'DVSA averages explained honestly: how many hours most Coventry beginners need, what speeds up progress, and how to track your 27 Ready to Pass skills.',
     category: 'Beginners',
     readTime: '3 min read',
-    publishedDate: '2026-12-20',
+    publishedDate: '2026-12-28',
     summary:
       'There is no single magic number — every learner is different. Here is what UK DVSA guidance says and how structured tracking helps you save hours.',
     keywords: ['how many driving lessons', 'beginner driving lessons Coventry', 'intensive driving courses Coventry'],
@@ -378,7 +378,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
       'Avoid the most frequent DVSA practical driving test faults in Coventry: junctions, mirrors, road positioning, signals, and hesitation explained clearly.',
     category: 'Test Preparation',
     readTime: '5 min read',
-    publishedDate: '2026-12-20',
+    publishedDate: '2026-12-28',
     summary:
       'Understanding why learners lose marks on the UK practical test lets you fix habits weeks before test day instead of hoping for luck.',
     keywords: ['driving test mistakes', 'driving test preparation Coventry', 'DL25 faults'],
@@ -413,7 +413,7 @@ export const DRIVING_GUIDE_ARTICLES: DrivingGuideArticle[] = [
       'Learn what makes a DVSA Approved Driving Instructor (ADI) different: green badge standards, dual-control safety, structured syllabus & honest feedback.',
     category: 'Trust & Standards',
     readTime: '4 min read',
-    publishedDate: '2026-12-20',
+    publishedDate: '2026-12-28',
     summary:
       'Choosing a DVSA-approved ADI gives you regulated training standards, a safe dual-control car, and honest feedback tailored to passing safely for life.',
     keywords: ['DVSA approved driving instructor Coventry', 'driving school Coventry', 'ADI standards'],

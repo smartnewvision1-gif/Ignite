@@ -439,6 +439,8 @@ export interface BookingRecord {
   stripeHostedReady: boolean;
   adminCopyEmail?: string;
   adminCopySummary?: string;
+  bankDetailsEmailSent?: boolean;
+  bankDetailsEmailMessage?: string;
   createdAt: string;
 }
 

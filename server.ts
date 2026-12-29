@@ -50,7 +50,18 @@ import {
   calculatePaymentBreakdown,
   formatAdminCopyText,
 } from './src/lib/stripeFees.ts';
-import type { FinancialEntry, GoogleReviewItem, Instructor, LessonSlot, SchedulingConfig, SiteSettings, Student } from './src/types';
+import type { BankAccountConfig, FinancialEntry, GoogleReviewItem, Instructor, LessonSlot, NotificationItem, SchedulingConfig, SiteSettings, Student } from './src/types';
+
+function loadSavedBankConfig(): Partial<BankAccountConfig> | null {
+  try {
+    const row = dbRepo.db
+      .prepare('SELECT json_value FROM academy_settings_kv WHERE key = ?')
+      .get('bank_config') as { json_value?: string } | undefined;
+    return row?.json_value ? (JSON.parse(row.json_value) as Partial<BankAccountConfig>) : null;
+  } catch {
+    return null;
+  }
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1868,6 +1879,39 @@ export async function createApp() {
       ...currentFinances,
     ]);
 
+    const currentNotifications = dbRepo.getCollection<NotificationItem[]>('notifications', []);
+    const bookingAlert: NotificationItem = {
+      id: `notif-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      category: 'booking',
+      title: `New Booking — ${cleanName} (${id})`,
+      body: `${pkg.label} (${parsed.data.transmission}, ${pkg.hours}h) · £${totalGbp.toFixed(2)} · ${cleanPostcode}${cleanLessonDate !== 'TBC' ? ` · ${cleanLessonDate}` : ''}${cleanLessonTime ? ` at ${cleanLessonTime}` : ''} · ${paymentMethod === 'stripe_checkout' ? 'Card requested' : 'Faster Payments / Bank Transfer'}.`,
+      recipient: `${cleanName} (${cleanPostcode})`,
+      channels: ['web'],
+      createdAt: now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+      read: false,
+    };
+    dbRepo.saveCollection('notifications', [
+      bookingAlert,
+      ...(Array.isArray(currentNotifications) ? currentNotifications : []),
+    ].slice(0, 50));
+
+    let bankDetailsEmail = null;
+    if (paymentMethod === 'bank_or_direct' && settings.autoSendBankDetailsOnConfirm !== false) {
+      bankDetailsEmail = await sendBankDetailsEmail({
+        booking: {
+          ...record,
+          isProvisional: true,
+        },
+        settings,
+        bankConfig: loadSavedBankConfig(),
+      });
+      appendAudit(
+        bankDetailsEmail.sent ? 'booking.bank_details_email_sent' : 'booking.bank_details_email_skipped',
+        'system',
+        `${id} (${bankDetailsEmail.mode})`
+      );
+    }
+
     recordSubmission(checkoutDedupeKey, 8_000);
 
     const adminCopyEmail = DEFAULT_ADMIN_COPY_EMAIL;
@@ -1884,7 +1928,7 @@ export async function createApp() {
         hours: pkg.hours,
         lessonDate: cleanLessonDate,
         lessonTime: cleanLessonTime || undefined,
-        basePrice: pkg.basePrice,
+        basePrice: effectiveBasePrice,
         discountAmount: Number((discountPence / 100).toFixed(2)),
         subtotalAmount: breakdown.subtotalGbp,
         cardFeeAmount: 0,
@@ -1916,7 +1960,7 @@ export async function createApp() {
       bookingId: id,
       packageLabel: pkg.label,
       hours: pkg.hours,
-      basePrice: pkg.basePrice,
+      basePrice: effectiveBasePrice,
       discountAmount: Number((discountPence / 100).toFixed(2)),
       subtotalAmount: breakdown.subtotalGbp,
       subtotalPence,
@@ -1947,8 +1991,9 @@ export async function createApp() {
       checkoutUrl,
       adminCopyEmail,
       adminCopySummary,
+      bankDetailsEmail,
       creditCardNotice:
-        'All prices are all-inclusive — £0 extra fee for personal UK debit or credit cards. Bank transfer (Faster Payments) is preferred.',
+        'All prices are all-inclusive — £0 extra fee. Faster Payments / Bank Transfer is available manually (no instalments or partial deposits).',
       paymentPolicy: {
         slotStatus: 'provisional',
         confirmedOnlyWhenPaid: true,
@@ -2009,6 +2054,7 @@ export async function createApp() {
       bankDetailsEmail = await sendBankDetailsEmail({
         booking,
         settings: rawSettings,
+        bankConfig: loadSavedBankConfig(),
       });
       appendAudit(
         bankDetailsEmail.sent ? 'booking.bank_details_email_sent' : 'booking.bank_details_email_skipped',
@@ -2033,6 +2079,7 @@ export async function createApp() {
     const bankDetailsEmail = await sendBankDetailsEmail({
       booking,
       settings: rawSettings,
+      bankConfig: loadSavedBankConfig(),
       force: true,
     });
     appendAudit(
@@ -2055,8 +2102,16 @@ export async function createApp() {
       res.status(400).json({ error: '10% student discount applies to active block bookings only.' });
       return;
     }
-    const basePence = Math.round(pkg.basePrice * 100);
-    const nextAmountPence = Math.round(pkg.basePrice * 0.9 * 100);
+    const settings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+    const rawOverride = (settings.pricingOverrides as Partial<Record<string, number>> | undefined)?.[
+      existing.packageId
+    ];
+    const effectiveBase =
+      typeof rawOverride === 'number' && Number.isFinite(rawOverride) && rawOverride >= 10 && rawOverride <= 5000
+        ? rawOverride
+        : pkg.basePrice;
+    const basePence = Math.round(effectiveBase * 100);
+    const nextAmountPence = Math.round(basePence * 0.9);
     const discountPence = basePence - nextAmountPence;
     const booking = dbRepo.verifyStudentBooking(id, nextAmountPence, discountPence);
     if (!booking) {

@@ -89,7 +89,7 @@ export const STRIPE_FEE_EXAMPLES: StripeFeeExampleRow[] = [
   getStripeFeeExampleRow('1-hour manual lesson', 36),
   getStripeFeeExampleRow('1.5-hour manual lesson', 54),
   getStripeFeeExampleRow('2-hour manual lesson', 68),
-  getStripeFeeExampleRow('Test day hire (2.5h)', 82),
+  getStripeFeeExampleRow('Test day hire (2.5h)', 85),
   getStripeFeeExampleRow('5-hour manual block', 170),
   getStripeFeeExampleRow('10-hour manual block', 330, true),
   getStripeFeeExampleRow('20-hour manual block', 640),
@@ -134,8 +134,8 @@ export function formatAdminCopyText(
   const internal = calculatePaymentBreakdown(grossPence, receipt.paymentMethod);
   const methodLabel =
     receipt.paymentMethod === 'stripe_checkout'
-      ? 'Stripe (Standard UK Cards / Payment Links — £0 surcharge to learner)'
-      : 'Bank Transfer (Faster Payments / BACS — £0 fee)';
+      ? 'Stripe Card Checkout (when enabled — £0 surcharge to learner)'
+      : 'Faster Payments / Bank Transfer — £0 fee';
   const lines = [
     `MOHAMMED FARUKH KHAN TRADING AS IGNITE DRIVING ACADEMY`,
     `${includeInternalFees ? 'ADMIN BOOKING & PAYOUT COPY' : 'BOOKING CONFIRMATION & RECEIPT COPY'}`,

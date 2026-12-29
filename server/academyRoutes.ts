@@ -2,6 +2,14 @@ import crypto from 'node:crypto';
 import type express from 'express';
 import { z } from 'zod';
 import { db } from './db.ts';
+import * as dbRepo from './db.ts';
+import { sendBankDetailsEmail, type BankDetailsEmailResult } from './bankDetailsMailer.ts';
+import {
+  DEFAULT_SCHEDULING_CONFIG,
+  evaluateBookingWindow,
+  normalizeSchedulingConfig,
+} from './availabilityRules.ts';
+import { INITIAL_SITE_SETTINGS } from '../src/data/seedData.ts';
 import type {
   AcademyBookingRequest,
   AcademyRefundRecord,
@@ -12,11 +20,14 @@ import type {
   CreditLedgerEntry,
   LearnerApprovalProfile,
   LegalConsentRecord,
+  NotificationItem,
   OwnerOverrideRecord,
   PackagePurchaseRecord,
   PaymentNotificationRecord,
   PaymentRecord,
   PolicyVersionRecord,
+  SchedulingConfig,
+  SiteSettings,
   WaitingListRecord,
 } from '../src/types';
 import {
@@ -206,6 +217,31 @@ export function recordLegalConsentEntry(params: {
   };
   setKv('legal_consents', [entry, ...list].slice(0, 1000));
   return entry;
+}
+
+function pushDashboardAlert(payload: {
+  category: NotificationItem['category'];
+  title: string;
+  body: string;
+  recipient: string;
+}): void {
+  try {
+    const current = dbRepo.getCollection<NotificationItem[]>('notifications', []);
+    const list = Array.isArray(current) ? current : [];
+    const alert: NotificationItem = {
+      id: `notif-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      category: payload.category,
+      title: payload.title,
+      body: payload.body,
+      recipient: payload.recipient,
+      channels: ['web'],
+      createdAt: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+      read: false,
+    };
+    dbRepo.saveCollection('notifications', [alert, ...list].slice(0, 50));
+  } catch {
+    // Non-fatal if notification store unavailable
+  }
 }
 
 export function expireStaleAcademyHolds(now = new Date()): {
@@ -738,7 +774,7 @@ export function mountAcademyRoutes(app: express.Express, helpers: AcademyRouteHe
   });
 
   // --- Booking Requests (Option A Private / Option B Live Manual / Option C Auto) ---
-  app.post('/api/academy/requests', (req, res) => {
+  app.post('/api/academy/requests', async (req, res) => {
     const settings = loadSettings();
     if (settings.pauseNewBookings) {
       res.status(423).json({
@@ -779,6 +815,44 @@ export function mountAcademyRoutes(app: express.Express, helpers: AcademyRouteHe
     if (!req.body?.acceptedTerms) {
       res.status(400).json({ error: 'Please accept the Terms & Conditions and Privacy Policy first.' });
       return;
+    }
+
+    // Enforce rolling 7-day advance booking rule & blocked dates on booking requests
+    if (preferredDate && /^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) {
+      const schedConfig = normalizeSchedulingConfig(
+        dbRepo.getCollection<Partial<SchedulingConfig>>('scheduling_config', DEFAULT_SCHEDULING_CONFIG)
+      );
+      const firstSessionHours = durationMinutes / 60 <= 2.5 ? durationMinutes / 60 : 2;
+      const hasTime = /^\d{2}:\d{2}$/.test(selectedStartTime);
+      const windowCheck = evaluateBookingWindow({
+        config: schedConfig,
+        instructorId,
+        date: preferredDate,
+        time: hasTime ? selectedStartTime : schedConfig.earliestStartTime,
+        durationHours: firstSessionHours,
+      });
+      const hasInstructorReleaseOnDate = schedConfig.slotOverrides.some(
+        (o) => (!o.instructorId || o.instructorId === instructorId) && o.date === preferredDate && o.mode === 'open'
+      );
+      if (
+        !windowCheck.allowed &&
+        !(windowCheck.blockCode === 'within_7_day_window' && (hasTime ? false : hasInstructorReleaseOnDate))
+      ) {
+        helpers.appendAudit(
+          'booking_request.availability_rule_blocked',
+          'public',
+          `${preferredDate}${hasTime ? ` ${selectedStartTime}` : ''} · ${windowCheck.blockCode || 'blocked'}`
+        );
+        const statusCode =
+          windowCheck.blockCode === 'past_date' || windowCheck.blockCode === 'outside_working_hours' ? 400 : 409;
+        res.status(statusCode).json({
+          error:
+            windowCheck.reason ||
+            `Online bookings start from ${windowCheck.standardBookingStartsDate} (${schedConfig.advanceNoticeDays} full days ahead).`,
+          windowCheck,
+        });
+        return;
+      }
     }
 
     // Check learner approval status
@@ -914,6 +988,43 @@ export function mountAcademyRoutes(app: express.Express, helpers: AcademyRouteHe
     const bankCfg = loadBankConfig();
     const revealBank =
       settings.bankDetailsVisibility === 'authenticated_checkout' && Boolean(req.body?.authenticated);
+    const siteSettings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+
+    // Push immediate alert into the owner/staff dashboard notifications inbox
+    pushDashboardAlert({
+      category: 'booking',
+      title: `New Booking Request — ${learnerName} (${requestId})`,
+      body: `${packageLabel} (${transmission}, ${(durationMinutes / 60).toFixed(1).replace(/\.0$/, '')}h) · £${(amountDuePence / 100).toFixed(2)} · ${postcode}${preferredDate ? ` · ${preferredDate}` : ''}${selectedStartTime ? ` at ${selectedStartTime}` : ''}. Ref: ${paymentReference}.`,
+      recipient: `${learnerName} (${postcode})`,
+    });
+
+    // Automatically email Faster Payments / Bank Transfer details when visibility allows
+    let bankDetailsEmail: BankDetailsEmailResult | null = null;
+    if (siteSettings.bankTransferEnabled !== false && siteSettings.autoSendBankDetailsOnConfirm !== false) {
+      bankDetailsEmail = await sendBankDetailsEmail({
+        booking: {
+          id: requestId,
+          paymentReference,
+          name: learnerName,
+          email,
+          packageLabel,
+          transmission,
+          hours: Number((durationMinutes / 60).toFixed(1)),
+          postcode,
+          lessonDate: preferredDate || 'TBC',
+          lessonTime: selectedStartTime || undefined,
+          amountPence: amountDuePence,
+          isProvisional: true,
+        },
+        settings: siteSettings,
+        bankConfig: bankCfg,
+      });
+      helpers.appendAudit(
+        bankDetailsEmail.sent ? 'booking_request.bank_email_sent' : 'booking_request.bank_email_skipped',
+        'system',
+        `${requestId} (${bankDetailsEmail.mode})`
+      );
+    }
 
     helpers.appendAudit(
       'booking_request.created',
@@ -930,6 +1041,7 @@ export function mountAcademyRoutes(app: express.Express, helpers: AcademyRouteHe
       approvalMessage: autoCheck.allowed ? undefined : autoCheck.reason,
       bankInstructions: maskBankConfig(bankCfg, revealBank),
       bankDetailsReleasedAfterApproval: settings.bankDetailsVisibility === 'after_approval',
+      bankDetailsEmail,
     });
   });
 
@@ -939,7 +1051,7 @@ export function mountAcademyRoutes(app: express.Express, helpers: AcademyRouteHe
     res.json({ requests: getKv<AcademyBookingRequest[]>('booking_requests', []) });
   });
 
-  app.post('/api/admin/requests/:id/action', (req, res) => {
+  app.post('/api/admin/requests/:id/action', async (req, res) => {
     if (!requireAdmin(req, res)) return;
     const reqId = req.params.id;
     const action = helpers.cleanText(req.body?.action, 32);
@@ -953,6 +1065,7 @@ export function mountAcademyRoutes(app: express.Express, helpers: AcademyRouteHe
     const target = requests[idx];
     const settings = loadSettings();
     const nowIso = new Date().toISOString();
+    let bankDetailsEmail: BankDetailsEmailResult | null = null;
 
     if (action === 'approve') {
       // Single clearly defined 24-hour reservation & payment deadline
@@ -964,6 +1077,28 @@ export function mountAcademyRoutes(app: express.Express, helpers: AcademyRouteHe
         `UPDATE academy_payments SET reservation_deadline = ?, updated_at = ?
          WHERE booking_request_id = ?`
       ).run(target.holdExpiresAt, nowIso, reqId);
+      const payRow = db
+        .prepare('SELECT payment_reference FROM academy_payments WHERE booking_request_id = ? LIMIT 1')
+        .get(reqId) as { payment_reference?: string } | undefined;
+      const siteSettings = dbRepo.getCollection<SiteSettings>('settings', INITIAL_SITE_SETTINGS);
+      bankDetailsEmail = await sendBankDetailsEmail({
+        booking: {
+          id: target.id,
+          paymentReference: payRow?.payment_reference || target.id,
+          name: target.learnerName,
+          email: target.learnerEmail,
+          packageLabel: target.packageLabel,
+          transmission: target.transmission,
+          hours: Number((target.durationMinutes / 60).toFixed(1)),
+          postcode: target.postcode,
+          lessonDate: target.preferredDate || 'TBC',
+          lessonTime: target.selectedStartTime || undefined,
+          amountPence: target.amountDuePence,
+          isProvisional: false,
+        },
+        settings: siteSettings,
+        bankConfig: loadBankConfig(),
+      });
     } else if (action === 'decline') {
       target.requestStatus = 'declined';
       target.holdExpiresAt = null;
@@ -987,7 +1122,7 @@ export function mountAcademyRoutes(app: express.Express, helpers: AcademyRouteHe
     requests[idx] = target;
     setKv('booking_requests', requests);
     helpers.appendAudit(`booking_request.${action}`, 'owner', reqId);
-    res.json({ ok: true, request: target });
+    res.json({ ok: true, request: target, bankDetailsEmail });
   });
 
   // --- Multi-Method Payments & Bank Transfer (BACS) Verification Queue ---
@@ -1032,7 +1167,7 @@ export function mountAcademyRoutes(app: express.Express, helpers: AcademyRouteHe
     const settings = loadSettings();
     const isPackage = Boolean(req.body?.isPackage);
     if (isPackage ? !settings.bacsEnabledPackage : !settings.bacsEnabledSingle) {
-      res.status(400).json({ error: 'Bank transfer (BACS) is currently disabled for this item.' });
+      res.status(400).json({ error: 'Faster Payments / Bank Transfer is currently disabled for this item.' });
       return;
     }
     const email = helpers.cleanText(req.body?.learnerEmail, 120).toLowerCase();
@@ -1176,6 +1311,12 @@ export function mountAcademyRoutes(app: express.Express, helpers: AcademyRouteHe
       string,
       unknown
     >;
+    pushDashboardAlert({
+      category: 'booking',
+      title: `Transfer Notification — ${payment.paymentReference}`,
+      body: `${payment.learnerName || payment.learnerEmail} notified a transfer of £${(claimedAmountPence / 100).toFixed(2)}. Status remains Awaiting Verification until confirmed in your business bank account.`,
+      recipient: payment.learnerEmail,
+    });
     helpers.appendAudit('payment.notification_received', 'learner', `${payment.paymentReference} · awaiting owner verification`);
     res.status(201).json({
       ok: true,

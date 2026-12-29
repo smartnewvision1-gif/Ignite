@@ -463,7 +463,7 @@ export function PassGallerySection({
             </div>
             <div className="lg:col-span-6 p-6 sm:p-8 flex flex-col justify-center space-y-4">
               <p className="text-[13px] font-semibold uppercase tracking-[0.05em] text-[#1B43B8]">
-                {settings.googleRating.toFixed(1)} ★ Google · {settings.googleReviewCount} Five-Star Passes
+                {settings.googleRating.toFixed(1)} ★ Google · {settings.googleReviewCount} Five-Star Google Reviews
               </p>
               <h3 className="text-2xl font-bold tracking-tight text-slate-900">
                 Real learner pass photos &amp; videos are uploaded right here.

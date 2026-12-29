@@ -524,7 +524,7 @@ export function EnquiryContactSection({
                       >
                         Terms &amp; Conditions
                       </button>
-                      . Credit card charges may apply for all payment methods.
+                      .
                     </span>
                   </label>
                 </div>
