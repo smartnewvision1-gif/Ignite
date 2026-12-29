@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
   BellRing,
@@ -17,6 +17,7 @@ import type { Instructor, LessonSlot, Student, TransmissionType, WorkspaceView }
 import { sanitizeInput } from '../lib/sanitize';
 import { SmartSchedulingPanel } from './SmartSchedulingPanel';
 import { AvailabilityRulesPanel } from './AvailabilityRulesPanel';
+import { DiaryCalendarGrid, getTodayLondonIso } from './DiaryCalendarGrid';
 import { WorkspaceShell } from './WorkspaceShell';
 import { getApiUrl } from '../lib/portalConfig';
 
@@ -64,12 +65,14 @@ export function InstructorDiary({
   staffToken,
   onAuthExpired,
 }: InstructorDiaryProps) {
-  const defaultDate = lessons[0]?.date || new Date().toISOString().slice(0, 10);
+  const defaultDate = lessons[0]?.date || getTodayLondonIso();
   const [selectedDate, setSelectedDate] = useState<string>(defaultDate);
   const [showAllDates, setShowAllDates] = useState<boolean>(false);
   const [selectedInstructorId, setSelectedInstructorId] = useState<string>('all');
   const [activeLessonId, setActiveLessonId] = useState<string>(lessons[0]?.id || '');
   const [refreshKey, setRefreshKey] = useState<number>(0);
+  const addSlotFormRef = useRef<HTMLFormElement | null>(null);
+  const detailSectionRef = useRef<HTMLDivElement | null>(null);
 
   const [notes, setNotes] = useState(
     'Confident pull-away and mirror checks along Earlsdon Street. Managed Coventry Ring Road exits smoothly; needs slightly earlier speed reduction entering tight residential bends.'
@@ -154,6 +157,41 @@ export function InstructorDiary({
     setTrafficMessage(SUGGESTED_TRAFFIC_DELAY_MESSAGE);
     setTrafficDelayMinutes('10');
     setTrafficFeedback(null);
+  }
+
+  function handleSelectCalendarLesson(lesson: LessonSlot) {
+    setSelectedDate(lesson.date);
+    setShowAllDates(false);
+    setActiveLessonId(lesson.id);
+    setGeneratedRecap(null);
+    setSavedNotice(false);
+  }
+
+  function scrollToAddSlotForm() {
+    window.requestAnimationFrame(() => {
+      addSlotFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }
+
+  function handleBlockCalendar(date: string, instructorId: string) {
+    setNewEntryType('block');
+    setNewDate(date);
+    setNewTime('09:00');
+    setNewDuration(4);
+    setNewInstructorId(instructorId);
+    setSlotConflictError(null);
+    setShowAddSlot(true);
+    scrollToAddSlotForm();
+  }
+
+  function handleCreateAtSlot(date: string, time: string, instructorId: string) {
+    setNewEntryType('lesson');
+    setNewDate(date);
+    setNewTime(time);
+    setNewInstructorId(instructorId);
+    setSlotConflictError(null);
+    setShowAddSlot(true);
+    scrollToAddSlotForm();
   }
 
   async function handleComposeRecap(e: React.FormEvent) {
@@ -531,6 +569,99 @@ export function InstructorDiary({
           </div>
         </div>
 
+        {/* Calendar Diary Grid (Day / Week / Month + Instructor Switcher) */}
+        <DiaryCalendarGrid
+          instructors={instructors}
+          students={students}
+          lessons={lessons}
+          selectedDate={selectedDate}
+          selectedInstructorId={selectedInstructorId}
+          activeLessonId={activeLesson?.id || ''}
+          onSelectDate={(d) => {
+            setSelectedDate(d);
+            setShowAllDates(false);
+          }}
+          onSelectInstructor={(id) => setSelectedInstructorId(id)}
+          onSelectLesson={handleSelectCalendarLesson}
+          onBlockCalendar={handleBlockCalendar}
+          onCreateAtSlot={handleCreateAtSlot}
+        />
+
+        {/* Selected Lesson Quick Action Bar */}
+        {activeLesson && (() => {
+          const selStudent = studentMap.get(activeLesson.studentId);
+          const selInstructor = instructorMap.get(activeLesson.instructorId);
+          const isBreakOrBlock = activeLesson.entryType === 'block' || activeLesson.entryType === 'break';
+          return (
+            <div className="bg-[#EEF2FC]/70 border border-[#C7D5F7] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#1B43B8]">
+                  Selected Diary Entry
+                </p>
+                <p className="text-sm font-bold text-[#0A1B4D] truncate mt-0.5">
+                  {activeLesson.date} · {activeLesson.time} ({activeLesson.durationHours}h) —{' '}
+                  {isBreakOrBlock
+                    ? activeLesson.entryType === 'break'
+                      ? 'Instructor Break'
+                      : 'Blocked Availability'
+                    : selStudent?.name || 'Learner'}
+                </p>
+                <p className="text-xs text-slate-600 truncate">
+                  {selInstructor?.name || 'Instructor'} · {activeLesson.postcode} · {activeLesson.focusTopic} · {activeLesson.status}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    openEditForm(activeLesson);
+                    window.requestAnimationFrame(() => {
+                      detailSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                >
+                  <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Edit
+                </button>
+                {!isBreakOrBlock && activeLesson.status !== 'Cancelled' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selStudent && selInstructor) {
+                          onDispatchAlert(activeLesson, selStudent, selInstructor);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#1B43B8] bg-white border border-[#C7D5F7] hover:bg-white/90 rounded-lg"
+                    >
+                      <BellRing className="w-3.5 h-3.5" aria-hidden="true" />
+                      En-route
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openTrafficModal(activeLesson.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#9A6304] bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                      Running Late
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    detailSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#0A1B4D] hover:bg-[#1B43B8] rounded-lg"
+                >
+                  Open Details &amp; Recap
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Intelligent Travel-Time Scheduling Panel */}
         <SmartSchedulingPanel
           staffToken={staffToken}
@@ -577,6 +708,7 @@ export function InstructorDiary({
         {/* Add Lesson / Break / Block Form */}
         {showAddSlot && (
           <form
+            ref={addSlotFormRef}
             onSubmit={handleCreateSlot}
             className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-xs"
           >
@@ -852,7 +984,7 @@ export function InstructorDiary({
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div ref={detailSectionRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Daily Timeline */}
           <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
             {visibleLessons.length === 0 ? (
