@@ -13,6 +13,7 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import * as dbRepo from './server/db.ts';
 import * as entDb from './server/enterpriseDb.ts';
 import { mountEnterpriseRoutes } from './server/enterpriseRoutes.ts';
+import { mountDiaryNotificationRoutes } from './server/diaryNotificationRoutes.ts';
 import {
   expireStaleAcademyHolds,
   markAcademyPaymentPaidFromStripe,
@@ -1249,6 +1250,13 @@ export async function createApp() {
   });
 
   mountAcademyRoutes(app, {
+    isValidStaffSession,
+    extractBearerToken,
+    appendAudit,
+    cleanText,
+  });
+
+  mountDiaryNotificationRoutes(app, {
     isValidStaffSession,
     extractBearerToken,
     appendAudit,

@@ -16,6 +16,9 @@ interface DiaryCalendarGridProps {
   onSelectLesson: (lesson: LessonSlot) => void;
   onBlockCalendar: (date: string, instructorId: string) => void;
   onCreateAtSlot: (date: string, time: string, instructorId: string) => void;
+  hideInstructorSwitcher?: boolean;
+  hideBlockButton?: boolean;
+  useDiaryStatusColors?: boolean;
 }
 
 const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -238,14 +241,27 @@ function layoutOverlappingLessons(dayLessons: LessonSlot[]): PositionedEvent[] {
   return positioned;
 }
 
-function getLessonBlockClasses(lesson: LessonSlot, isSelected: boolean): string {
+function getLessonBlockClasses(
+  lesson: LessonSlot,
+  isSelected: boolean,
+  useDiaryStatusColors?: boolean
+): string {
   const isBreakOrBlock = lesson.entryType === 'block' || lesson.entryType === 'break';
-  const ring = isSelected ? ' ring-2 ring-[#0A1B4D] ring-offset-1 z-20' : ' z-10';
+  const ring = isSelected ? ' ring-2 ring-sky-700 ring-offset-1 z-20' : ' z-10';
   if (lesson.status === 'Cancelled') {
     return `bg-rose-50/90 border border-dashed border-rose-300 text-rose-900/75 line-through hover:bg-rose-100/90${ring}`;
   }
   if (isBreakOrBlock) {
     return `bg-amber-100 border border-amber-400 border-l-4 border-l-amber-600 text-amber-950 hover:bg-amber-200/90${ring}`;
+  }
+  if (useDiaryStatusColors) {
+    if (lesson.status === 'Completed') {
+      return `bg-emerald-100 border border-emerald-500 border-l-4 border-l-emerald-700 text-emerald-950 hover:bg-emerald-200/90${ring}`;
+    }
+    if (lesson.focusTopic === '__NO_SHOW__') {
+      return `bg-amber-100 border border-amber-400 border-l-4 border-l-amber-600 text-amber-950 hover:bg-amber-200/90${ring}`;
+    }
+    return `bg-sky-100 border border-sky-400 border-l-4 border-l-sky-600 text-sky-950 hover:bg-sky-200/90${ring}`;
   }
   if (lesson.status === 'En Route') {
     return `bg-sky-100 border border-sky-400 border-l-4 border-l-sky-600 text-sky-950 hover:bg-sky-200/90${ring}`;
@@ -268,6 +284,9 @@ export function DiaryCalendarGrid({
   onSelectLesson,
   onBlockCalendar,
   onCreateAtSlot,
+  hideInstructorSwitcher = false,
+  hideBlockButton = false,
+  useDiaryStatusColors = false,
 }: DiaryCalendarGridProps) {
   const [viewMode, setViewMode] = useState<DiaryCalendarViewMode>('week');
   const todayIso = useMemo(() => getTodayLondonIso(), []);
@@ -364,33 +383,37 @@ export function DiaryCalendarGrid({
       <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-slate-200 space-y-3 bg-slate-50/60">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <select
-              aria-label="Switch instructor diary"
-              value={selectedInstructorId}
-              onChange={(e) => onSelectInstructor(e.target.value)}
-              className="min-w-[210px] px-3 py-2 text-sm font-medium bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B43B8]/30 focus:border-[#1B43B8]"
-            >
-              <option value="all">All instructors ({lessons.length} slots)</option>
-              {instructors.map((inst) => (
-                <option key={inst.id} value={inst.id}>
-                  {inst.name} ({inst.vehicleReg})
-                </option>
-              ))}
-            </select>
+            {!hideInstructorSwitcher && (
+              <select
+                aria-label="Switch instructor diary"
+                value={selectedInstructorId}
+                onChange={(e) => onSelectInstructor(e.target.value)}
+                className="min-w-[210px] px-3 py-2 text-sm font-medium bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500"
+              >
+                <option value="all">All instructors ({lessons.length} slots)</option>
+                {instructors.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.name}{inst.vehicleReg ? ` (${inst.vehicleReg})` : ''}
+                  </option>
+                ))}
+              </select>
+            )}
             <div className="flex items-center gap-2 text-[#0A1B4D]">
-              <Calendar className="w-4 h-4 text-[#1B43B8] shrink-0" aria-hidden="true" />
+              <Calendar className="w-4 h-4 text-sky-600 shrink-0" aria-hidden="true" />
               <span className="text-sm sm:text-base font-bold">{diaryTitle}</span>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onBlockCalendar(selectedDate, targetInstructorForCreate)}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors whitespace-nowrap self-start sm:self-auto"
-          >
-            <CalendarOff className="w-4 h-4" aria-hidden="true" />
-            Block Calendar
-          </button>
+          {!hideBlockButton && (
+            <button
+              type="button"
+              onClick={() => onBlockCalendar(selectedDate, targetInstructorForCreate)}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors whitespace-nowrap self-start sm:self-auto"
+            >
+              <CalendarOff className="w-4 h-4" aria-hidden="true" />
+              Block Calendar
+            </button>
+          )}
         </div>
 
         {/* Navigation Row: Date Range Heading + < > + Today + Day/Week/Month */}
@@ -458,26 +481,49 @@ export function DiaryCalendarGrid({
 
         {/* Status Colour Legend */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 pt-0.5">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 border border-emerald-700" aria-hidden="true" />
-            Scheduled
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-xs bg-sky-400 border border-sky-600" aria-hidden="true" />
-            En Route
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-xs bg-teal-400 border border-teal-700" aria-hidden="true" />
-            Completed
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-xs bg-amber-300 border border-amber-600" aria-hidden="true" />
-            Break / Block
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-xs bg-rose-100 border border-dashed border-rose-400" aria-hidden="true" />
-            Cancelled
-          </span>
+          {useDiaryStatusColors ? (
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-sky-400 border border-sky-600" aria-hidden="true" />
+                Booked
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 border border-emerald-700" aria-hidden="true" />
+                Completed
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-amber-300 border border-amber-600" aria-hidden="true" />
+                No Show / Block
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-rose-100 border border-dashed border-rose-400" aria-hidden="true" />
+                Cancelled
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 border border-emerald-700" aria-hidden="true" />
+                Scheduled
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-sky-400 border border-sky-600" aria-hidden="true" />
+                En Route
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-teal-400 border border-teal-700" aria-hidden="true" />
+                Completed
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-amber-300 border border-amber-600" aria-hidden="true" />
+                Break / Block
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-rose-100 border border-dashed border-rose-400" aria-hidden="true" />
+                Cancelled
+              </span>
+            </>
+          )}
           <span className="text-slate-500 ml-auto hidden md:inline">
             Click any block for details &amp; recap · Click an empty hour to add a slot
           </span>
@@ -671,7 +717,8 @@ export function DiaryCalendarGrid({
                           } · ${lesson.postcode}`}
                           className={`absolute rounded-md px-1.5 py-1 text-left overflow-hidden shadow-xs transition-all focus:outline-none ${getLessonBlockClasses(
                             lesson,
-                            isSelected
+                            isSelected,
+                            useDiaryStatusColors
                           )}`}
                         >
                           <div className="text-[10px] font-semibold leading-tight tabular-nums opacity-90 truncate">
@@ -691,7 +738,9 @@ export function DiaryCalendarGrid({
                             <div className="text-[10px] leading-tight mt-0.5 opacity-80 truncate">
                               {isBreakOrBlock
                                 ? lesson.focusTopic
-                                : `${lesson.postcode} · ${lesson.focusTopic}`}
+                                : lesson.focusTopic === '__NO_SHOW__'
+                                  ? `${lesson.postcode} · No Show`
+                                  : `${lesson.postcode}${lesson.focusTopic ? ` · ${lesson.focusTopic}` : ''}`}
                             </div>
                           )}
                           {viewMode === 'day' && !isBreakOrBlock && heightPx >= 52 && (
@@ -790,7 +839,8 @@ export function DiaryCalendarGrid({
                           }}
                           className={`w-full text-left px-1.5 py-0.5 text-[10px] sm:text-[11px] font-semibold rounded truncate block ${getLessonBlockClasses(
                             lesson,
-                            lesson.id === activeLessonId
+                            lesson.id === activeLessonId,
+                            useDiaryStatusColors
                           )}`}
                         >
                           <span className="tabular-nums">{lesson.time}</span> {label}

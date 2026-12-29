@@ -80,12 +80,14 @@ export function resolvePortalTarget(): PortalViewTarget {
   const queryPortal = params.get('portal')?.toLowerCase();
   if (queryPortal === 'staging') return 'staging';
   if (queryPortal === 'book') return 'book';
+  if (queryPortal === 'diary') return 'diary';
 
   const rawPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
   if (rawPath === PRIVATE_OWNER_ACCESS_PATH) return 'admin';
   if (rawPath === PRIVATE_INSTRUCTOR_ACCESS_PATH) return 'staff';
   if (rawPath === '/staging') return 'staging';
   if (rawPath === '/book') return 'book';
+  if (rawPath === '/diary') return 'diary';
 
   return 'www';
 }

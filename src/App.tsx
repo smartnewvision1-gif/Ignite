@@ -53,8 +53,8 @@ import {
 } from './lib/push';
 import { PublicWebsite } from './components/PublicWebsite';
 import { OperationsDashboard } from './components/OperationsDashboard';
-import { InstructorDiary } from './components/InstructorDiary';
 import { AdminSecurityCenter, type AdminTab } from './components/AdminSecurityCenter';
+import { DiarySystemApp } from './components/diary/DiarySystemApp';
 import { CustomerBookingPortal } from './components/CustomerBookingPortal';
 import { InstructorStaffPortal } from './components/InstructorStaffPortal';
 import { PupilProgressView } from './components/PupilProgressView';
@@ -278,7 +278,7 @@ export default function App() {
         })();
   const initialRequiresPin =
     !initialProgressToken &&
-    (initialPortal === 'admin' || initialPortal === 'operations' || initialPortal === 'diary');
+    (initialPortal === 'admin' || initialPortal === 'operations');
   const [activeProgressToken, setActiveProgressToken] = useState<string | null>(initialProgressToken);
   const [activeView, setActiveView] = useState<WorkspaceView>(() =>
     initialPortal === 'www' ? 'public' : initialPortal
@@ -853,7 +853,7 @@ export default function App() {
 
   const navigateTo = useCallback(
     (view: WorkspaceView) => {
-      if ((view === 'operations' || view === 'diary' || view === 'admin') && !staffToken) {
+      if ((view === 'operations' || view === 'admin') && !staffToken) {
         setPendingView(view);
         setPinModalOpen(true);
         return;
@@ -1343,7 +1343,7 @@ export default function App() {
   }
 
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const requiresOwnerPin = activeView === 'operations' || activeView === 'diary' || activeView === 'admin';
+  const requiresOwnerPin = activeView === 'operations' || activeView === 'admin';
   const effectiveView: WorkspaceView = requiresOwnerPin && !staffUnlocked ? 'public' : activeView;
 
   return (
@@ -1585,33 +1585,10 @@ export default function App() {
         />
       )}
 
-      {effectiveView === 'diary' && (
-        <InstructorDiary
-          onNavigate={navigateTo}
-          onLockStaff={handleLockStaff}
-          unreadCount={unreadCount}
-          onOpenNotifications={() => setNotifDrawerOpen(true)}
-          instructors={instructors}
-          students={students}
-          lessons={lessons}
-          onAddLesson={(l) =>
-            setLessons((prev) => [
-              ...prev,
-              'id' in l && typeof l.id === 'string' && l.id
-                ? (l as LessonSlot)
-                : { id: `les-${Date.now()}`, ...l },
-            ])
-          }
-          onUpdateLesson={(id, patch) =>
-            setLessons((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)))
-          }
-          onDeleteLesson={(id) =>
-            setLessons((prev) => prev.filter((l) => l.id !== id))
-          }
-          onDispatchAlert={handleDispatchAlert}
-          onApplyLessonRecap={handleApplyLessonRecap}
-          staffToken={staffToken}
-          onAuthExpired={() => handleStaffUnauthorized()}
+      {!activeProgressToken && effectiveView === 'diary' && (
+        <DiarySystemApp
+          onOpenAdminSecurity={() => navigateTo('admin')}
+          onBackPublic={() => navigateTo('public')}
         />
       )}
 
