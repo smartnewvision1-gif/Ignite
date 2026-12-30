@@ -14,6 +14,8 @@ import * as dbRepo from './server/db.ts';
 import * as entDb from './server/enterpriseDb.ts';
 import { mountEnterpriseRoutes } from './server/enterpriseRoutes.ts';
 import { mountDiaryNotificationRoutes } from './server/diaryNotificationRoutes.ts';
+import { getRemainingCooldownSeconds, recordThrottledFailure } from './server/loginThrottle.ts';
+import { isBlockedPublicRequestPath } from './scripts/buildSecurityFilter.mjs';
 import {
   expireStaleAcademyHolds,
   markAcademyPaymentPaidFromStripe,
@@ -242,11 +244,9 @@ const PACKAGE_PRICES: Record<
   },
 };
 
-// Server-side staff PIN gate (scrypt + timingSafeEqual, SQLite-persisted SHA-256 30-min sessions, 5-try lockout)
+// Server-side staff PIN gate (scrypt + timingSafeEqual, SQLite-persisted SHA-256 30-min sessions, 3-try 60s delay / 5-try 15-min lockout)
 const PIN_REGEX = /^\d{4,8}$/;
 const SESSION_TTL_MS = 30 * 60 * 1000;
-const LOCKOUT_MAX_ATTEMPTS = 5;
-const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
 
 // Ephemeral server-only secret used exclusively for the admin HMAC webhook self-test route
 const ephemeralWebhookTestSecret = crypto.randomBytes(32).toString('hex');
@@ -828,26 +828,16 @@ function getClientIp(req: express.Request): string {
 }
 
 function getLockoutRemainingSeconds(ip: string): number {
-  const entry = dbRepo.getLoginFailure(ip);
-  if (!entry) return 0;
-  const remaining = entry.lockedUntil - Date.now();
-  if (remaining <= 0) {
-    if (entry.lockedUntil > 0) dbRepo.clearLoginFailure(ip);
-    return 0;
-  }
-  return Math.ceil(remaining / 1000);
+  return getRemainingCooldownSeconds(dbRepo, ip);
 }
 
-function recordPinFailure(ip: string): { lockedSeconds: number; attemptsLeft: number } {
-  const current = dbRepo.getLoginFailure(ip) || { count: 0, lockedUntil: 0 };
-  const nextCount = current.count + 1;
-  if (nextCount >= LOCKOUT_MAX_ATTEMPTS) {
-    const lockedUntil = Date.now() + LOCKOUT_DURATION_MS;
-    dbRepo.upsertLoginFailure(ip, nextCount, lockedUntil);
-    return { lockedSeconds: Math.ceil(LOCKOUT_DURATION_MS / 1000), attemptsLeft: 0 };
-  }
-  dbRepo.upsertLoginFailure(ip, nextCount, 0);
-  return { lockedSeconds: 0, attemptsLeft: LOCKOUT_MAX_ATTEMPTS - nextCount };
+function recordPinFailure(ip: string): {
+  lockedSeconds: number;
+  attemptsLeft: number;
+  isFullLockout: boolean;
+  isShortCooldown: boolean;
+} {
+  return recordThrottledFailure(dbRepo, ip);
 }
 
 function issueStaffSession(): { token: string; expiresInSeconds: number } {
@@ -1322,7 +1312,7 @@ export async function createApp() {
     });
   });
 
-  app.post('/api/staff/setup', (req, res) => {
+  app.post('/api/staff/setup', authRateLimiter, (req, res) => {
     if (getEnvPin() || dbRepo.getClaimedPinHash()) {
       res.status(409).json({ error: 'A staff unlock PIN is already configured. Please enter it to unlock.' });
       return;
@@ -1344,12 +1334,16 @@ export async function createApp() {
     res.json({ ...session, mode: 'claimed' });
   });
 
-  app.post('/api/staff/unlock', (req, res) => {
+  app.post('/api/staff/unlock', authRateLimiter, (req, res) => {
     const ip = getClientIp(req);
     const lockedSeconds = getLockoutRemainingSeconds(ip);
     if (lockedSeconds > 0) {
+      res.setHeader('Retry-After', String(lockedSeconds));
       res.status(429).json({
-        error: `Too many incorrect PIN attempts. Try again in ${Math.ceil(lockedSeconds / 60)} minute(s).`,
+        error:
+          lockedSeconds > 60
+            ? `Too many incorrect PIN attempts. Try again in ${Math.ceil(lockedSeconds / 60)} minute(s).`
+            : `Too many incorrect PIN attempts. Try again in ${lockedSeconds} seconds.`,
         lockedSeconds,
       });
       return;
@@ -1366,9 +1360,12 @@ export async function createApp() {
     if (!verifyAgainstActivePin(pin)) {
       const failure = recordPinFailure(ip);
       if (failure.lockedSeconds > 0) {
-        appendAudit('staff.unlock.locked', 'owner', ip);
+        res.setHeader('Retry-After', String(failure.lockedSeconds));
+        appendAudit(failure.isFullLockout ? 'staff.unlock.locked' : 'staff.unlock.cooldown', 'owner', ip);
         res.status(429).json({
-          error: 'Staff unlock locked for 15 minutes after 5 incorrect attempts.',
+          error: failure.isFullLockout
+            ? 'Staff unlock locked for 15 minutes after 5 incorrect attempts.'
+            : `Too many incorrect PIN attempts. Please wait ${failure.lockedSeconds} seconds before trying again.`,
           lockedSeconds: failure.lockedSeconds,
         });
         return;
@@ -1384,7 +1381,7 @@ export async function createApp() {
     res.json({ ...session, mode: getEnvPin() ? 'env' : 'claimed' });
   });
 
-  app.post('/api/staff/change-pin', (req, res) => {
+  app.post('/api/staff/change-pin', authRateLimiter, (req, res) => {
     if (!isValidStaffSession(req)) {
       res.status(401).json({ error: 'Unlock the staff portal first.' });
       return;
@@ -3432,12 +3429,22 @@ Return warm, practical, accurate UK driving feedback with:
       return;
     }
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    if (isBlockedPublicRequestPath(req.path || '/')) {
+      res.status(404).end();
+      return;
+    }
     express.static(portalDir, {
-      setHeaders: (staticRes) => {
+      dotfiles: 'deny',
+      index: 'index.html',
+      setHeaders: (staticRes, filePath) => {
         staticRes.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        if (filePath.endsWith('.html')) {
+          staticRes.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        }
       },
     })(req, res, () => {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.sendFile(path.join(portalDir, 'index.html'));
     });
   });
@@ -3474,19 +3481,43 @@ Return warm, practical, accurate UK driving feedback with:
       server: { middlewareMode: true },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
+    app.use((req, res, next) => {
+      if (!req.path.startsWith('/api/') && isBlockedPublicRequestPath(req.path || '/')) {
+        res.status(404).end();
+        return;
+      }
+      vite.middlewares(req, res, next);
+    });
   } else if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(__dirname, 'dist');
     const knownSpaRoutes = new Set([
       '/',
       '/index.html',
       '/book',
+      '/diary',
       '/staging',
       '/access/ignite-owner-7m4x9k',
       '/access/ignite-staff-3p8w2q',
     ]);
+    // Block dotfiles (.env, .git, etc.) and backup/DB/key/log/archive/markdown probes before static middleware
+    app.use((req, res, next) => {
+      if (
+        (req.method === 'GET' || req.method === 'HEAD') &&
+        !req.path.startsWith('/api/') &&
+        isBlockedPublicRequestPath(req.path || '/')
+      ) {
+        res.status(404);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        res.send(renderNotFoundHtml(req.path || '/'));
+        return;
+      }
+      next();
+    });
     app.use(
       express.static(distDir, {
+        dotfiles: 'deny',
+        index: 'index.html',
         setHeaders: (res, filePath) => {
           if (filePath.endsWith('llms.txt') || filePath.endsWith('llms-full.txt') || filePath.endsWith('robots.txt')) {
             res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -3494,6 +3525,8 @@ Return warm, practical, accurate UK driving feedback with:
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
           } else if (filePath.endsWith('sitemap.xml')) {
             res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+          } else if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
           }
           res.setHeader('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
         },
@@ -3502,6 +3535,7 @@ Return warm, practical, accurate UK driving feedback with:
     app.get('*', (req, res) => {
       const normalized = (req.path || '/').replace(/\/+$/, '').toLowerCase() || '/';
       if (knownSpaRoutes.has(normalized)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.setHeader('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
         res.sendFile(path.join(distDir, 'index.html'));
         return;

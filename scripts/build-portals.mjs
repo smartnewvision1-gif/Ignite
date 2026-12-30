@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isBlockedPublicFileName, pruneBlockedFilesFromDir } from './buildSecurityFilter.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -119,6 +120,10 @@ DirectoryIndex index.html
   Options -Indexes
 </IfModule>
 
+<FilesMatch "(^\.env|\.(bak|backup|old|orig|save|swp|swo|tmp|sql|sqlite|sqlite3|db|db-wal|db-shm|key|pem|p12|pfx|crt|cer|der|log|zip|tar|tgz|gz|rar|7z|md)$|^\.git|^\.htpasswd)">
+  Require all denied
+</FilesMatch>
+
 <IfModule mod_headers.c>
   Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
   Header always set X-Content-Type-Options "nosniff"
@@ -126,6 +131,10 @@ DirectoryIndex index.html
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Permissions-Policy "camera=(), microphone=(self), geolocation=(self), payment=()"${robotsHeader}
   Header always set Content-Security-Policy "default-src 'self'; frame-src 'self' https://maps.google.com https://www.google.com https://www.openstreetmap.org; img-src 'self' https: data: blob:; media-src 'self' https: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; script-src 'self' https://www.googletagmanager.com; connect-src ${connectOrigins};"
+  <FilesMatch "\.(html|htm)$">
+    Header always set Cache-Control "no-cache, no-store, must-revalidate"
+    Header always set Pragma "no-cache"
+  </FilesMatch>
 </IfModule>
 
 <IfModule mod_deflate.c>
@@ -150,6 +159,8 @@ DirectoryIndex index.html
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /${httpsRedirect}
+  # Block hidden files/folders (except .well-known for SSL verification)
+  RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteRule . /index.html [L]
@@ -258,7 +269,7 @@ function prepareOptimizedAssets() {
     for (const srcFile of walkFiles(srcRoot)) {
       const rel = path.relative(srcRoot, srcFile);
       const base = path.basename(srcFile);
-      if (!haystack.includes(base)) {
+      if (isBlockedPublicFileName(base) || !haystack.includes(base)) {
         prunedCount += 1;
         continue;
       }
@@ -446,6 +457,7 @@ async function run() {
       }
 
       fs.writeFileSync(path.join(outDir, '.htaccess'), buildHtaccess(effectiveNoindex, portal.target), 'utf8');
+      pruneBlockedFilesFromDir(outDir);
 
       const stats = getDirStats(outDir);
       console.log(`[build-portals]   -> ${folderName}/${portal.target}: ${(stats.totalBytes / 1024 / 1024).toFixed(2)} MB`);

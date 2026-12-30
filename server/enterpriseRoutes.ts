@@ -6,6 +6,12 @@ import { z } from 'zod';
 import * as dbRepo from './db.ts';
 import * as entDb from './enterpriseDb.ts';
 import { buildOtpAuthUri, generateBase32Secret, verifyTotpCode } from './totp.ts';
+import {
+  getRemainingCooldownSeconds,
+  LOCKOUT_DURATION_MS,
+  LOCKOUT_MAX_ATTEMPTS,
+  recordThrottledFailure,
+} from './loginThrottle.ts';
 import { INITIAL_INSTRUCTORS, INITIAL_SITE_SETTINGS } from '../src/data/seedData.ts';
 import { calculateDvsaProgress, DVSA_27_SKILLS } from '../src/data/dvsaSkillsData.ts';
 import { mapSkillsToSixCompetencies } from '../src/lib/whatsappDebrief.ts';
@@ -292,7 +298,6 @@ function computeInstructorFinancialSummary(
 
 export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelpers) {
   const authLimiter: express.RequestHandler = helpers.authRateLimiter || ((_req, _res, next) => next());
-  const mfaFailures = new Map<string, { count: number; lockedUntil: number }>();
 
   function resolveSession(req: express.Request) {
     const token = helpers.extractBearerToken(req);
@@ -415,10 +420,15 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
 
   app.post('/api/auth/login', authLimiter, (req, res) => {
     const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
-    const lock = dbRepo.getLoginFailure(ip);
-    if (lock && lock.lockedUntil > Date.now()) {
+    const ipCooldown = getRemainingCooldownSeconds(dbRepo, ip);
+    if (ipCooldown > 0) {
+      res.setHeader('Retry-After', String(ipCooldown));
       res.status(429).json({
-        error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.',
+        error:
+          ipCooldown > 60
+            ? `Too many failed sign-in attempts. Please wait ${Math.ceil(ipCooldown / 60)} minute(s) and try again.`
+            : `Too many failed sign-in attempts. Please wait ${ipCooldown} seconds and try again.`,
+        retryAfterSeconds: ipCooldown,
       });
       return;
     }
@@ -430,20 +440,36 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
     }
 
     const emailKey = `email:${parsed.data.email.trim().toLowerCase().slice(0, 96)}`;
-    const emailLock = dbRepo.getLoginFailure(emailKey);
-    if (emailLock && emailLock.lockedUntil > Date.now()) {
+    const emailCooldown = getRemainingCooldownSeconds(dbRepo, emailKey);
+    if (emailCooldown > 0) {
+      res.setHeader('Retry-After', String(emailCooldown));
       res.status(429).json({
-        error: 'Too many failed sign-in attempts for this account. Please wait 15 minutes and try again.',
+        error:
+          emailCooldown > 60
+            ? `Too many failed sign-in attempts for this account. Please wait ${Math.ceil(emailCooldown / 60)} minute(s) and try again.`
+            : `Too many failed sign-in attempts for this account. Please wait ${emailCooldown} seconds and try again.`,
+        retryAfterSeconds: emailCooldown,
       });
       return;
     }
 
     const stored = entDb.getUserByEmail(parsed.data.email);
     if (!stored || !entDb.verifyPassword(parsed.data.password, stored.passwordSalt, stored.passwordHash)) {
-      const ipCount = (lock?.count || 0) + 1;
-      const emailCount = (emailLock?.count || 0) + 1;
-      dbRepo.upsertLoginFailure(ip, ipCount, ipCount >= 5 ? Date.now() + 15 * 60 * 1000 : 0);
-      dbRepo.upsertLoginFailure(emailKey, emailCount, emailCount >= 5 ? Date.now() + 15 * 60 * 1000 : 0);
+      const ipRes = recordThrottledFailure(dbRepo, ip);
+      const emailRes = recordThrottledFailure(dbRepo, emailKey);
+      const waitSeconds = Math.max(ipRes.lockedSeconds, emailRes.lockedSeconds);
+      if (waitSeconds > 0) {
+        const isFull = ipRes.isFullLockout || emailRes.isFullLockout;
+        res.setHeader('Retry-After', String(waitSeconds));
+        helpers.appendAudit(isFull ? 'auth.login.locked' : 'auth.login.cooldown', 'public', emailKey);
+        res.status(429).json({
+          error: isFull
+            ? 'Too many failed sign-in attempts. Please wait 15 minutes and try again.'
+            : `Too many failed sign-in attempts. Please wait ${waitSeconds} seconds and try again.`,
+          retryAfterSeconds: waitSeconds,
+        });
+        return;
+      }
       res.status(401).json({ error: 'Invalid email address or password.' });
       return;
     }
@@ -497,10 +523,13 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       res.status(401).json({ error: 'Sign in with an individual user account first.' });
       return;
     }
-    const failRecord = mfaFailures.get(sess.user.id);
-    if (failRecord && failRecord.lockedUntil > Date.now()) {
+    const mfaKey = `mfa:${sess.user.id}`;
+    const mfaCooldown = getRemainingCooldownSeconds(dbRepo, mfaKey);
+    if (mfaCooldown > 0) {
+      res.setHeader('Retry-After', String(mfaCooldown));
       res.status(429).json({
         error: 'Too many invalid authenticator attempts. Please wait 15 minutes and try again.',
+        retryAfterSeconds: mfaCooldown,
       });
       return;
     }
@@ -511,21 +540,18 @@ export function mountEnterpriseRoutes(app: express.Express, helpers: RouteHelper
       return;
     }
     if (!verifyTotpCode(stored.totpSecret, code)) {
-      const nextCount = (failRecord && failRecord.lockedUntil <= Date.now() ? failRecord.count : 0) + 1;
-      mfaFailures.set(sess.user.id, {
-        count: nextCount,
-        lockedUntil: nextCount >= 5 ? Date.now() + 15 * 60 * 1000 : 0,
+      const failResult = recordThrottledFailure(dbRepo, mfaKey, {
+        shortCooldownAttempts: 0,
+        maxAttempts: LOCKOUT_MAX_ATTEMPTS,
+        lockoutMs: LOCKOUT_DURATION_MS,
       });
-      if (mfaFailures.size > 2000) {
-        const now = Date.now();
-        for (const [k, v] of mfaFailures.entries()) {
-          if (v.lockedUntil > 0 && v.lockedUntil <= now) mfaFailures.delete(k);
-        }
+      if (failResult.isFullLockout) {
+        helpers.appendAudit('auth.mfa_locked', stored.role, stored.email);
       }
       res.status(401).json({ error: 'Invalid 6-digit authenticator code.' });
       return;
     }
-    mfaFailures.delete(sess.user.id);
+    dbRepo.clearLoginFailure(mfaKey);
     entDb.saveUserTotpSecret(stored.id, stored.totpSecret, true);
     entDb.markSessionMfaVerified(sess.token);
     helpers.appendAudit('auth.mfa_verified', stored.role, stored.email);
