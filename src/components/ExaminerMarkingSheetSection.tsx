@@ -101,17 +101,17 @@ export const ExaminerMarkingSheetSection: React.FC = () => {
     <section
       id="examiner-sheet"
       aria-labelledby="examiner-sheet-heading"
-      className="py-20 bg-white border-t border-slate-200"
+      className="ignite-section bg-white border-t border-slate-200/80"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6 mb-10">
-          <div className="max-w-3xl">
-            <p className="text-[13px] font-mono font-bold uppercase tracking-[0.05em] text-[#1B43B8]">
+          <div className="max-w-3xl space-y-2.5">
+            <p className="eyebrow-luxury text-[#1B43B8]">
               Official DVSA Practical Test Guide · Form DL25
             </p>
             <h2
               id="examiner-sheet-heading"
-              className="mt-2 text-3xl sm:text-4xl font-extrabold text-[#040C2B] tracking-tight"
+              className="ignite-h2"
             >
               Examiner’s Marking Sheet &amp; How Scoring Works.
             </h2>

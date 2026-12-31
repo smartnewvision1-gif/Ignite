@@ -737,7 +737,7 @@ export function CheckoutModal({
       aria-modal="true"
       aria-label="Secure Lesson Checkout"
     >
-      <div className="w-full max-w-xl bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden my-auto leading-[1.5]">
+      <div className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden my-auto leading-[1.5]">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">Lesson &amp; Course Checkout.</h2>
@@ -911,7 +911,7 @@ export function CheckoutModal({
                     className="w-full min-h-[44px] px-3 py-2 text-base border border-slate-300 rounded-lg"
                   />
                   {openShortNoticeDates.length > 0 && !schedPolicy.autoReleaseShortNoticeEmptySlots && (
-                    <p className="text-[11px] text-[#1B43B8] mt-1">
+                    <p className="text-[12px] text-[#1B43B8] mt-1">
                       Manually opened short-notice date(s): {openShortNoticeDates.join(', ')}.
                     </p>
                   )}
@@ -1122,7 +1122,7 @@ export function CheckoutModal({
                       }`}
                     >
                       <span className="block text-[13px] font-bold">Faster Payments / Bank Transfer</span>
-                      <span className="block text-[11px] font-mono text-[#1B43B8]">
+                      <span className="block text-[12px] font-mono text-[#1B43B8]">
                         Manual transfer · £0 extra
                       </span>
                     </button>
@@ -1141,7 +1141,7 @@ export function CheckoutModal({
                       <span className="block text-[13px] font-bold">
                         Debit / Credit Card (Stripe)
                       </span>
-                      <span className="block text-[11px] font-mono text-[#1B43B8]">
+                      <span className="block text-[12px] font-mono text-[#1B43B8]">
                         {academyPolicy?.stripeReady !== true
                           ? 'Coming soon · Use Bank Transfer'
                           : 'Same price · £0 extra'}
@@ -1273,7 +1273,7 @@ export function CheckoutModal({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-slate-500">
                 <span>
                   Mode:{' '}
                   <strong className="text-slate-700">
@@ -1516,11 +1516,11 @@ export function CheckoutModal({
                         <p className="font-bold text-[#061133]">
                           Booking summary &amp; admin copy
                         </p>
-                        <span className="font-mono text-[11px] text-slate-600">
+                        <span className="font-mono text-[12px] text-slate-600">
                           {receipt.id} · {formatMoneyGbp(receipt.totalAmount)}
                         </span>
                       </div>
-                      <pre className="whitespace-pre-wrap font-mono text-[11px] leading-[1.45] bg-white border border-slate-200 rounded-lg p-3 text-slate-700 max-h-40 overflow-y-auto">
+                      <pre className="whitespace-pre-wrap font-mono text-[12px] leading-[1.45] bg-white border border-slate-200 rounded-lg p-3 text-slate-700 max-h-40 overflow-y-auto">
                         {publicCopyText}
                       </pre>
                       <div className="flex flex-wrap gap-2">

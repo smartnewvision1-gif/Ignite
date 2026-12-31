@@ -107,14 +107,14 @@ export function LearnersHubSection({
   ];
 
   return (
-    <section id="learners-hub" className="py-20 md:py-26 border-t border-slate-200/80 bg-white">
+    <section id="learners-hub" className="ignite-section border-t border-slate-200/80 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 mb-12">
           <div className="max-w-2xl space-y-2.5">
             <p className="eyebrow-luxury text-[#1B43B8]">
               Client Centered Coaching · Skills for Life
             </p>
-            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
+            <h2 className="ignite-h2">
               Learners Hub.
             </h2>
             <p className="text-base text-slate-600 leading-[1.5] pt-1">
@@ -226,14 +226,14 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
   ];
 
   return (
-    <section id="about" className="ignite-obsidian-band gold-rule-top py-20 md:py-28 border-t border-[#F2C144]/25 text-white">
+    <section id="about" className="ignite-obsidian-band gold-rule-top ignite-section border-t border-[#F2C144]/25 text-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
         <div className="lg:col-span-6 space-y-7">
           <div className="space-y-3">
             <p className="eyebrow-luxury text-[#FAE392]">
               About Ignite Driving Academy · Coventry
             </p>
-            <h2 className="text-3xl sm:text-4xl md:text-[2.65rem] font-extrabold tracking-[-0.025em] text-white leading-[1.08]">
+            <h2 className="ignite-h2 ignite-h2-dark">
               Independent local tuition built around safe driving for life.
             </h2>
             <p className="text-base text-slate-300 leading-[1.5]">
@@ -364,7 +364,7 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
                   </div>
                   <div className="flex-1 flex flex-col justify-between px-3 py-2.5 bg-[#040B20] border-t border-[#F2C144]/25">
                     <p className="text-xs font-semibold text-white leading-snug">{cert.title}</p>
-                    <p className="text-[11px] text-[#FAE392] mt-1">{cert.date}</p>
+                    <p className="text-[12px] text-[#FAE392] mt-1">{cert.date}</p>
                   </div>
                 </a>
               ))}
@@ -401,7 +401,7 @@ export function JoinTeamSection({ settings }: { settings: SiteSettings }) {
   ];
 
   return (
-    <section id="join-team" className="py-20 md:py-26 border-t border-slate-200/80 bg-[#F6F7FB]">
+    <section id="join-team" className="ignite-section border-t border-slate-200/80 bg-[#F6F7FB]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="gold-rule-top luxury-light-card rounded-3xl p-7 sm:p-11 space-y-10 leading-[1.5]">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
@@ -409,7 +409,7 @@ export function JoinTeamSection({ settings }: { settings: SiteSettings }) {
               <p className="eyebrow-luxury text-[#AD7508]">
                 Instructor opportunities · Coventry, Warwick &amp; Nuneaton
               </p>
-              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
+              <h2 className="ignite-h2">
                 Join Our Team.
               </h2>
               <p className="text-base text-slate-600 leading-[1.5] pt-1">
@@ -498,13 +498,13 @@ const OFFICIAL_DVSA_LINKS = [
 
 export function DvsaNewsSection() {
   return (
-    <section id="dvsa-news" className="py-20 md:py-26 border-t border-slate-200/80 bg-white">
+    <section id="dvsa-news" className="ignite-section border-t border-slate-200/80 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl mb-12 space-y-2.5">
           <p className="eyebrow-luxury text-[#1B43B8]">
             Official UK driver updates
           </p>
-          <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
+          <h2 className="ignite-h2">
             DVSA News &amp; Essential Links.
           </h2>
           <p className="text-base text-slate-600 leading-[1.5] pt-1">

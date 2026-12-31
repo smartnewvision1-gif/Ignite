@@ -651,7 +651,7 @@ export function CustomerBookingPortal({
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto p-4 sm:p-8 pb-20 space-y-8">
+      <main className="max-w-7xl mx-auto p-4 sm:p-8 pb-20 space-y-8">
         {/* Guest Auth Card + Quick Intro when not signed in */}
         {!authUser ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -943,7 +943,7 @@ export function CustomerBookingPortal({
                         </div>
                         <div className="space-y-0.5 min-w-0">
                           {slot.withinSevenDayWindow && (
-                            <p className="text-[11px] font-semibold text-amber-800">
+                            <p className="text-[12px] font-semibold text-amber-800">
                               {slot.availabilityType === 'instructor_released'
                                 ? 'Instructor released'
                                 : 'Short-notice empty slot'}
@@ -1407,7 +1407,7 @@ export function CustomerBookingPortal({
                             </div>
                             <div className="space-y-0.5 min-w-0">
                               {slot.withinSevenDayWindow && (
-                                <p className="text-[11px] font-semibold text-amber-800">
+                                <p className="text-[12px] font-semibold text-amber-800">
                                   {slot.availabilityType === 'instructor_released'
                                     ? 'Instructor released'
                                     : 'Short-notice empty slot'}
@@ -2160,19 +2160,19 @@ export function CustomerBookingPortal({
                     <div className="rounded-xl border border-slate-200 bg-[#F7F8FB] p-4">
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs sm:text-sm">
                         <div>
-                          <span className="block text-[11px] text-slate-500">Date</span>
+                          <span className="block text-[12px] text-slate-500">Date</span>
                           <span className="font-mono font-bold text-slate-900">{pendingSlot.date}</span>
                         </div>
                         <div>
-                          <span className="block text-[11px] text-slate-500">Time</span>
+                          <span className="block text-[12px] text-slate-500">Time</span>
                           <span className="font-mono font-bold text-slate-900">{pendingSlot.time}</span>
                         </div>
                         <div>
-                          <span className="block text-[11px] text-slate-500">Duration</span>
+                          <span className="block text-[12px] text-slate-500">Duration</span>
                           <span className="font-bold text-slate-900">{pendingSlot.durationHours}h ({slotTransmission})</span>
                         </div>
                         <div>
-                          <span className="block text-[11px] text-slate-500">Total Price</span>
+                          <span className="block text-[12px] text-slate-500">Total Price</span>
                           <span className="font-mono font-bold text-[#1B43B8] text-base">
                             £{pkgInfo.priceGbp.toFixed(2)}
                           </span>

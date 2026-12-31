@@ -203,14 +203,14 @@ export function PassGallerySection({
   const phoneHref = `tel:${settings.phoneNumber.replace(/\s+/g, '')}`;
 
   return (
-    <section id="gallery" className="py-20 md:py-28 border-t border-slate-200/80 bg-white">
+    <section id="gallery" className="ignite-section border-t border-slate-200/80 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-9">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl space-y-2.5">
             <p className="eyebrow-luxury text-[#AD7508]">
               Passed with Ignite · Sequential pass photos &amp; videos
             </p>
-            <h2 className="text-3xl sm:text-4xl md:text-[2.65rem] font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
+            <h2 className="ignite-h2">
               Passed with Ignite Gallery.
             </h2>
             <p className="text-base text-[#475569] leading-[1.5] pt-1">
@@ -431,7 +431,7 @@ export function PassGallerySection({
                                   tabIndex={isDuplicate ? -1 : 0}
                                   onClick={() => setLightboxPost(post)}
                                   aria-label={`Expand ${post.learnerName}'s pass ${post.mediaType}`}
-                                  className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center absolute top-2.5 right-2.5 bg-slate-950/75 hover:bg-slate-900 text-white rounded-md transition-colors"
+                                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center absolute top-2.5 right-2.5 bg-slate-950/75 hover:bg-slate-900 text-white rounded-lg transition-colors"
                                 >
                                   <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
                                 </button>
@@ -471,7 +471,7 @@ export function PassGallerySection({
                                     tabIndex={isDuplicate ? -1 : 0}
                                     onClick={() => void handleCopyCaption(post)}
                                     aria-label={`Copy caption for ${post.learnerName}`}
-                                    className="min-h-[32px] inline-flex items-center gap-1 px-2 py-1 text-[12px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-md"
+                                    className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg"
                                   >
                                     {isCopied ? (
                                       <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
@@ -485,7 +485,7 @@ export function PassGallerySection({
                                     tabIndex={isDuplicate ? -1 : 0}
                                     onClick={() => void handleSharePost(post)}
                                     aria-label={`Share ${post.learnerName}'s pass`}
-                                    className="min-h-[32px] inline-flex items-center gap-1 px-2 py-1 text-[12px] font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-md"
+                                    className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-lg"
                                   >
                                     <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
                                   </button>
@@ -541,7 +541,7 @@ export function PassGallerySection({
                       key={post.id}
                       className="group luxury-light-card luxury-card-hover rounded-2xl overflow-hidden flex flex-col leading-[1.5]"
                     >
-                      <div className="relative aspect-[3/4] bg-[#061133] overflow-hidden">
+                      <div className="relative aspect-[4/5] bg-[#061133] overflow-hidden">
                         {mediaUrl ? (
                           post.mediaType === 'video' ? (
                             <video

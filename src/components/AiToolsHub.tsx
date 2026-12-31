@@ -342,16 +342,16 @@ export function AiToolsHub({
   }
 
   return (
-    <section id="ai-tools" className="py-16 md:py-24 border-t border-slate-200 bg-white">
+    <section id="ai-tools" className="ignite-section border-t border-slate-200/80 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
-          <div className="max-w-2xl">
-            <p className="text-sm font-medium text-[#1B43B8] mb-2">
+          <div className="max-w-2xl space-y-2.5">
+            <p className="eyebrow-luxury text-[#1B43B8]">
               {staffUnlocked
                 ? 'Staff / Admin Only · Alisha AI Assistant + 8 specialised automation agents & coaching tools'
                 : 'Alisha AI Assistant & Learner Readiness Check'}
             </p>
-            <h2 className="text-3xl md:text-4xl font-bold tracking-tight text-slate-900">
+            <h2 className="ignite-h2">
               {staffUnlocked
                 ? 'Automate customer service, calls, marketing, social media & coaching.'
                 : 'Check your driving test readiness.'}
@@ -360,23 +360,23 @@ export function AiToolsHub({
           <button
             type="button"
             onClick={onOpenConcierge}
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-base font-medium text-[#1B43B8] border border-[#1B43B8]/30 rounded-lg hover:bg-[#EEF2FC] transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-base font-semibold text-[#1B43B8] border border-[#1B43B8]/30 rounded-xl hover:bg-[#EEF2FC] transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
           >
             <MessageSquare className="w-4 h-4" aria-hidden="true" />
             Ask Alisha (AI Assistant)
           </button>
         </div>
 
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg mb-8">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl mb-8">
           {visibleTabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[44px] px-4 py-2 text-base font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] px-4 py-2 text-base font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === tab.id
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-[#061133] shadow-xs'
+                  : 'text-slate-600 hover:text-[#061133]'
               }`}
             >
               {tab.label}
@@ -384,7 +384,7 @@ export function AiToolsHub({
           ))}
         </div>
 
-        <div className="border border-slate-200 rounded-xl bg-[#F7F8FB] p-6 md:p-8 leading-[1.5]">
+        <div className="border border-slate-200 rounded-2xl bg-[#F6F7FB] p-6 md:p-8 leading-[1.5]">
           {staffUnlocked && activeTab === 'agents' && <AiAutomationAgentsPanel />}
 
           {staffUnlocked && activeTab === 'voice' && <AiVoiceAgentsPanel settings={settings} />}

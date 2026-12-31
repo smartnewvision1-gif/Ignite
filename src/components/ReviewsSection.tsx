@@ -107,7 +107,7 @@ export function ReviewsSection({
   }
 
   return (
-    <section id="reviews" className="py-20 md:py-28 border-t border-slate-200/80 bg-[#F6F7FB]">
+    <section id="reviews" className="ignite-section border-t border-slate-200/80 bg-[#F6F7FB]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         {/* Authentic Google Business Profile Rating Card */}
         <div className="luxury-light-card rounded-2xl p-6 sm:p-9 leading-[1.5]">
@@ -136,7 +136,7 @@ export function ReviewsSection({
               </div>
 
               <div>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+                <h2 className="ignite-h2">
                   Ignite Driving Academy Coventry.
                 </h2>
                 <p className="text-base font-semibold text-[#1B43B8] mt-1">
@@ -504,7 +504,7 @@ export function ReviewsSection({
                                       type="button"
                                       tabIndex={dupIdx === 1 ? -1 : 0}
                                       onClick={() => setSelectedReview(review)}
-                                      className="luxury-light-card group w-[295px] sm:w-[340px] shrink-0 rounded-2xl p-4 sm:p-5 text-left flex flex-col justify-between gap-3 border border-slate-200/90 hover:border-[#1B43B8]/45 hover:shadow-lg transition-all cursor-pointer"
+                                      className="luxury-light-card group w-[min(300px,82vw)] sm:w-[340px] shrink-0 rounded-2xl p-4 sm:p-5 text-left flex flex-col justify-between gap-3 border border-slate-200/90 hover:border-[#1B43B8]/45 hover:shadow-lg transition-all cursor-pointer"
                                     >
                                       <div className="space-y-2.5">
                                         <div className="flex items-center justify-between gap-2">
@@ -527,7 +527,7 @@ export function ReviewsSection({
                                           {isRatingOnly ? review.comment : <>&ldquo;{review.comment}&rdquo;</>}
                                         </p>
                                         {review.instructorReply && (
-                                          <p className="text-[11px] font-medium text-[#0F276F] bg-[#F5F7FC] border border-[#1B43B8]/15 rounded-md px-2 py-1 truncate">
+                                          <p className="text-[12px] font-medium text-[#0F276F] bg-[#F5F7FC] border border-[#1B43B8]/15 rounded-md px-2 py-1 truncate">
                                             Instructor reply · {settings.leadInstructorName}
                                           </p>
                                         )}
@@ -542,7 +542,7 @@ export function ReviewsSection({
                                               className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
                                             />
                                           ) : (
-                                            <span className="w-8 h-8 rounded-full bg-[#0A1B4D] text-[#FAE392] text-[11px] font-bold inline-flex items-center justify-center shrink-0">
+                                            <span className="w-8 h-8 rounded-full bg-[#0A1B4D] text-[#FAE392] text-[12px] font-bold inline-flex items-center justify-center shrink-0">
                                               {getReviewerInitials(review.reviewerName)}
                                             </span>
                                           )}
@@ -550,13 +550,13 @@ export function ReviewsSection({
                                             <p className="text-[13px] font-semibold text-slate-900 truncate">
                                               {review.reviewerName}
                                             </p>
-                                            <p className="text-[11px] text-[#475569] truncate">
+                                            <p className="text-[12px] text-[#475569] truncate">
                                               {review.testCentre}
                                             </p>
                                           </div>
                                         </div>
                                         {!isRatingOnly && (
-                                          <span className="text-[11px] font-semibold text-[#1B43B8] group-hover:underline shrink-0">
+                                          <span className="text-[12px] font-semibold text-[#1B43B8] group-hover:underline shrink-0">
                                             Read
                                           </span>
                                         )}
@@ -725,7 +725,7 @@ export function ReviewsSection({
               </button>
             </div>
             {selectedReview.photoDataUrl && (
-              <div className="bg-slate-100 aspect-[16/10] overflow-hidden">
+              <div className="bg-slate-100 aspect-[4/3] overflow-hidden">
                 <img
                   src={selectedReview.photoDataUrl}
                   alt={`Driving test pass photo for ${selectedReview.reviewerName}`}

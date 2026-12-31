@@ -274,7 +274,7 @@ export function PublicWebsite({
 
       {/* Slim Sticky Top Bar (max 56px tall) */}
       <header className="sticky top-0 z-30 h-14 max-h-[56px] bg-gradient-to-r from-[#0E132E] via-[#10183B] to-[#0B122E] border-b border-[#F2C144]/40 shadow-[0_10px_28px_-12px_rgba(4,10,29,0.75)]">
-        <div className="max-w-7xl mx-auto h-full pl-1 pr-2.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
           <a
             href="#top"
             aria-label="Ignite Driving Academy home"
@@ -796,14 +796,14 @@ export function PublicWebsite({
         </section>
 
         {/* Transparent Pricing Overview + Full Lesson Prices & Offers */}
-        <section id="pricing" className="py-20 md:py-28 bg-[#F6F7FB]">
+        <section id="pricing" className="ignite-section bg-[#F6F7FB]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
               <div className="max-w-2xl space-y-2.5">
                 <p className="eyebrow-luxury text-[#1B43B8]">
                   Lessons start in Coventry (CV1–CV6 pick-up only) · Manual 1-to-1 Tuition
                 </p>
-                <h2 className="text-3xl sm:text-4xl md:text-[2.75rem] font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
+                <h2 className="ignite-h2">
                   Transparent Pricing
                 </h2>
                 <p className="text-base text-slate-600 leading-[1.55]">
@@ -1135,13 +1135,13 @@ export function PublicWebsite({
 
         {/* Intensive Course Prices (Manual · 1-to-1) */}
         {intensiveOn && (
-        <section id="intensive" className="py-20 md:py-26 border-t border-slate-200/80 bg-white">
+        <section id="intensive" className="ignite-section border-t border-slate-200/80 bg-white">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl mb-10 space-y-2.5">
               <p className="eyebrow-luxury text-[#1B43B8]">
                 Manual · 1-to-1 Fast-Track Courses
               </p>
-              <h2 className="text-3xl sm:text-4xl md:text-[2.65rem] font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
+              <h2 className="ignite-h2">
                 Intensive Course Prices.
               </h2>
               <p className="text-base text-slate-600 leading-[1.5] pt-1">
@@ -1158,8 +1158,8 @@ export function PublicWebsite({
                   key={pkg.id}
                   className={`rounded-2xl p-6 flex flex-col justify-between leading-[1.5] border min-w-0 ${
                     pkg.featured
-                      ? 'bg-sky-50/80 border-sky-300 shadow-sm'
-                      : 'bg-white border-sky-200/80 shadow-xs'
+                      ? 'bg-[#EEF2FC]/80 border-[#1B43B8]/40 shadow-sm'
+                      : 'bg-white border-slate-200 shadow-xs'
                   }`}
                 >
                   <div>
@@ -1221,14 +1221,14 @@ export function PublicWebsite({
 
         {/* Test Day Car Hire — Exclusively for Ignite Driving Academy Learners */}
         {settings.showTestDayHire !== false && (
-        <section id="test-day-hire" className="py-20 md:py-26 border-t border-slate-200/80 bg-[#F6F7FB]">
+        <section id="test-day-hire" className="ignite-section border-t border-slate-200/80 bg-[#F6F7FB]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 mb-12">
               <div className="max-w-2xl space-y-2.5">
                 <p className="eyebrow-luxury text-[#AD7508]">
                   Exclusively for Ignite learners · 2 hours minimum
                 </p>
-                <h2 className="text-3xl sm:text-4xl md:text-[2.65rem] font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
+                <h2 className="ignite-h2">
                   Test Day Car Hire.
                 </h2>
                 <p className="text-base text-slate-600 leading-[1.5] pt-1">
@@ -1363,14 +1363,14 @@ export function PublicWebsite({
         />
 
         {/* Coventry Resource Hub — Deep Educational Guides in Collapsible Accordions */}
-        <section id="resource-hub" className="py-12 md:py-16 border-t border-slate-200/80 bg-[#F6F7FB]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+        <section id="resource-hub" className="ignite-section border-t border-slate-200/80 bg-[#F6F7FB]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div className="max-w-2xl space-y-1.5">
+              <div className="max-w-2xl space-y-2.5">
                 <p className="eyebrow-luxury text-[#1B43B8]">
                   Coventry Learning Resource Hub
                 </p>
-                <h2 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.025em] text-[#061133]">
+                <h2 className="ignite-h2">
                   Local Roundabouts, Test Guide &amp; Theory Practice
                 </h2>
                 <p className="text-base text-slate-600">
@@ -1394,7 +1394,7 @@ export function PublicWebsite({
                     type="button"
                     aria-expanded={openResources.roundabouts}
                     onClick={() => setOpenResources((prev) => ({ ...prev, roundabouts: !prev.roundabouts }))}
-                    className="w-full min-h-[56px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F7F8FB] transition-colors"
+                    className="w-full min-h-[56px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F6F7FB] transition-colors"
                   >
                     <div>
                       <p className="text-base font-bold text-[#061133]">
@@ -1425,7 +1425,7 @@ export function PublicWebsite({
                     type="button"
                     aria-expanded={openResources.practicalTest}
                     onClick={() => setOpenResources((prev) => ({ ...prev, practicalTest: !prev.practicalTest }))}
-                    className="w-full min-h-[56px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F7F8FB] transition-colors"
+                    className="w-full min-h-[56px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F6F7FB] transition-colors"
                   >
                     <div>
                       <p className="text-base font-bold text-[#061133]">
@@ -1456,7 +1456,7 @@ export function PublicWebsite({
                     type="button"
                     aria-expanded={openResources.theory}
                     onClick={() => setOpenResources((prev) => ({ ...prev, theory: !prev.theory }))}
-                    className="w-full min-h-[56px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F7F8FB] transition-colors"
+                    className="w-full min-h-[56px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F6F7FB] transition-colors"
                   >
                     <div>
                       <p className="text-base font-bold text-[#061133]">
@@ -1505,13 +1505,13 @@ export function PublicWebsite({
         />
 
         {/* Areas Covered */}
-        <section id="areas" className="py-20 md:py-26 border-t border-slate-200/80 bg-[#F6F7FB]">
+        <section id="areas" className="ignite-section border-t border-slate-200/80 bg-[#F6F7FB]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="space-y-2.5 max-w-3xl">
               <p className="eyebrow-luxury text-[#1B43B8]">
                 Coventry pick-up only (CV1–CV6) · Practice &amp; test routes
               </p>
-              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.1]">
+              <h2 className="ignite-h2">
                 All lessons start in Coventry.
               </h2>
               <p className="text-base text-slate-600 leading-[1.5] pt-1">
@@ -1650,14 +1650,14 @@ export function PublicWebsite({
         />
 
         {/* Get App (Phone & Desktop) + Learner Browser Push Alerts */}
-        <section id="get-app" className="py-20 md:py-28 border-t border-slate-200/80 bg-white">
+        <section id="get-app" className="ignite-section border-t border-slate-200/80 bg-white">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12">
               <div className="max-w-2xl space-y-2.5">
                 <p className="eyebrow-luxury text-[#1B43B8]">
                   Phone &amp; desktop companion apps · Lesson reminder alerts
                 </p>
-                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.1]">
+                <h2 className="ignite-h2">
                   Get Ignite on iOS, Android, macOS, and Windows 11.
                 </h2>
               </div>
@@ -1705,7 +1705,7 @@ export function PublicWebsite({
       </main>
 
       {/* Quiet Luxury Footer (with 80px extra bottom padding so floating Ask Alisha icon never covers content) */}
-      <footer className="ignite-obsidian-band gold-rule-top text-slate-200 border-t border-[#F2C144]/25 pb-20">
+      <footer className="ignite-obsidian-band gold-rule-top text-slate-200 border-t border-[#F2C144]/25 pb-28 sm:pb-24">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 grid grid-cols-1 md:grid-cols-12 gap-10">
           <div className="md:col-span-5 space-y-3">
             <p className="font-display text-xl font-extrabold tracking-wide text-white uppercase">

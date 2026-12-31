@@ -21,7 +21,7 @@ export function MaintenanceScreen({ settings }: MaintenanceScreenProps) {
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(242,193,68,0.18),transparent_48%),radial-gradient(circle_at_bottom_left,rgba(27,67,184,0.35),transparent_52%)]"
       />
 
-      <div className="relative z-10 w-full max-w-2xl rounded-3xl border border-[#F2C144]/30 bg-[#0A1B4D]/80 backdrop-blur-md shadow-2xl p-7 sm:p-10 text-center space-y-6">
+      <div className="relative z-10 w-full max-w-2xl rounded-2xl border border-[#F2C144]/30 bg-[#0A1B4D]/80 backdrop-blur-md shadow-2xl p-7 sm:p-10 text-center space-y-6">
         <div className="mx-auto flex items-center justify-center">
           <img
             src="/assets/aistudio/image_ac18af03.png"

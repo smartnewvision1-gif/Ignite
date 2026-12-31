@@ -177,7 +177,7 @@ export function PinUnlockModal({ open, onClose, onUnlocked }: PinUnlockModalProp
       aria-modal="true"
       aria-label="Staff PIN Unlock"
     >
-      <div className="w-full max-w-sm bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
           <div className="flex items-center gap-2.5">
             {mode === 'setup' ? (

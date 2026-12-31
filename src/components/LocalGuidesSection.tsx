@@ -129,7 +129,7 @@ export function LocalGuidesSection({
   return (
     <section
       id="guides"
-      className="py-20 md:py-28 border-t border-slate-200/80 bg-[#F7F8FB]"
+      className="ignite-section border-t border-slate-200/80 bg-[#F6F7FB]"
       aria-labelledby="guides-heading"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">

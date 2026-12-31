@@ -145,6 +145,61 @@
   flex-shrink: 0;
 }
 
+/* Unified Ignite Design System rhythm & typography helpers */
+.ignite-section {
+  padding-block: 4rem;
+}
+
+@media (min-width: 768px) {
+  .ignite-section {
+    padding-block: 6rem;
+  }
+}
+
+.ignite-container {
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+
+@media (min-width: 640px) {
+  .ignite-container {
+    padding-inline: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .ignite-container {
+    padding-inline: 2rem;
+  }
+}
+
+.ignite-h2 {
+  font-family: var(--font-display);
+  font-size: 1.875rem;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #061133;
+}
+
+@media (min-width: 640px) {
+  .ignite-h2 {
+    font-size: 2.25rem;
+  }
+}
+
+@media (min-width: 768px) {
+  .ignite-h2 {
+    font-size: 2.5rem;
+  }
+}
+
+.ignite-h2-dark {
+  color: #ffffff;
+}
+
 /* Tactile glass & architectural surface tiers */
 .gold-hairline-card {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.03) 100%);

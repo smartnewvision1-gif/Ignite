@@ -124,14 +124,14 @@ export function FaqSection({
       : faqs.filter((item) => item.category === selectedCategory);
 
   return (
-    <section id="faq" className="py-20 md:py-26 border-t border-slate-200/80 bg-[#F6F7FB]">
+    <section id="faq" className="ignite-section border-t border-slate-200/80 bg-white">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
           <div className="max-w-2xl space-y-2.5">
             <p className="eyebrow-luxury text-[#1B43B8]">
               Frequently Asked Questions · Coventry CV1–CV6
             </p>
-            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
+            <h2 className="ignite-h2">
               Everything You Need to Know.
             </h2>
             <p className="text-base text-[#475569] leading-[1.5] pt-1">

@@ -127,8 +127,8 @@ export function StagingReviewPortal({ onNavigatePublic }: StagingReviewPortalPro
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto p-4 sm:p-8 space-y-6">
-        <section className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <main className="max-w-7xl mx-auto p-4 sm:p-8 space-y-6">
+        <section className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <p className="text-xs font-semibold uppercase tracking-wide text-[#AD7508]">
               Pre-Production Verification Gate · Search Engines Blocked (noindex)

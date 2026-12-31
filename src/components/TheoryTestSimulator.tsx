@@ -612,14 +612,14 @@ export function TheoryTestSimulator() {
   const secs = secondsLeft % 60;
 
   return (
-    <section id="theory-simulator" className="py-16 md:py-24 border-t border-slate-200 bg-[#F7F8FB]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
-          <div className="max-w-2xl">
-            <p className="text-base font-medium text-[#1B43B8] mb-2">
+    <section id="theory-simulator" className="py-8 sm:py-10 bg-[#F6F7FB]">
+      <div className="max-w-7xl mx-auto px-5 sm:px-6">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8">
+          <div className="max-w-2xl space-y-2.5">
+            <p className="eyebrow-luxury text-[#1B43B8]">
               Free DVLA / DVSA theory preparation · Instant scoring &amp; feedback
             </p>
-            <h2 className="text-3xl md:text-4xl font-bold tracking-tight text-slate-900">
+            <h2 className="ignite-h2">
               Interactive Theory Test &amp; Hazard Perception Simulator.
             </h2>
           </div>

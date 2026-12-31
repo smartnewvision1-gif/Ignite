@@ -84,9 +84,9 @@ export function PracticalTestGuideSection() {
   return (
     <section
       id="practical-test-guide"
-      className="py-20 md:py-26 border-t border-slate-200 bg-[#F6F7FB]"
+      className="py-8 sm:py-10 bg-[#F6F7FB]"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
+      <div className="max-w-7xl mx-auto px-5 sm:px-6 space-y-12">
         {/* Section Header + Key Test Numbers */}
         <div className="space-y-8">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
@@ -94,7 +94,7 @@ export function PracticalTestGuideSection() {
               <p className="eyebrow-luxury text-[#1B43B8]">
                 UK DVSA Category B Practical Driving Test · Step-by-Step Learner Guide
               </p>
-              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-[#061133] leading-[1.08]">
+              <h2 className="ignite-h2">
                 How the Practical Driving Test Works &amp; Show Me, Tell Me Questions.
               </h2>
               <p className="text-base text-slate-600 leading-[1.5] pt-1">
