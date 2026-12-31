@@ -1342,6 +1342,18 @@ export function PublicWebsite({
           onOpenGalleryAdmin={onOpenGalleryAdmin}
         />
 
+        {/* Dedicated 5.0 Google Reviews & Scrolling Learner Testimonials */}
+        {settings.showReviewsSection !== false && (
+          <ReviewsSection
+            settings={settings}
+            reviews={reviews}
+            reviewScreenshots={reviewScreenshots}
+            staffUnlocked={staffUnlocked}
+            onOpenReviewsAdmin={onOpenReviewsAdmin}
+            onOpenConcierge={onOpenConcierge}
+          />
+        )}
+
         {/* Learners Hub Quick-Jump Section */}
         <LearnersHubSection
           settings={settings}
@@ -1474,18 +1486,6 @@ export function PublicWebsite({
 
         {/* Official Examiner's Marking Sheet (Form DL25) Visual Photo & Scoring Breakdown */}
         {settings.showExaminerSheet !== false && <ExaminerMarkingSheetSection />}
-
-        {/* Dedicated 5.0 Google Reviews & Pass Photo Gallery */}
-        {settings.showReviewsSection !== false && (
-          <ReviewsSection
-            settings={settings}
-            reviews={reviews}
-            reviewScreenshots={reviewScreenshots}
-            staffUnlocked={staffUnlocked}
-            onOpenReviewsAdmin={onOpenReviewsAdmin}
-            onOpenConcierge={onOpenConcierge}
-          />
-        )}
 
         {/* Built-In AI Tools */}
         <AiToolsHub

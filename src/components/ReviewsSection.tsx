@@ -1,8 +1,6 @@
 import { useRef, useState } from 'react';
 import { Award, BadgeCheck, Camera, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, MessageCircle, Pause, Phone, Play, Search, Star, X } from 'lucide-react';
 import type { GoogleReviewItem, ReviewScreenshotItem, SiteSettings } from '../types';
-import { ACADEMY_ASSETS } from '../lib/assets';
-import { SafeImage } from './SafeImage';
 
 interface ReviewsSectionProps {
   settings: SiteSettings;
@@ -333,58 +331,32 @@ export function ReviewsSection({
           </div>
         )}
 
-        {/* Branded Fleet Photo + Verified Google Review Highlights */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-          <div className="group lg:col-span-5 luxury-light-card rounded-2xl overflow-hidden flex flex-col">
-            <div className="relative flex-1 min-h-[260px] overflow-hidden">
-              <SafeImage
-                src={ACADEMY_ASSETS.fleetEv}
-                alt="Ignite Driving Academy royal cobalt blue dual-control training cars displaying 0786 66 77 66 7 plates and L roof boxes outside Ignite Driving Academy"
-                loading="lazy"
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                fallbackTitle="Ignite Driving Academy · 0786 66 77 66 7"
-              />
-            </div>
-            <div className="bg-gradient-to-r from-[#061133] via-[#0F276F] to-[#061133] border-t border-[#F2C144]/30 text-white px-5 py-4 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-base font-bold tracking-wide">IGNITE DRIVING ACADEMY</p>
-                <p className="text-[13px] text-[#CBD5E1]">{settings.leadInstructorName}</p>
-              </div>
-              <a
-                href={phoneHref}
-                className="min-h-[44px] inline-flex items-center font-mono text-base font-bold text-[#FAE392] hover:underline whitespace-nowrap"
-              >
-                {settings.phoneNumber}
-              </a>
-            </div>
-          </div>
-
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-5">
-            {VERIFIED_REVIEW_THEMES.map((theme) => (
-              <div
-                key={theme.title}
-                className="luxury-light-card luxury-card-hover rounded-2xl p-6 flex flex-col justify-between space-y-3 leading-[1.5]"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="w-9 h-9 rounded-lg bg-[#0A1B4D] text-[#F2C144] flex items-center justify-center">
-                      <Award className="w-4 h-4" aria-hidden="true" />
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 text-[#D49617]">
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <Star key={n} className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                      ))}
-                    </span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#061133]">{theme.title}</h3>
-                  <p className="text-base text-[#475569] leading-[1.5]">{theme.detail}</p>
+        {/* Verified Google Review Highlights */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {VERIFIED_REVIEW_THEMES.map((theme) => (
+            <div
+              key={theme.title}
+              className="luxury-light-card luxury-card-hover rounded-2xl p-6 flex flex-col justify-between space-y-3 leading-[1.5]"
+            >
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="w-9 h-9 rounded-lg bg-[#0A1B4D] text-[#F2C144] flex items-center justify-center">
+                    <Award className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 text-[#D49617]">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <Star key={n} className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                    ))}
+                  </span>
                 </div>
-                <p className="text-[13px] font-mono text-[#475569] pt-3 border-t border-slate-100">
-                  From {settings.googleReviewCount} five-star Google reviews
-                </p>
+                <h3 className="text-base font-bold text-[#061133]">{theme.title}</h3>
+                <p className="text-base text-[#475569] leading-[1.5]">{theme.detail}</p>
               </div>
-            ))}
-          </div>
+              <p className="text-[13px] font-mono text-[#475569] pt-3 border-t border-slate-100">
+                From {settings.googleReviewCount} five-star Google reviews
+              </p>
+            </div>
+          ))}
         </div>
 
         {/* Uploaded / Imported Individual Learner Reviews & Pass Photos */}
