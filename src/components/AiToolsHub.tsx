@@ -53,14 +53,24 @@ interface CoachResult {
   readinessChange: number;
 }
 
-const TOOL_TABS: Array<{ id: ToolTab; label: string }> = [
-  { id: 'agents', label: 'AI Agents Suite (8)' },
-  { id: 'voice', label: 'Voice Agents (4)' },
-  { id: 'scheduler', label: 'Smart Scheduler' },
+const TOOL_TABS: Array<{ id: ToolTab; label: string; staffOnly?: boolean }> = [
+  { id: 'agents', label: 'AI Agents Suite (8)', staffOnly: true },
+  { id: 'voice', label: 'Voice Agents (4)', staffOnly: true },
+  { id: 'scheduler', label: 'Smart Scheduler', staffOnly: true },
   { id: 'readiness', label: 'Readiness Predictor' },
-  { id: 'coach', label: 'Lesson Coach' },
-  { id: 'marketing', label: 'Marketing Engine' },
+  { id: 'coach', label: 'Lesson Coach', staffOnly: true },
+  { id: 'marketing', label: 'Marketing Engine', staffOnly: true },
 ];
+
+async function safeParseJson<T>(res: Response): Promise<T | null> {
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) return null;
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
 
 export function AiToolsHub({
   settings,
@@ -70,7 +80,17 @@ export function AiToolsHub({
   onOpenConcierge,
   onBookMatch,
 }: AiToolsHubProps) {
-  const [activeTab, setActiveTab] = useState<ToolTab>('agents');
+  const [activeTab, setActiveTab] = useState<ToolTab>(staffUnlocked ? 'agents' : 'readiness');
+  const visibleTabs = staffUnlocked ? TOOL_TABS : TOOL_TABS.filter((tab) => !tab.staffOnly);
+  const activeInstructors = instructors.filter((i) => !i.status || i.status === 'Active');
+  const rosterInstructors = activeInstructors.length > 0 ? activeInstructors : instructors.slice(0, 1);
+
+  useEffect(() => {
+    const tabDef = TOOL_TABS.find((t) => t.id === activeTab);
+    if (!staffUnlocked && tabDef?.staffOnly) {
+      setActiveTab('readiness');
+    }
+  }, [staffUnlocked, activeTab]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [appliedOg, setAppliedOg] = useState(false);
 
@@ -137,19 +157,78 @@ export function AiToolsHub({
     }
   }
 
+  function buildLocalSchedulerMatch(cleanPostcode: string): SchedulerResult {
+    const primary = rosterInstructors[0];
+    const pcUpper = cleanPostcode.toUpperCase();
+    const outcode = pcUpper.split(/\s+/)[0] || 'CV1';
+    const backup = rosterInstructors[1];
+    const inCoventry = /^CV[1-6]\b/.test(outcode);
+    const transitMinutes = inCoventry ? (outcode === 'CV1' || outcode === 'CV2' ? 8 : 12) : 18;
+
+    return {
+      recommendedInstructor: primary?.name || settings.leadInstructorName,
+      vehicle: primary?.vehicle || 'Dual-Control Tuition Vehicle',
+      suggestedSlot: `${schedPref} · Next available`,
+      estimatedTransitMinutes: transitMinutes,
+      routeRationale: inCoventry
+        ? `${primary?.name || settings.leadInstructorName} covers ${outcode} directly from Coventry with ${schedTrans} tuition. Lessons start in Coventry (CV1–CV6 pick-up) with practice routes around Bayton Road Test Centre, Warwick, and Nuneaton.`
+        : `Note: pick-up is Coventry (CV1–CV6) only. ${primary?.name || settings.leadInstructorName} can arrange pick-up from the nearest Coventry meeting point for ${schedTrans} lessons.`,
+      backupInstructor: backup ? backup.name : `${primary?.name || settings.leadInstructorName} (same instructor)`,
+      backupSlot: backup ? `Alternate ${schedPref}` : 'Alternative weekday or weekend window',
+    };
+  }
+
+  function buildLocalReadinessResult(): ReadinessResult {
+    const skillAvg = Math.round((roundabouts + parking + dualCarriageway + hazards) / 4);
+    const minorPenalty = Math.min(24, Math.max(0, mockMinors - 4) * 2);
+    const seriousPenalty = Math.min(35, mockSerious * 15);
+    const hourBonus = Math.min(12, Math.floor(hoursLogged / 6) * 2);
+    const readinessScore = Math.max(15, Math.min(98, skillAvg - minorPenalty - seriousPenalty + hourBonus));
+    const readinessBand =
+      readinessScore >= 82 && mockSerious === 0
+        ? 'Test Ready'
+        : readinessScore >= 65
+          ? 'Nearly Ready'
+          : 'Building Foundations';
+    const recommendedHours =
+      readinessBand === 'Test Ready' ? 4 : readinessBand === 'Nearly Ready' ? 10 : Math.max(16, 40 - hoursLogged);
+
+    const skills = [
+      { label: 'Roundabouts & lane discipline', score: roundabouts },
+      { label: 'Parking & manoeuvres', score: parking },
+      { label: 'Dual carriageways & fast roads', score: dualCarriageway },
+      { label: 'Hazard perception & mirrors', score: hazards },
+    ].sort((a, b) => b.score - a.score);
+
+    return {
+      readinessScore,
+      readinessBand,
+      recommendedHours,
+      summary:
+        mockSerious > 0
+          ? `Your mock currently includes ${mockSerious} serious fault${mockSerious === 1 ? '' : 's'}, so focus on eliminating repeat faults before sitting the practical test.`
+          : readinessBand === 'Test Ready'
+            ? 'Strong consistency across core DVSA skills. A short polish and mock test drive will help keep nerves calm on test day.'
+            : 'Good progress so far. Targeted practice on your lower-scoring areas will quickly bring minor faults down.',
+      strengths: skills.slice(0, 2).map((s) => `${s.label} (${s.score}%)`),
+      priorityDrills: skills.slice(-2).map((s) => `${s.label} — currently ${s.score}%`),
+    };
+  }
+
   async function runScheduler(e: React.FormEvent) {
     e.preventDefault();
     setSchedError(null);
     setSchedLoading(true);
+    const cleanPostcode = sanitizeInput(schedPostcode, 16);
     try {
       const res = await fetch(getApiUrl('/api/ai/scheduler'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          postcode: sanitizeInput(schedPostcode, 16),
+          postcode: cleanPostcode,
           transmission: schedTrans,
           preference: sanitizeInput(schedPref, 120),
-          instructors: instructors.map((i) => ({
+          instructors: rosterInstructors.map((i) => ({
             name: i.name,
             zones: i.zones,
             transmission: i.transmission,
@@ -158,11 +237,21 @@ export function AiToolsHub({
           })),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not match an instructor.');
-      setSchedResult(data);
+      const data = await safeParseJson<SchedulerResult & { error?: string }>(res);
+      if (res.ok && data && data.recommendedInstructor) {
+        setSchedResult(data);
+        return;
+      }
+      if (data?.error && res.status >= 400 && res.status < 500 && res.status !== 404) {
+        throw new Error(data.error);
+      }
+      setSchedResult(buildLocalSchedulerMatch(cleanPostcode));
     } catch (err) {
-      setSchedError(err instanceof Error ? err.message : 'Unable to reach AI Smart Scheduler.');
+      if (err instanceof Error && !/json|doctype|failed to fetch|network/i.test(err.message)) {
+        setSchedError(err.message);
+      } else {
+        setSchedResult(buildLocalSchedulerMatch(cleanPostcode));
+      }
     } finally {
       setSchedLoading(false);
     }
@@ -186,11 +275,14 @@ export function AiToolsHub({
           mockSerious,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not calculate readiness.');
-      setReadyResult(data);
-    } catch (err) {
-      setReadyError(err instanceof Error ? err.message : 'Unable to reach AI Readiness Predictor.');
+      const data = await safeParseJson<ReadinessResult & { error?: string }>(res);
+      if (res.ok && data && typeof data.readinessScore === 'number') {
+        setReadyResult(data);
+        return;
+      }
+      setReadyResult(buildLocalReadinessResult());
+    } catch {
+      setReadyResult(buildLocalReadinessResult());
     } finally {
       setReadyLoading(false);
     }
@@ -210,7 +302,8 @@ export function AiToolsHub({
           currentReadiness: 76,
         }),
       });
-      const data = await res.json();
+      const data = await safeParseJson<CoachResult & { error?: string }>(res);
+      if (!data) throw new Error('AI Lesson Coach is unavailable on this deployment right now.');
       if (!res.ok) throw new Error(data.error || 'Could not generate lesson recap.');
       setCoachResult(data);
     } catch (err) {
@@ -237,7 +330,8 @@ export function AiToolsHub({
           discountPct: settings.discountPct,
         }),
       });
-      const data = await res.json();
+      const data = await safeParseJson<MarketingResult & { error?: string }>(res);
+      if (!data) throw new Error('AI Marketing Engine is unavailable on this deployment right now.');
       if (!res.ok) throw new Error(data.error || 'Could not generate campaign.');
       setMktResult(data);
     } catch (err) {
@@ -253,10 +347,14 @@ export function AiToolsHub({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
           <div className="max-w-2xl">
             <p className="text-sm font-medium text-[#1B43B8] mb-2">
-              Alisha AI Assistant + 8 specialised automation agents &amp; coaching tools
+              {staffUnlocked
+                ? 'Staff / Admin Only · Alisha AI Assistant + 8 specialised automation agents & coaching tools'
+                : 'Alisha AI Assistant & Learner Readiness Check'}
             </p>
             <h2 className="text-3xl md:text-4xl font-bold tracking-tight text-slate-900">
-              Automate customer service, calls, marketing, social media &amp; coaching.
+              {staffUnlocked
+                ? 'Automate customer service, calls, marketing, social media & coaching.'
+                : 'Check your driving test readiness.'}
             </h2>
           </div>
           <button
@@ -270,7 +368,7 @@ export function AiToolsHub({
         </div>
 
         <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg mb-8">
-          {TOOL_TABS.map((tab) => (
+          {visibleTabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
@@ -287,11 +385,11 @@ export function AiToolsHub({
         </div>
 
         <div className="border border-slate-200 rounded-xl bg-[#F7F8FB] p-6 md:p-8 leading-[1.5]">
-          {activeTab === 'agents' && <AiAutomationAgentsPanel />}
+          {staffUnlocked && activeTab === 'agents' && <AiAutomationAgentsPanel />}
 
-          {activeTab === 'voice' && <AiVoiceAgentsPanel settings={settings} />}
+          {staffUnlocked && activeTab === 'voice' && <AiVoiceAgentsPanel settings={settings} />}
 
-          {activeTab === 'scheduler' && (
+          {staffUnlocked && activeTab === 'scheduler' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               <form onSubmit={runScheduler} className="lg:col-span-5 space-y-4">
                 <div>
@@ -407,11 +505,14 @@ export function AiToolsHub({
                   <div className="py-10 text-base text-slate-600 space-y-2 leading-[1.5]">
                     <p className="font-medium text-slate-900">Active UK roster ready for pairing</p>
                     <p>
-                      Enter a postcode and click Find Best Instructor to compare coverage across{' '}
-                      {instructors.length} DVSA Approved Driving Instructors (ADI) and receive an optimized pickup slot.
+                      Enter a postcode and click Find Best Instructor to check coverage across{' '}
+                      {rosterInstructors.length === 1
+                        ? '1 active DVSA Approved Driving Instructor (ADI)'
+                        : `${rosterInstructors.length} active DVSA Approved Driving Instructors (ADI)`}{' '}
+                      and suggest a pickup window.
                     </p>
                     <div className="pt-4 divide-y divide-slate-200">
-                      {instructors.map((inst) => (
+                      {rosterInstructors.map((inst) => (
                         <div key={inst.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-[13px]">
                           <span className="font-medium text-slate-900">
                             {inst.name} · {inst.grade}
@@ -556,7 +657,7 @@ export function AiToolsHub({
             </div>
           )}
 
-          {activeTab === 'coach' && (
+          {staffUnlocked && activeTab === 'coach' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               <form onSubmit={runCoach} className="lg:col-span-5 space-y-4">
                 <div>
@@ -643,7 +744,7 @@ export function AiToolsHub({
             </div>
           )}
 
-          {activeTab === 'marketing' && (
+          {staffUnlocked && activeTab === 'marketing' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               <form onSubmit={runMarketing} className="lg:col-span-5 space-y-4">
                 <div>

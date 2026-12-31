@@ -248,11 +248,24 @@ describe('CustomerBookingPortal UI & availability finder', () => {
 
     const { rerender } = render(<PublicWebsite settings={INITIAL_SITE_SETTINGS} {...baseProps} />);
 
-    // 91 Google reviews + zero London / East Sussex references + AI Agents Suite
+    // 91 Google reviews + zero London / East Sussex references + staff-only AI/Voice tools hidden from public visitors
     expect(screen.getAllByText(/91/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Ignite.{0,20}London|East Sussex/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /AI Agents Suite \(8\)/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Voice Agents \(4\)/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Smart Scheduler/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Lesson Coach/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Marketing Engine/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Readiness Predictor/i })).toBeInTheDocument();
+
+    // Once staff/admin login is unlocked, internal AI, Voice & Scheduler tools become visible
+    rerender(<PublicWebsite settings={INITIAL_SITE_SETTINGS} {...baseProps} staffUnlocked={true} />);
     expect(screen.getByRole('button', { name: /AI Agents Suite \(8\)/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Voice Agents \(4\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Smart Scheduler/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Lesson Coach/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Marketing Engine/i })).toBeInTheDocument();
+    rerender(<PublicWebsite settings={INITIAL_SITE_SETTINGS} {...baseProps} staffUnlocked={false} />);
 
     // Middle hero highlights: Client Centered Coaching & Skills for Life tabs + animated colourful Learners Hub icons
     expect(screen.getAllByText(/Client Centered Coaching/i).length).toBeGreaterThanOrEqual(1);
