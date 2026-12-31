@@ -334,15 +334,15 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
                 NSPCC Safeguarding Certificates (CPD Certified)
               </p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
               {[
                 {
-                  src: '/assets/aistudio/Screenshot_20261225_224042_com_hihonor_hnoffice_PDFPhoneActivity1_5507969f.jpg',
+                  src: '/assets/aistudio/nspcc_cert_child_protection_clean.jpg',
                   title: 'Introduction to Safeguarding & Child Protection',
                   date: 'Completed 18/08/2026 · CPD Certified',
                 },
                 {
-                  src: '/assets/aistudio/Screenshot_20261225_224027_com_hihonor_hnoffice_PDFPhoneActivity0_bdb4a872.jpg',
+                  src: '/assets/aistudio/nspcc_cert_16_to_25_clean.jpg',
                   title: 'Keeping 16 to 25 Year Olds Safe from Abuse',
                   date: 'Completed 19/08/2026 · CPD Certified',
                 },
@@ -352,19 +352,19 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
                   href={cert.src}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group rounded-xl overflow-hidden bg-white border border-slate-200/80 hover:border-[#F2C144] transition-colors flex flex-col"
+                  className="group rounded-xl overflow-hidden bg-white border border-slate-200/80 hover:border-[#F2C144] transition-colors flex flex-col h-full"
                 >
-                  <div className="aspect-[3/4] w-full overflow-hidden bg-white">
+                  <div className="aspect-[1023/1472] w-full overflow-hidden bg-white flex items-center justify-center">
                     <img
                       src={cert.src}
                       alt={`NSPCC Learning certificate for ${settings.leadInstructorName}: ${cert.title}`}
                       loading="lazy"
-                      className="w-full h-full object-cover object-center scale-[1.18] transition-transform duration-300 group-hover:scale-[1.22]"
+                      className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                   </div>
-                  <div className="px-3 py-2 bg-[#040B20] border-t border-[#F2C144]/25">
+                  <div className="flex-1 flex flex-col justify-between px-3 py-2.5 bg-[#040B20] border-t border-[#F2C144]/25">
                     <p className="text-xs font-semibold text-white leading-snug">{cert.title}</p>
-                    <p className="text-[11px] text-[#FAE392] mt-0.5">{cert.date}</p>
+                    <p className="text-[11px] text-[#FAE392] mt-1">{cert.date}</p>
                   </div>
                 </a>
               ))}
