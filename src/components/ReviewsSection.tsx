@@ -13,21 +13,6 @@ interface ReviewsSectionProps {
   onOpenConcierge?: () => void;
 }
 
-const FEATURED_PASSED_QUOTES = [
-  {
-    id: 'featured-jul-2026',
-    quote:
-      'He is also incredibly knowledgeable about the local roads and test routes, which helped me feel confident and well prepared throughout my lessons.',
-    meta: 'Google review · Jul 2026',
-  },
-  {
-    id: 'featured-may-2026',
-    quote:
-      'He was always patient, helped me learn from my mistakes, and gave me the confidence to become a safe and capable driver.',
-    meta: 'Google review · May 2026',
-  },
-];
-
 const VERIFIED_REVIEW_THEMES = [
   {
     title: 'Calm & Patient Instruction',
@@ -57,9 +42,7 @@ export function ReviewsSection({
   reviewScreenshots,
   staffUnlocked,
   onOpenReviewsAdmin,
-  onOpenConcierge,
 }: ReviewsSectionProps) {
-  const carouselRef = useRef<HTMLDivElement | null>(null);
   const shotsCarouselRef = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState('');
   const [yearFilter, setYearFilter] = useState<'All' | '2026' | '2025' | '2024' | '2023' | 'Warwick'>('All');
@@ -72,32 +55,11 @@ export function ReviewsSection({
 
   const RATING_ONLY_TEXT = 'Verified 5-star Google Business Profile rating.';
 
-  function scrollCarousel(direction: 'left' | 'right') {
-    const el = carouselRef.current;
-    if (!el) return;
-    el.scrollBy({ left: direction === 'left' ? -360 : 360, behavior: 'smooth' });
-  }
-
   function scrollShotsCarousel(direction: 'left' | 'right') {
     const el = shotsCarouselRef.current;
     if (!el) return;
     el.scrollBy({ left: direction === 'left' ? -340 : 340, behavior: 'smooth' });
   }
-
-  const writtenFirstReviews = [
-    ...reviews.filter((r) => r.comment !== RATING_ONLY_TEXT),
-    ...reviews.filter((r) => r.comment === RATING_ONLY_TEXT),
-  ];
-
-  const passedCards =
-    writtenFirstReviews.length > 0
-      ? writtenFirstReviews.map((r) => ({
-          id: r.id,
-          quote: r.comment,
-          isRatingOnly: r.comment === RATING_ONLY_TEXT,
-          meta: `${r.reviewerName} · ${r.dateLabel} · ${r.testCentre}`,
-        }))
-      : FEATURED_PASSED_QUOTES.map((q) => ({ ...q, isRatingOnly: false }));
 
   const phoneHref = `tel:${settings.phoneNumber.replace(/\s+/g, '')}`;
   const normalizedQuery = query.trim().toLowerCase();
@@ -149,121 +111,6 @@ export function ReviewsSection({
   return (
     <section id="reviews" className="py-20 md:py-28 border-t border-slate-200/80 bg-[#F6F7FB]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-        {/* Passed with Ignite — Midnight Blue Glass Review Showcase */}
-        <div className="ignite-obsidian-band gold-rule-top relative rounded-3xl text-white border border-[#F2C144]/35 px-5 sm:px-11 py-14 sm:py-16 overflow-hidden shadow-[0_32px_76px_-26px_rgba(4,10,29,0.78)]">
-          <div className="text-center max-w-xl mx-auto space-y-2.5 mb-11">
-            <p className="eyebrow-luxury text-[#FAE392] justify-center">
-              {settings.googleRating.toFixed(1)} Rated · {settings.googleReviewCount} Five-Star Google Reviews
-            </p>
-            <h2 className="font-display italic font-extrabold text-3xl sm:text-5xl tracking-tight text-white">
-              Passed with <span className="gold-text-gradient">Ignite.</span>
-            </h2>
-            <p className="text-base text-slate-200 leading-[1.5]">
-              {settings.googleReviewCount} verified 5-star Google reviews for Ignite Driving Academy Coventry.
-            </p>
-            <p className="text-[13px] text-[#CBD5E1] leading-[1.5]">
-              Independent Coventry driving academy.
-            </p>
-          </div>
-
-          <div
-            ref={carouselRef}
-            className="ignite-scroll-track-dark flex gap-5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-4 -mx-1 px-1"
-            aria-label="Passed with Ignite verified Google reviews"
-          >
-            {passedCards.map((card) => (
-              <article
-                key={card.id}
-                className="gold-hairline-card luxury-card-hover snap-start shrink-0 w-[85%] sm:w-[375px] rounded-2xl p-6 sm:p-7 flex flex-col justify-between min-h-[268px] leading-[1.5]"
-              >
-                <div className="space-y-5">
-                  <div className="inline-flex items-center gap-1" aria-label="5 out of 5 stars">
-                    {[1, 2, 3, 4, 5].map((n) => (
-                      <Star
-                        key={n}
-                        className="w-4 h-4 sm:w-5 sm:h-5 fill-[#F2C144] text-[#F2C144]"
-                        aria-hidden="true"
-                      />
-                    ))}
-                  </div>
-                  <p className="text-base text-white leading-[1.5] font-normal">
-                    {card.isRatingOnly ? card.quote : <>&ldquo;{card.quote}&rdquo;</>}
-                  </p>
-                </div>
-                <p className="text-[13px] font-mono text-[#CBD5E1] pt-5 mt-5 border-t border-white/10">
-                  {card.meta}
-                </p>
-              </article>
-            ))}
-
-            {/* Final CTA Card linking directly to Google Business Profile */}
-            <a
-              href={settings.googleReviewsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="gold-rule-top luxury-card-hover snap-start shrink-0 w-[85%] sm:w-[325px] rounded-2xl border border-[#F2C144]/55 bg-gradient-to-b from-[#1B43B8]/45 to-[#081640]/80 hover:from-[#1E4AD1]/55 transition-all p-6 sm:p-7 flex flex-col justify-between min-h-[268px] leading-[1.5]"
-            >
-              <div className="space-y-3">
-                <p className="text-4xl font-extrabold font-mono gold-text-gradient tabular-nums">
-                  {settings.googleRating.toFixed(1)} ★
-                </p>
-                <p className="text-xl font-bold text-white leading-[1.5]">
-                  Read all {settings.googleReviewCount} verified 5-star Google reviews
-                </p>
-                <p className="text-[13px] text-[#CBD5E1]">
-                  Ignite Driving Academy · {settings.leadInstructorName}
-                </p>
-              </div>
-              <span className="min-h-[44px] inline-flex items-center gap-2 text-base font-bold text-[#FAE392] pt-4">
-                Open Google Profile
-                <ExternalLink className="w-4 h-4" aria-hidden="true" />
-              </span>
-            </a>
-          </div>
-
-          <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => scrollCarousel('left')}
-                aria-label="Scroll reviews left"
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/20 bg-white/8 hover:bg-white/16 hover:border-[#F2C144]/60 text-white transition-colors"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollCarousel('right')}
-                aria-label="Scroll reviews right"
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/20 bg-white/8 hover:bg-white/16 hover:border-[#F2C144]/60 text-white transition-colors"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <a
-                href={settings.googleReviewsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-base font-semibold text-white border border-white/25 hover:border-[#F2C144]/60 hover:bg-white/10 rounded-full transition-colors"
-              >
-                All {settings.googleReviewCount} Google Reviews
-                <ExternalLink className="w-4 h-4" aria-hidden="true" />
-              </a>
-              {onOpenConcierge && (
-                <button
-                  type="button"
-                  onClick={onOpenConcierge}
-                  className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2 text-base font-extrabold text-[#050D26] bg-gradient-to-r from-[#D99B16] via-[#F8D468] to-[#D49617] hover:brightness-105 rounded-full shadow-lg transition"
-                >
-                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                  Ask Alisha (AI Assistant)
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
         {/* Authentic Google Business Profile Rating Card */}
         <div className="luxury-light-card rounded-2xl p-6 sm:p-9 leading-[1.5]">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -295,7 +142,7 @@ export function ReviewsSection({
                   Ignite Driving Academy Coventry.
                 </h2>
                 <p className="text-base font-semibold text-[#1B43B8] mt-1">
-                  Ignite Driving Academy · {settings.googleReviewCount} Verified Google Reviews
+                  Ignite Driving Academy · {settings.googleReviewCount} Five-Star Google Reviews
                 </p>
                 <p className="text-[13px] text-[#475569] mt-1.5 leading-[1.5]">
                   <strong>Independent Local Academy:</strong> Based exclusively in Coventry (CV1–CV6 pick-up).

@@ -13,7 +13,6 @@ import {
   Users,
 } from 'lucide-react';
 import type { LegalDocId, SiteSettings } from '../types';
-import { ACADEMY_ASSETS } from '../lib/assets';
 import { AnimatedHubIcon, type HubIconKind } from './AnimatedHubIcon';
 import { SafeImage } from './SafeImage';
 
@@ -307,19 +306,19 @@ export function AboutAcademySection({ settings }: { settings: SiteSettings }) {
         </div>
 
         <div className="lg:col-span-6 space-y-5">
-          <div className="gold-rule-top group rounded-2xl overflow-hidden border border-[#F2C144]/35 bg-white/5 shadow-[0_32px_72px_-22px_rgba(0,0,0,0.82)]">
-            <div className="aspect-[16/10] w-full overflow-hidden">
+          <div className="gold-rule-top group rounded-2xl overflow-hidden border border-[#F2C144]/35 bg-[#021238] shadow-[0_32px_72px_-22px_rgba(0,0,0,0.82)]">
+            <div className="w-full min-h-[280px] sm:min-h-[340px] bg-[#021238] flex items-center justify-center p-5 sm:p-6 overflow-hidden">
               <SafeImage
-                src={ACADEMY_ASSETS.fleetEv}
-                alt="Ignite Driving Academy modern dual-control training car in Coventry"
+                src="/assets/aistudio/grok_1798740062209_94d1643e.jpg"
+                alt="Pass Plus Registered Instructor official badge for Ignite Driving Academy"
                 loading="lazy"
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                fallbackTitle="Modern Dual-Control Training Car · Ignite Driving Academy"
+                className="max-h-[320px] w-auto h-full object-contain rounded-lg transition-transform duration-500 group-hover:scale-[1.03]"
+                fallbackTitle="Pass Plus Registered Instructor · Ignite Driving Academy"
               />
             </div>
             <div className="px-6 py-4 bg-[#040B20] border-t border-[#F2C144]/25 flex flex-wrap items-center justify-between gap-2 text-[13px]">
               <span className="font-semibold text-white">
-                Modern dual-control training car · Lessons start in Coventry
+                Pass Plus Registered Instructor · DVSA Approved ADI
               </span>
               <span className="font-mono font-bold text-[#FAE392] tracking-[0.04em]">
                 ADI &amp; Registered Pass Plus · {settings.phoneNumber}

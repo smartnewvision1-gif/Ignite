@@ -1334,6 +1334,14 @@ export function PublicWebsite({
         </section>
         )}
 
+        {/* Pass Photo & Video Gallery + Official Social Media Channels */}
+        <PassGallerySection
+          settings={settings}
+          posts={passPosts}
+          staffUnlocked={staffUnlocked}
+          onOpenGalleryAdmin={onOpenGalleryAdmin}
+        />
+
         {/* Learners Hub Quick-Jump Section */}
         <LearnersHubSection
           settings={settings}
@@ -1478,14 +1486,6 @@ export function PublicWebsite({
             onOpenConcierge={onOpenConcierge}
           />
         )}
-
-        {/* Pass Photo & Video Gallery + Official Social Media Channels */}
-        <PassGallerySection
-          settings={settings}
-          posts={passPosts}
-          staffUnlocked={staffUnlocked}
-          onOpenGalleryAdmin={onOpenGalleryAdmin}
-        />
 
         {/* Built-In AI Tools */}
         <AiToolsHub
@@ -1851,6 +1851,9 @@ export function PublicWebsite({
               </div>
               <p className="text-xs text-slate-300 mt-3">
                 All-inclusive pricing · £0 extra fee for personal UK cards. Bank transfer details are sent securely on WhatsApp or email once your lesson slot is confirmed.
+              </p>
+              <p className="text-xs text-slate-300/95 mt-2.5 leading-relaxed">
+                <strong className="text-[#FAE392]">Important Disclaimer:</strong> Ignite Driving Academy and {settings.leadInstructorName} accept no liability or responsibility if a vehicle breaks down before or during a driving test, is taken off the road, is in a garage for repairs, or becomes unavailable for any other reason beyond their control. Any resulting test cancellation, postponement, or disruption is subject to the relevant DVSA policies and applicable terms and conditions.
               </p>
             </div>
           </div>

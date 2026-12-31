@@ -553,6 +553,9 @@ export function LegalDocumentsModal({
                 <h3 className="text-base font-bold text-slate-900">
                   10. Limitation of Liability &amp; Governing Law
                 </h3>
+                <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-3.5 text-[13px] leading-[1.55] text-amber-950">
+                  <strong>Important Disclaimer:</strong> Ignite Driving Academy and {settings.leadInstructorName} accept no liability or responsibility if a vehicle breaks down before or during a driving test, is taken off the road, is in a garage for repairs, or becomes unavailable for any other reason beyond their control. Any resulting test cancellation, postponement, or disruption is subject to the relevant DVSA policies and applicable terms and conditions.
+                </div>
                 <ul className="list-disc pl-5 space-y-1.5">
                   <li>
                     While we teach to the highest DVSA-approved standards, Ignite Driving Academy gives{' '}

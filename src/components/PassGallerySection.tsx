@@ -9,8 +9,11 @@ import {
   Film,
   LayoutGrid,
   Maximize2,
+  Pause,
   Phone,
+  Play,
   Plus,
+  Search,
   Share2,
   X,
 } from 'lucide-react';
@@ -41,18 +44,22 @@ export function PassGallerySection({
 }: PassGallerySectionProps) {
   const [filter, setFilter] = useState<'all' | 'image' | 'video'>('all');
   const [centreFilter, setCentreFilter] = useState<string>('all');
-  const [viewMode, setViewMode] = useState<'carousel' | 'grid'>('carousel');
+  const [yearFilter, setYearFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'marquee' | 'grid'>('marquee');
+  const [marqueePaused, setMarqueePaused] = useState<boolean>(false);
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [lightboxPost, setLightboxPost] = useState<PassMediaPost | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
   const blobCacheRef = useRef<Record<string, Blob>>({});
-  const trackRef = useRef<HTMLDivElement | null>(null);
 
-  function scrollTrack(direction: 'left' | 'right') {
-    const el = trackRef.current;
-    if (!el) return;
-    el.scrollBy({ left: direction === 'left' ? -380 : 380, behavior: 'smooth' });
+  function getMarqueeDurationClass(itemCount: number, slightlySlower: boolean): string {
+    if (itemCount <= 4) return slightlySlower ? 'reviews-marquee-dur-52' : 'reviews-marquee-dur-32';
+    if (itemCount <= 10) return slightlySlower ? 'reviews-marquee-dur-80' : 'reviews-marquee-dur-52';
+    if (itemCount <= 20) return slightlySlower ? 'reviews-marquee-dur-120' : 'reviews-marquee-dur-80';
+    if (itemCount <= 35) return slightlySlower ? 'reviews-marquee-dur-180' : 'reviews-marquee-dur-120';
+    return slightlySlower ? 'reviews-marquee-dur-260' : 'reviews-marquee-dur-180';
   }
 
   const orderedPosts = sortPassPostsInSequence(posts);
@@ -93,12 +100,33 @@ export function PassGallerySection({
   const photoCount = orderedPosts.filter((p) => p.mediaType === 'image').length;
   const videoCount = orderedPosts.filter((p) => p.mediaType === 'video').length;
   const centres = Array.from(new Set(orderedPosts.map((p) => p.testCentre).filter(Boolean)));
+  const years = Array.from(
+    new Set(
+      orderedPosts
+        .map((p) => {
+          const match = (p.dateLabel || '').match(/\b(20\d{2})\b/);
+          return match ? match[1] : '';
+        })
+        .filter(Boolean)
+    )
+  ).sort((a, b) => b.localeCompare(a));
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
   const visiblePosts = orderedPosts.filter((post) => {
     if (filter !== 'all' && post.mediaType !== filter) return false;
     if (centreFilter !== 'all' && post.testCentre !== centreFilter) return false;
+    if (yearFilter !== 'all' && !(post.dateLabel || '').includes(yearFilter)) return false;
+    if (normalizedQuery) {
+      const hay = `${post.learnerName} ${post.testCentre} ${post.transmission} ${post.resultBadge} ${post.caption} ${post.hashtags} ${post.dateLabel}`.toLowerCase();
+      if (!hay.includes(normalizedQuery)) return false;
+    }
     return true;
   });
+
+  // Split sequentially so unique <article> items remain in exact ascending pass-number order (#1 -> #N)
+  const marqueeSplitIndex = Math.ceil(visiblePosts.length / 2);
+  const marqueeRowOne = visiblePosts.slice(0, marqueeSplitIndex);
+  const marqueeRowTwo = visiblePosts.slice(marqueeSplitIndex);
 
   const lightboxIndex = lightboxPost
     ? visiblePosts.findIndex((p) => p.id === lightboxPost.id)
@@ -219,34 +247,65 @@ export function PassGallerySection({
 
         {orderedPosts.length > 0 ? (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg">
-                {(
-                  [
-                    { id: 'all', label: `All (${orderedPosts.length})` },
-                    { id: 'image', label: `Photos (${photoCount})`, icon: Camera },
-                    { id: 'video', label: `Videos (${videoCount})`, icon: Film },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setFilter(item.id)}
-                    className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-medium rounded-md transition-colors whitespace-nowrap ${
-                      filter === item.id
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-[#475569] hover:text-slate-900'
-                    }`}
-                  >
-                    {'icon' in item && <item.icon className="w-4 h-4" aria-hidden="true" />}
-                    {item.label}
-                  </button>
-                ))}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg">
+                  {(
+                    [
+                      { id: 'all', label: `All (${orderedPosts.length})` },
+                      { id: 'image', label: `Photos (${photoCount})`, icon: Camera },
+                      { id: 'video', label: `Videos (${videoCount})`, icon: Film },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setFilter(item.id)}
+                      className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-base font-medium rounded-md transition-colors whitespace-nowrap ${
+                        filter === item.id
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-[#475569] hover:text-slate-900'
+                      }`}
+                    >
+                      {'icon' in item && <item.icon className="w-4 h-4" aria-hidden="true" />}
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative">
+                  <Search
+                    className="w-4 h-4 text-[#475569] absolute left-3 top-1/2 -translate-y-1/2"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search passes..."
+                    aria-label="Search learner pass posts"
+                    className="min-h-[44px] pl-9 pr-3 py-2 text-base bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B43B8]/30 focus:border-[#1B43B8]"
+                  />
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {shareNote && (
                   <p className="text-[13px] font-medium text-emerald-700">{shareNote}</p>
+                )}
+                {years.length > 1 && (
+                  <select
+                    aria-label="Filter passes by year"
+                    value={yearFilter}
+                    onChange={(e) => setYearFilter(e.target.value)}
+                    className="min-h-[44px] px-3 py-2 text-base bg-white border border-slate-300 rounded-lg text-slate-700"
+                  >
+                    <option value="all">All years</option>
+                    {years.map((year) => (
+                      <option key={year} value={year}>
+                        {year}
+                      </option>
+                    ))}
+                  </select>
                 )}
                 {centres.length > 1 && (
                   <select
@@ -263,54 +322,44 @@ export function PassGallerySection({
                     ))}
                   </select>
                 )}
-                <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-lg">
+                {viewMode === 'marquee' && visiblePosts.length >= 2 && (
                   <button
                     type="button"
-                    onClick={() => setViewMode('carousel')}
-                    aria-label="Horizontal scroll view"
-                    className={`min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 text-base font-medium rounded-md transition-colors ${
-                      viewMode === 'carousel'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-[#475569] hover:text-slate-900'
-                    }`}
+                    onClick={() => setMarqueePaused((p) => !p)}
+                    aria-pressed={marqueePaused}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap"
                   >
-                    <Columns3 className="w-4 h-4" aria-hidden="true" />
-                    Scroll
+                    {marqueePaused ? (
+                      <>
+                        <Play className="w-3.5 h-3.5 text-[#1B43B8]" aria-hidden="true" />
+                        Resume Scroll
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="w-3.5 h-3.5 text-[#1B43B8]" aria-hidden="true" />
+                        Pause Scroll
+                      </>
+                    )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('grid')}
-                    aria-label="Grid view"
-                    className={`min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 text-base font-medium rounded-md transition-colors ${
-                      viewMode === 'grid'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-[#475569] hover:text-slate-900'
-                    }`}
-                  >
-                    <LayoutGrid className="w-4 h-4" aria-hidden="true" />
-                    Grid
-                  </button>
-                </div>
-                {viewMode === 'carousel' && visiblePosts.length > 1 && (
-                  <div className="inline-flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => scrollTrack('left')}
-                      aria-label="Scroll gallery left"
-                      className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-slate-200 bg-white hover:bg-[#0A1B4D] hover:text-white hover:border-[#0A1B4D] text-slate-800 shadow-xs transition-colors"
-                    >
-                      <ChevronLeft className="w-5 h-5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => scrollTrack('right')}
-                      aria-label="Scroll gallery right"
-                      className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-slate-200 bg-white hover:bg-[#0A1B4D] hover:text-white hover:border-[#0A1B4D] text-slate-800 shadow-xs transition-colors"
-                    >
-                      <ChevronRight className="w-5 h-5" />
-                    </button>
-                  </div>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setViewMode((m) => (m === 'marquee' ? 'grid' : 'marquee'))}
+                  aria-label={viewMode === 'marquee' ? 'View all as grid' : 'Back to marquee view'}
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold text-[#1B43B8] bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  {viewMode === 'marquee' ? (
+                    <>
+                      <LayoutGrid className="w-4 h-4" aria-hidden="true" />
+                      View All {visiblePosts.length} as Grid
+                    </>
+                  ) : (
+                    <>
+                      <Columns3 className="w-4 h-4" aria-hidden="true" />
+                      Back to Ticker View
+                    </>
+                  )}
+                </button>
               </div>
             </div>
 
@@ -318,15 +367,171 @@ export function PassGallerySection({
               <div className="border border-dashed border-slate-300 rounded-2xl p-10 text-center text-base text-[#475569]">
                 No {filter === 'video' ? 'pass videos' : filter === 'image' ? 'pass photos' : 'posts'} match this filter yet.
               </div>
+            ) : viewMode === 'marquee' && visiblePosts.length >= 2 ? (
+              <div className="space-y-2.5">
+                <div
+                  className={`reviews-marquee-wrap space-y-4 ${marqueePaused ? 'reviews-marquee-paused' : ''}`}
+                  aria-label="Continuous two-row gallery of Passed with Ignite learners"
+                >
+                  {[
+                    { key: 'pass-row-1', items: marqueeRowOne, direction: 'reviews-marquee-left', slower: false },
+                    { key: 'pass-row-2', items: marqueeRowTwo, direction: 'reviews-marquee-right', slower: true },
+                  ]
+                    .filter((row) => row.items.length > 0)
+                    .map((row) => {
+                      const durationClass = getMarqueeDurationClass(row.items.length, row.slower);
+                      const renderCard = (post: PassMediaPost, key: string, isDuplicate: boolean) => {
+                        const mediaUrl = post.imageUrl || mediaUrls[post.mediaKey];
+                        const isCopied = copiedId === post.id;
+                        const CardTag = isDuplicate ? 'div' : 'article';
+                        return (
+                          <CardTag
+                            key={key}
+                            aria-hidden={isDuplicate ? true : undefined}
+                            className="group luxury-light-card w-[240px] sm:w-[270px] shrink-0 rounded-2xl overflow-hidden flex flex-col leading-[1.45] border border-slate-200/90 hover:border-[#1B43B8]/45 hover:shadow-lg transition-all"
+                          >
+                            <div className="relative aspect-[4/5] bg-[#061133] overflow-hidden">
+                              {mediaUrl ? (
+                                <button
+                                  type="button"
+                                  tabIndex={isDuplicate ? -1 : 0}
+                                  onClick={() => setLightboxPost(post)}
+                                  aria-label={`View full size ${post.learnerName}`}
+                                  className="block w-full h-full cursor-zoom-in"
+                                >
+                                  {post.mediaType === 'video' ? (
+                                    <video
+                                      src={mediaUrl}
+                                      muted
+                                      playsInline
+                                      preload="metadata"
+                                      className="w-full h-full object-contain"
+                                    />
+                                  ) : (
+                                    <img
+                                      src={mediaUrl}
+                                      alt={`${post.learnerName} — ${post.resultBadge} at ${post.testCentre}`}
+                                      loading="lazy"
+                                      decoding="async"
+                                      className="w-full h-full object-contain transition-transform duration-500 group-hover:scale-[1.03]"
+                                    />
+                                  )}
+                                </button>
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-[13px] text-[#CBD5E1]">
+                                  Loading {post.mediaType}...
+                                </div>
+                              )}
+                              <span className="absolute top-2.5 left-2.5 px-2 py-0.5 text-[12px] font-mono tracking-[0.03em] font-semibold bg-[#061133]/92 text-[#FAE392] border border-[#F2C144]/40 rounded-md backdrop-blur-xs pointer-events-none">
+                                {post.resultBadge}
+                              </span>
+                              {mediaUrl && (
+                                <button
+                                  type="button"
+                                  tabIndex={isDuplicate ? -1 : 0}
+                                  onClick={() => setLightboxPost(post)}
+                                  aria-label={`Expand ${post.learnerName}'s pass ${post.mediaType}`}
+                                  className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center absolute top-2.5 right-2.5 bg-slate-950/75 hover:bg-slate-900 text-white rounded-md transition-colors"
+                                >
+                                  <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+                              <div className="space-y-1">
+                                <div className="flex items-baseline justify-between gap-2">
+                                  <h3 className="text-sm font-bold text-slate-900 truncate">
+                                    {post.learnerName}
+                                  </h3>
+                                  <span className="text-[12px] font-mono text-[#475569] shrink-0">
+                                    {post.dateLabel}
+                                  </span>
+                                </div>
+                                <p className="text-[12px] font-medium text-[#1B43B8] truncate">
+                                  {post.testCentre} · {post.transmission}
+                                </p>
+                                <p className="text-[13px] text-slate-700 leading-[1.45] line-clamp-2">
+                                  {post.caption}
+                                </p>
+                              </div>
+
+                              <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  tabIndex={isDuplicate ? -1 : 0}
+                                  onClick={() => setLightboxPost(post)}
+                                  className="text-[12px] font-semibold text-[#1B43B8] hover:underline whitespace-nowrap"
+                                >
+                                  View Story
+                                </button>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    tabIndex={isDuplicate ? -1 : 0}
+                                    onClick={() => void handleCopyCaption(post)}
+                                    aria-label={`Copy caption for ${post.learnerName}`}
+                                    className="min-h-[32px] inline-flex items-center gap-1 px-2 py-1 text-[12px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-md"
+                                  >
+                                    {isCopied ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                    )}
+                                    {isCopied ? 'Copied' : 'Copy'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    tabIndex={isDuplicate ? -1 : 0}
+                                    onClick={() => void handleSharePost(post)}
+                                    aria-label={`Share ${post.learnerName}'s pass`}
+                                    className="min-h-[32px] inline-flex items-center gap-1 px-2 py-1 text-[12px] font-semibold text-white bg-[#1B43B8] hover:bg-[#153594] rounded-md"
+                                  >
+                                    <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </CardTag>
+                        );
+                      };
+                      const baseSet =
+                        row.items.length < 5
+                          ? [...row.items, ...row.items, ...row.items]
+                          : row.items;
+                      return (
+                        <div key={row.key} className="reviews-marquee-mask py-1">
+                          <div className={`reviews-marquee-track ${row.direction} ${durationClass}`}>
+                            <div className="flex items-stretch gap-4 pr-4 shrink-0">
+                              {row.items.map((post, idx) =>
+                                renderCard(post, `${row.key}-primary-${idx}-${post.id}`, false)
+                              )}
+                              {row.items.length < 5 &&
+                                baseSet.slice(row.items.length).map((post, idx) =>
+                                  renderCard(post, `${row.key}-pad-${idx}-${post.id}`, true)
+                                )}
+                            </div>
+                            <div
+                              className="flex items-stretch gap-4 pr-4 shrink-0"
+                              aria-hidden="true"
+                            >
+                              {baseSet.map((post, idx) =>
+                                renderCard(post, `${row.key}-loop-${idx}-${post.id}`, true)
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+                <p className="text-[12px] text-[#475569] text-center">
+                  Hover or focus any card to pause scrolling · Click any card to view the full pass photo and story.
+                </p>
+              </div>
             ) : (
               <div
-                ref={trackRef}
                 aria-label="Pass photos and videos"
-                className={
-                  viewMode === 'carousel'
-                    ? 'ignite-scroll-track flex gap-6 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-5 -mx-1 px-1'
-                    : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'
-                }
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
               >
                 {visiblePosts.map((post) => {
                   const mediaUrl = post.imageUrl || mediaUrls[post.mediaKey];
@@ -334,11 +539,7 @@ export function PassGallerySection({
                   return (
                     <article
                       key={post.id}
-                      className={`group luxury-light-card luxury-card-hover rounded-2xl overflow-hidden flex flex-col leading-[1.5] ${
-                        viewMode === 'carousel'
-                          ? 'snap-start shrink-0 w-[82%] sm:w-[340px] lg:w-[360px]'
-                          : ''
-                      }`}
+                      className="group luxury-light-card luxury-card-hover rounded-2xl overflow-hidden flex flex-col leading-[1.5]"
                     >
                       <div className="relative aspect-[3/4] bg-[#061133] overflow-hidden">
                         {mediaUrl ? (
