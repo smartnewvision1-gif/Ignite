@@ -1014,122 +1014,6 @@ export function PublicWebsite({
                 </div>
               )}
             </div>
-
-            {/* 3-Day Payment Policy Explainer Card */}
-            <div
-              id="payment-policy"
-              className="mt-10 gold-rule-top bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs leading-[1.5]"
-            >
-              <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
-                <div className="max-w-xl space-y-2">
-                  <p className="eyebrow-luxury text-[#AD7508]">
-                    Payment Policy · Clear Booking Rules
-                  </p>
-                  <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#061133]">
-                    How our 3-day payment policy confirms your booking
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenLegalDoc('terms')}
-                  className="min-h-[44px] inline-flex items-center text-base font-semibold text-[#1B43B8] hover:underline self-start lg:self-center shrink-0"
-                >
-                  View Full Terms &amp; Cancellation Policy →
-                </button>
-              </div>
-              <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 rounded-xl bg-[#F7F8FB] border border-slate-200 space-y-1.5 leading-[1.5]">
-                  <p className="text-base font-bold text-[#061133] inline-flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-[#1B43B8]" aria-hidden="true" />
-                    Provisional Slot Request
-                  </p>
-                  <p className="text-base text-slate-600">
-                    You can submit a booking request anytime without immediate payment, but your slot is{' '}
-                    <strong className="text-slate-900">provisional</strong> and{' '}
-                    <strong className="text-slate-900">not confirmed or guaranteed until paid</strong>.
-                  </p>
-                </div>
-                <div className="p-4 rounded-xl bg-[#F7F8FB] border border-slate-200 space-y-1.5 leading-[1.5]">
-                  <p className="text-base font-bold text-[#061133] inline-flex items-center gap-1.5">
-                    <CalendarClock className="w-4 h-4 text-[#AD7508]" aria-hidden="true" />
-                    Automated 5d · 3d · 48h Reminders
-                  </p>
-                  <p className="text-base text-slate-600">
-                    Automated email reminders fire at <strong className="text-slate-900">5 days</strong>,{' '}
-                    <strong className="text-slate-900">3 days (payment deadline)</strong>, and{' '}
-                    <strong className="text-slate-900">48 hours prior</strong> to remind you to confirm your slot.
-                  </p>
-                </div>
-                <div className="p-4 rounded-xl bg-[#F7F8FB] border border-slate-200 space-y-1.5 leading-[1.5]">
-                  <p className="text-base font-bold text-[#061133] inline-flex items-center gap-1.5">
-                    <Check className="w-4 h-4 text-emerald-700" aria-hidden="true" />
-                    24+ Hours Full Refund / Reschedule
-                  </p>
-                  <p className="text-base text-slate-600">
-                    Confirmed bookings cancelled <strong className="text-slate-900">24+ hours ahead</strong> receive a{' '}
-                    <strong className="text-slate-900">full refund or free reschedule</strong>. Late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund.
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-                <div className="space-y-1">
-                  <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-emerald-800">
-                    One All-Inclusive Price · No Hidden Fees
-                  </p>
-                  <h4 className="text-base sm:text-lg font-extrabold text-[#061133]">
-                    £0 extra card fee for personal UK debit &amp; credit cards
-                  </h4>
-                  <p className="text-sm text-slate-700 leading-[1.5]">
-                    The price you see is the exact price you pay — no booking fees or consumer card surcharges.{' '}
-                    <strong className="text-emerald-950">Faster Payments / Bank Transfer</strong> is available now, and{' '}
-                    <strong className="text-slate-900">Stripe card payments</strong> remain ready but disabled until connected and tested.
-                  </p>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <div className="rounded-lg border border-emerald-200 bg-white px-3.5 py-2.5">
-                    <p className="font-bold text-emerald-950">Faster Payments / Bank Transfer</p>
-                    <p className="font-mono text-emerald-800 font-semibold mt-0.5">Manual verification · £0 extra</p>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-                    <p className="font-bold text-[#061133]">Card Payments (Stripe)</p>
-                    <p className="font-mono text-slate-600 font-semibold mt-0.5">Coming soon · Disabled</p>
-                  </div>
-                </div>
-              </div>
-
-              {settings.bankTransferEnabled !== false && (
-                <div className="mt-5">
-                  <BankTransferDetailsBox settings={settings} />
-                </div>
-              )}
-            </div>
-
-            <div className="text-sm text-slate-600 mt-6 pt-4 border-t border-slate-200/80 space-y-2.5 leading-[1.5]">
-              <p>
-                <strong className="text-[#061133]">14-Day Cancellation Right:</strong> You can cancel your booking or package within 14 days of purchase and receive a refund of any lessons not yet taken. If you ask us to start lessons within the 14 days, we&apos;ll deduct the proportionate cost of lessons already delivered (e.g. if you take 2 hours of a 10-hour block, we refund the remaining 8 hours at the block rate). Refunds go to your original payment method within 14 days of your cancellation.
-              </p>
-              <p>
-                <strong className="text-[#061133]">Changing or cancelling a lesson:</strong> Give at least 24 hours&apos; notice to change, refund or credit a lesson. Under 24 hours&apos; notice, or if you aren&apos;t at the pick-up point within 15 minutes of the agreed time, the full lesson fee is charged. We may waive this for genuine emergencies. To cancel, message or call{' '}
-                <a href={phoneHref} className="font-mono font-semibold text-[#1B43B8] hover:underline">
-                  {settings.phoneNumber}
-                </a>
-                .
-              </p>
-              <p>
-                <strong className="text-[#061133]">Fitness, Eyesight &amp; Photography Policies:</strong> Learners must bring a valid UK provisional licence, read a number plate at 20 metres (wearing glasses/lenses if needed), wear suitable footwear, and be fit to drive. Pass/milestone photography is entirely voluntary and only published with separate permission (parent/guardian permission for under-18s).{' '}
-                <span className="font-semibold text-slate-900">
-                  All prices are all-inclusive — £0 extra fee for personal UK cards. Bank transfer preferred.
-                </span>{' '}
-                <button
-                  type="button"
-                  onClick={() => onOpenLegalDoc('terms')}
-                  className="min-h-[44px] inline-flex items-center text-base text-[#1B43B8] font-semibold underline underline-offset-2 hover:text-[#0A1B4D]"
-                >
-                  Read full Terms, Refund &amp; Safety Policies
-                </button>
-              </p>
-            </div>
           </div>
         </section>
 
@@ -1353,6 +1237,130 @@ export function PublicWebsite({
             onOpenConcierge={onOpenConcierge}
           />
         )}
+
+        {/* Payment Policy, Bank Transfer & Cancellation Details */}
+        <section
+          aria-label="Payment policy and bank transfer details"
+          className="ignite-section border-t border-slate-200/80 bg-white"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            {/* 3-Day Payment Policy Explainer Card */}
+            <div
+              id="payment-policy"
+              className="gold-rule-top bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs leading-[1.5]"
+            >
+              <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
+                <div className="max-w-xl space-y-2">
+                  <p className="eyebrow-luxury text-[#AD7508]">
+                    Payment Policy · Clear Booking Rules
+                  </p>
+                  <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#061133]">
+                    How our 3-day payment policy confirms your booking
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegalDoc('terms')}
+                  className="min-h-[44px] inline-flex items-center text-base font-semibold text-[#1B43B8] hover:underline self-start lg:self-center shrink-0"
+                >
+                  View Full Terms &amp; Cancellation Policy →
+                </button>
+              </div>
+              <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-4 rounded-xl bg-[#F6F7FB] border border-slate-200 space-y-1.5 leading-[1.5]">
+                  <p className="text-base font-bold text-[#061133] inline-flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-[#1B43B8]" aria-hidden="true" />
+                    Provisional Slot Request
+                  </p>
+                  <p className="text-base text-slate-600">
+                    You can submit a booking request anytime without immediate payment, but your slot is{' '}
+                    <strong className="text-slate-900">provisional</strong> and{' '}
+                    <strong className="text-slate-900">not confirmed or guaranteed until paid</strong>.
+                  </p>
+                </div>
+                <div className="p-4 rounded-xl bg-[#F6F7FB] border border-slate-200 space-y-1.5 leading-[1.5]">
+                  <p className="text-base font-bold text-[#061133] inline-flex items-center gap-1.5">
+                    <CalendarClock className="w-4 h-4 text-[#AD7508]" aria-hidden="true" />
+                    Automated 5d · 3d · 48h Reminders
+                  </p>
+                  <p className="text-base text-slate-600">
+                    Automated email reminders fire at <strong className="text-slate-900">5 days</strong>,{' '}
+                    <strong className="text-slate-900">3 days (payment deadline)</strong>, and{' '}
+                    <strong className="text-slate-900">48 hours prior</strong> to remind you to confirm your slot.
+                  </p>
+                </div>
+                <div className="p-4 rounded-xl bg-[#F6F7FB] border border-slate-200 space-y-1.5 leading-[1.5]">
+                  <p className="text-base font-bold text-[#061133] inline-flex items-center gap-1.5">
+                    <Check className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+                    24+ Hours Full Refund / Reschedule
+                  </p>
+                  <p className="text-base text-slate-600">
+                    Confirmed bookings cancelled <strong className="text-slate-900">24+ hours ahead</strong> receive a{' '}
+                    <strong className="text-slate-900">full refund or free reschedule</strong>. Late cancellation inside 24 hours: full charge for the entire duration of the lesson, No Refund.
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                <div className="space-y-1">
+                  <p className="font-mono text-[12px] font-semibold uppercase tracking-[0.06em] text-emerald-800">
+                    One All-Inclusive Price · No Hidden Fees
+                  </p>
+                  <h4 className="text-base sm:text-lg font-extrabold text-[#061133]">
+                    £0 extra card fee for personal UK debit &amp; credit cards
+                  </h4>
+                  <p className="text-sm text-slate-700 leading-[1.5]">
+                    The price you see is the exact price you pay — no booking fees or consumer card surcharges.{' '}
+                    <strong className="text-emerald-950">Faster Payments / Bank Transfer</strong> is available now, and{' '}
+                    <strong className="text-slate-900">Stripe card payments</strong> remain ready but disabled until connected and tested.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-lg border border-emerald-200 bg-white px-3.5 py-2.5">
+                    <p className="font-bold text-emerald-950">Faster Payments / Bank Transfer</p>
+                    <p className="font-mono text-emerald-800 font-semibold mt-0.5">Manual verification · £0 extra</p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                    <p className="font-bold text-[#061133]">Card Payments (Stripe)</p>
+                    <p className="font-mono text-slate-600 font-semibold mt-0.5">Coming soon · Disabled</p>
+                  </div>
+                </div>
+              </div>
+
+              {settings.bankTransferEnabled !== false && (
+                <div className="mt-5">
+                  <BankTransferDetailsBox settings={settings} />
+                </div>
+              )}
+            </div>
+
+            <div className="text-sm text-slate-600 mt-6 pt-4 border-t border-slate-200/80 space-y-2.5 leading-[1.5]">
+              <p>
+                <strong className="text-[#061133]">14-Day Cancellation Right:</strong> You can cancel your booking or package within 14 days of purchase and receive a refund of any lessons not yet taken. If you ask us to start lessons within the 14 days, we&apos;ll deduct the proportionate cost of lessons already delivered (e.g. if you take 2 hours of a 10-hour block, we refund the remaining 8 hours at the block rate). Refunds go to your original payment method within 14 days of your cancellation.
+              </p>
+              <p>
+                <strong className="text-[#061133]">Changing or cancelling a lesson:</strong> Give at least 24 hours&apos; notice to change, refund or credit a lesson. Under 24 hours&apos; notice, or if you aren&apos;t at the pick-up point within 15 minutes of the agreed time, the full lesson fee is charged. We may waive this for genuine emergencies. To cancel, message or call{' '}
+                <a href={phoneHref} className="font-mono font-semibold text-[#1B43B8] hover:underline">
+                  {settings.phoneNumber}
+                </a>
+                .
+              </p>
+              <p>
+                <strong className="text-[#061133]">Fitness, Eyesight &amp; Photography Policies:</strong> Learners must bring a valid UK provisional licence, read a number plate at 20 metres (wearing glasses/lenses if needed), wear suitable footwear, and be fit to drive. Pass/milestone photography is entirely voluntary and only published with separate permission (parent/guardian permission for under-18s).{' '}
+                <span className="font-semibold text-slate-900">
+                  All prices are all-inclusive — £0 extra fee for personal UK cards. Bank transfer preferred.
+                </span>{' '}
+                <button
+                  type="button"
+                  onClick={() => onOpenLegalDoc('terms')}
+                  className="min-h-[44px] inline-flex items-center text-base text-[#1B43B8] font-semibold underline underline-offset-2 hover:text-[#0A1B4D]"
+                >
+                  Read full Terms, Refund &amp; Safety Policies
+                </button>
+              </p>
+            </div>
+          </div>
+        </section>
 
         {/* Learners Hub Quick-Jump Section */}
         <LearnersHubSection
